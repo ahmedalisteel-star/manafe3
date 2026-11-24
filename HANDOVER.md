@@ -1983,6 +1983,21 @@ manafe3.py starts both (stdlib only; runs `uv sync` on first use)
    kink → brace 972.0 mm. Test `test_apex_haunch.py::test_kink_flange_braces_17b` (position, count; negative controls:
    apex OFF and the switch off give none). Old → new: `docs/reports/item17.md` "17b" (`tools/item17-compare.py OUT 17b`).
 
+18. **Wind-column-top flange brace vs the cap plate — a real fit-up clash, decision at step 7** (user 2026-11-24): the
+   end-frame rafter flange brace at the purlin nearest each wind-column top (step 5d, `wc_top_flange_braces`; RA5 / RB5
+   on building 1) has its low end on the rafter bottom flange INSIDE the footprint of the wind-column cap plate (PL10x190,
+   356 long, under the rafter flange): 57 mm from the column centre line, at the flange underside where the cap bears. In
+   the model the L50x5 dips 4.9 mm into the cap at WF1, WF3, WL1, WL3 (clash "cap plate × flange brace", kept SHOWN with
+   the generated-joint filter on: not a generated joint). The brace clip (step 7) would land on the same patch of flange.
+   Recommended for step 7: shift the brace's low end along the rafter, clear of the 356 mm cap plus a clearance (value TO
+   CONFIRM). The user decides at step 7.
+19. **clashCheck misses thin overlaps — fix in step 7d (clash closure)** (user 2026-11-24): a clash is a SAMPLE point of one
+   part more than tol (1 mm) inside the other. A point of a 2 mm sheet can never be more than 1 mm inside it, so a 2 mm
+   purlin crossed by a 5 mm angle leg is found only when one of the purlin's samples (≤ 40 stations over its reach, plus
+   section points) happens to land inside the leg: overlaps thinner than about 2 × tol depend on the grid alignment.
+   Building 1: all 16 ridge flange braces overlap the ridge purlin by the same 2.49–2.87 mm (dense grid), 12 are found,
+   the 4 at the end frames (P334, P363 on side A and their B twins) are not. Fix in 7d, with a test: a 2 mm sheet crossing
+   a 5 mm leg at 45° in BOTH grid alignments (the one found today and the one missed) must give a clash in each.
 12. **Unverified basis of the 5c failures** (user 2026-11-16): the flange-brace web bearing on the 2 mm purlins / girts (34
    points) and the first-purlin cleats CL7 / CL9 / CL62 / CL64 depend on the unverified AISI J3.3 (item 9.2) and on the slip
    judgement (App. 6 commentary); the default bolt count at the first purlin is decided after the user verifies J3.3.

@@ -11,7 +11,7 @@
  * are a joint the generator leaves as a point until Phase 5 designs the connections (GENERATED_JOINTS): flange braces
  * into rafters / columns / purlins / girts (and two of them at one purlin), crossing rods and their ends at rafters and
  * columns, rafter to column at the knee, rafter to rafter at the ridge, the cap plate into the wind column and under the
- * rafter, the wind column's top into the rafter, the eave strut on the column. Everything else is real and always shown
+ * rafter, the wind column's top into the rafter, the eave strut on the column, a ridge flange brace into the ridge purlin. Everything else is real and always shown
  * — a member you placed, a crane girder into a column, a bracket inside a column, a member through a plate.
  */
 export const GENERATED_JOINTS = new Set([
@@ -21,6 +21,7 @@ export const GENERATED_JOINTS = new Set([
   'column×rafter', 'rafter×rafter',
   'cap_plate×wind_column', 'cap_plate×rafter', 'rafter×wind_column',
   'column×eave_strut',
+  'flange_brace×ridge_purlin',   // ridge flange braces (step 5c-fix) bolted to the ridge purlin — user 2026-11-24; NOT cap_plate×flange_brace (open item 18: a real fit-up clash)
 ]);
 
 const LABEL = (r) => String(r).replace(/_/g, ' ');

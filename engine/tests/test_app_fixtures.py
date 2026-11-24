@@ -7,8 +7,14 @@ fixtures/manafe3/building1-apex-result.json = peb_building() for fixtures/manafe
 2026-11-24, DetailCraft 0.11 merge; read by tests/bin/test-manafe3-merge011.mjs). If the engine output changes on
 purpose, write the file again with the command in that test's header, and re-check the app test values.
 
+fixtures/manafe3/building1.json = POST /peb/building with the app's own request for "Building…" at its defaults + one
+door (A 7000 4000 0 4000), BUILDING1_REQUEST below (= app/manafe3/peb-building.js buildingRequest). Regenerated
+2026-11-24 (user-approved; 370 → 430 members): read by test-manafe3-building, -design, -fieldfixes, -merge,
+-secondary-out and -merge011. Write it again with: the request below through TestClient, json.dumps(compact).
+
 The hash is SHA-256 of canonical JSON (keys sorted, no spaces): the file's own layout does not matter, every value does.
-Negative control: the same building with the kink flange braces off (17b) hashes differently.
+Negative controls: the apex building with the kink flange braces off (17b), and building 1 without its door (424
+members), hash differently.
 """
 
 import dataclasses
@@ -16,10 +22,14 @@ import hashlib
 import json
 import pathlib
 
+from fastapi.testclient import TestClient
+
+from engine.api import app
 from engine.peb.builtup_frame import BuiltUpSizes
 from engine.peb.building import BuildingInput, peb_building
 
 FIX = pathlib.Path(__file__).resolve().parents[2] / "fixtures" / "manafe3"
+BUILDING1_REQUEST = json.loads('{"span": 24000, "eave_height": 6000, "roof_slope": 0.1, "bay_spacing": 6000, "n_bays": 4, "roof_a": {"spacing": 1250, "first": 0, "apex_gap": 200}, "roof_b": {"spacing": 1250, "first": 0, "apex_gap": 200}, "wall_a": {"spacing": 1250, "first": 1250}, "wall_b": {"spacing": 1250, "first": 1250}, "gable": {"spacing": 1250, "first": 1250}, "sections": {"purlin": "Z200x65x20x2.0", "eave_strut": "C200x65x20x2.0", "girt": "Z200x65x20x2.0"}, "end_first": "frame", "end_last": "frame", "brace_type": "rod", "ridge_tie": "rod", "bolt": "M12", "fixed_lap": null, "braced_bays": null, "end_braced_bays": null, "openings": [{"wall": "A", "at": 7000, "width": 4000, "sill": 0, "height": 4000}], "span_ref": "outside", "grid_inset": 0, "wc_braces_first": 2, "wc_braces_last": 2}')
 
 
 def _canon_hash(obj) -> str:
@@ -46,3 +56,22 @@ def test_negative_control_another_building_hashes_differently():
     saved = json.loads((FIX / "building1-apex-result.json").read_text(encoding="utf-8"))
     other = json.loads(json.dumps(peb_building(dataclasses.replace(_apex_input(), kink_flange_braces=False))))
     assert _canon_hash(other) != _canon_hash(saved)
+
+
+def test_building1_fixture_matches_the_engine():
+    saved = json.loads((FIX / "building1.json").read_text(encoding="utf-8"))
+    r = TestClient(app).post("/peb/building", json=BUILDING1_REQUEST)
+    assert r.status_code == 200, r.text
+    rebuilt = r.json()
+    assert _canon_hash(rebuilt) == _canon_hash(saved), (
+        "fixtures/manafe3/building1.json no longer matches the engine: write it again (header) and re-check the app tests")
+    # the hand counts the app tests rest on (test-manafe3-building.mjs header): 430 members, 196 cleats, 128 flange braces
+    roles = [m["role"] for m in rebuilt["members"]]
+    assert len(roles) == 430 and len(rebuilt["cleats"]) == 196 and roles.count("flange_brace") == 128
+    assert roles.count("jamb") == 2 and roles.count("header") == 1          # the door is in it
+
+
+def test_building1_negative_control_without_the_door():
+    saved = json.loads((FIX / "building1.json").read_text(encoding="utf-8"))
+    other = TestClient(app).post("/peb/building", json={**BUILDING1_REQUEST, "openings": []}).json()
+    assert len(other["members"]) == 424 and _canon_hash(other) != _canon_hash(saved)
