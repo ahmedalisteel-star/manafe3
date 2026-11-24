@@ -54,6 +54,26 @@ IFC meshes in a worker).
 (`node tools/manafe3-rebrand.mjs`), delete the platform folders again, full tests (engine all + app), the user's manual
 check in the browser, then into `main`; (3) the engine test speed-up (roadmap "Small task"); (4) step 7.
 **User decision 2026-11-24 (later) — order:** item 17b → merge 0.11 (as above) → test speed-up → step 7.
+**DetailCraft 0.11 merge (2026-11-24, branch `upstream-merge-011`, NOT in main until the user's browser check):** tag
+`detailcraft-v0.11.0` merged; 305 help / language files from upstream and re-branded (`--check`: 0 left); README ours; the
+5 platform READMEs deleted again; `devshell/index.html` upstream's + our app-bar mark (`render.php` auto-merged, read: upstream
+lines only). Code conflicts as planned in the report: `build.js` (built-up members keep a version and skip the profile table
+after it; their plates kept under it; the built-up base plate a cached generator result whose key carries the column's
+version; `plateWeight` / concrete in the `fresh` block), `clash.js` (a shaped plate never takes 0.11's box fast path or
+cached rectangle points), `model.js` (`Model.replace` takes an id block in the same undo step), `detailcraft.js` (hooks on
+0.11's `ST.*`; built-up editor → `member-props-ui.js`; bar naming → `report-panel-ui.js`; the concrete m³ summary stays in
+`detailcraft.js`, where 0.11 keeps `modelSummary`). Found in the auto-merged `view3d.js`: 0.11's partial `updateParts` used
+upstream's material rule (a coloured / built-up part redrawn after an edit lost its Design… colour) and `setColors` took the
+partial path (no recolour) — fixed (`partMatKey`, `setColors` → whole rebuild). New fixture
+`fixtures/manafe3/building1-apex-result.json` (the engine's result for `building1-apex.json`); new test
+`tests/bin/test-manafe3-merge011.mjs` (38: cache = uncached after every edit, base plate follows its column +50 mm by hand,
+negative control with the column version held back; Model.replace id block; colours after a partial redraw with a
+negative control; SPL clash corner point / plates with a negative control; apex pieces 134.781 kg + CJP kink flange;
+17b: 16 kink braces, kink → brace 971.97 mm by hand on the app plates). Each fix reverted in the test mirror makes the
+test fail (checked). Rebrand note: the new "Save for an older version" button reads "Manafe3 0.10 and older" (the
+rebrand's rule; it means DetailCraft 0.10 files). Tests on the branch: engine 310 passed (full, by file, 2 562 s); app 19 of
+19 (upstream 12 997); `tools/manafe3-smoke.mjs`: no page error (Design… Check 100 s, drawings, shop, IFC / NC, toolbox /
+docked). Manual browser check: the user (list in the session), then into `main`.
 **DetailCraft 0.10 merge (2026-11-18, branch `upstream-merge`, NOT in main until the user approves):** tag
 `detailcraft-v0.10.0` merged; 506 help / language files taken from upstream and re-branded (`tools/manafe3-rebrand.mjs`,
 now also `app/addons/**/lang/*.json`; 51 per-language whats-new.md removed as upstream removed them); upstream's

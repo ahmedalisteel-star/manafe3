@@ -1,7 +1,7 @@
 # Files Manafe3 changed in DetailCraft
 
 Manafe3 is based on DetailCraft by The Data Design Group, Inc. (Apache-2.0, tag `detailcraft-v0.8.1`; merged up to
-`detailcraft-v0.10.0` on branch `upstream-merge`, 2026-11-18). As section 4(b)
+`detailcraft-v0.10.0` on branch `upstream-merge`, 2026-11-18; `detailcraft-v0.11.0` on branch `upstream-merge-011`, 2026-11-24). As section 4(b)
 of the Apache License asks, this list names every upstream file Manafe3 changed and why. Files Manafe3 added are not
 listed here: they are `engine/`, `manafe3.py`, `tools/manafe3-*`, `app/manafe3/`, `tests/manafe3/`, the `*.ps1`
 scripts, `pyproject.toml`, `uv.lock`, `.env.local.example`, `tests/bin/test-manafe3-*.mjs` and the Manafe3 docs (CLAUDE.md, HANDOVER.md, README.md, this file).
@@ -53,3 +53,10 @@ scripts, `pyproject.toml`, `uv.lock`, `.env.local.example`, `tests/bin/test-mana
 | `app/view3d.js` (0.10 merge) | the 0.10 shared-geometry cache key also carries a shaped plate's outline and offset (two built-up webs alike in name and size but not in taper never share a geometry); utilisation colour / built-up flange look as the material key of the batched meshes | 0.10's PERF.36 geometry sharing, kept correct for built-up webs and Design… colours |
 | `app/analysis.js`, `app/analysis-ui.js` (user 2026-11-18) | PEB members (`gen 'peb'`) are left out of the in-app frame analysis and its sections; the Analysis tab opens with "App aid, not the PEB design" | the in-app P-Delta / ASCE 7 wind and seismic blocks (0.9) are an aid; the PEB design is the engine's |
 | `app/model.js` (0.10 merge, field fix 27) | `Model.replace` re-done as one ordinary `change()` through `tx.s`: in 0.10 setting `this.state` restarts the change-record history, which would have wiped the undo steps | the replace stays ONE undo step on 0.10's history |
+| `app/build.js` (0.11 merge) | our hooks moved into 0.11's incremental build (PERF.36 / 78): a built-up member keeps a version and skips the profile table after it; its plates are kept under that version (`cache.bu`); the built-up base plate is a generator result like the others (plate and welds on the bottom segment's web) under a key that carries the column's version; `plateWeight` and the concrete rule in the `fresh` block (the concrete note for kept parts too); a base-plate bolt takes the built-up column's phase | 0.11 merge (docs/reports/detailcraft-0.11.md 2.1) |
+| `app/clash.js` (0.11 merge) | 0.11's fast path in `depthIn` and its cached section points (`A._sec`) are not used for a shaped plate: its strip at each station (field fixes 11-13), never its box | 0.11 merge |
+| `app/model.js` (0.11 merge, DC.27) | `Model.replace` takes an id block of its own (a replaced model is an opened file), inside the same undo step | 0.11 merge (report 2.3) |
+| `app/view3d.js` (0.11 merge) | `partMatKey(p)`: one material rule (Design… colour, built-up `look`, upstream's) for the whole rebuild and 0.11's partial `updateParts`; `updateParts` draws lipped C / Z web holes as the rebuild; `setColors` forces a whole rebuild (the partial update keeps unchanged parts' batches) | 0.11 merge (report 2.4) |
+| `app/member-props-ui.js` (0.11 split of `detailcraft.js`) | the Properties panel's built-up section editor / "Make built-up…" button (`app/manafe3/builtup-ui.js`); profile and position fields of a built-up member read-only | Phase 1, moved from `detailcraft.js` |
+| `app/report-panel-ui.js` (0.11 split) | the bending schedule names bars by the job's units (`ctx.bn()`, field fix 14) | field fix 14, moved from `detailcraft.js` |
+| `app/detailcraft.js` (0.11 merge) | our hooks re-done on 0.11's shared state (`ST.model`, `ST.built`, …): load event, setModel, status-bar concrete m³, title, x-grid elevations, model summary m³, file types, `bn` to the report panel and exports, clash `clashHideGen`, `exportSheets`, the PEB / output modules; the built-up editor now in `member-props-ui.js` | 0.11 merge (report 2.2) |
