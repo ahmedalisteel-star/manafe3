@@ -107,7 +107,7 @@ export function markParts(built, { tol = 1, perPhase = false } = {}) {
     // 0.11 PERF.36: a part's own form depends on these fields only; found again by their text after an edit elsewhere
     const had = PART_SIG.get(p);
     if (had && had.tol === tol) { ownSig.set(p.id, had.best); sigOf.set(p.id, phased ? (p.phase || 1) + '|' + had.best : had.best); continue; }
-    const fp = JSON.stringify([p.type, p.profileName, p.profile.kind, p.profile.width, p.profile.depth, p.material, p.length, p.holes.map((h) => [h.face, h.x, h.y, h.d]), p.cuts, p.endCuts || 0, tol]);
+    const fp = JSON.stringify([p.type, p.profileName, p.profile.kind, p.profile.width, p.profile.depth, p.material, p.length, p.holes.map((h) => [h.face, h.x, h.y, h.d]), p.cuts, p.endCuts || 0, tol, p.profile.outline || 0]);   // Manafe3 (0.11 merge): a shaped plate's outline is part of its form (partSig)
     let best = SIG_CACHE.get(fp);
     if (best === undefined) {
       best = null;

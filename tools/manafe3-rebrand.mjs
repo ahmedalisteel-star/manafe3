@@ -60,8 +60,26 @@ const SPOTS = [
   ['app/detailcraft.js', "[{ description: 'DetailCraft, IFC, project bundle'", "[{ description: 'Manafe3, IFC, project bundle'"],
 ];
 
+/**
+ * Exceptions (user 2026-11-24, DetailCraft 0.11 merge): visible texts where the plain renaming would say something false.
+ * 0.11 DC.27's "Save for 0.10" names an upstream version ("DetailCraft 0.10 and older"): renamed it would read
+ * "Manafe3 0.10", a version Manafe3 never had. Applied after RULES to the same files, so the next merge keeps our text
+ * (the left side is the text after RULES; the plain "Save for 0.10" label too). Keep the en.json strings and the copies
+ * in devshell/index.html (button, title, the page's embedded strings) together.
+ */
+const OLDER = 'Older file format (before 0.11)';
+const EXCEPTIONS = [
+  ['Save a copy that Manafe3 0.10 and older open: the ids of new members are numbered again into the range those builds read',
+    `Save a copy in the ${OLDER.toLowerCase()}: the ids of new members are numbered again into the range older builds read`],
+  ['Save a copy for Manafe3 0.10 and older', `Save a copy in the ${OLDER.toLowerCase()}`],
+  ['a copy for Manafe3 0.10 and older.', `a copy in the ${OLDER.toLowerCase()}.`],
+  ['"Save for 0.10"', `"${OLDER}"`],                     // en.json and the page's embedded strings
+  ['<span>Save for 0.10</span>', `<span>${OLDER}</span>`],   // devshell/index.html: the button
+];
+
 function apply(text) {
   for (const [a, b] of RULES) text = text.split(a).join(b);
+  for (const [a, b] of EXCEPTIONS) text = text.split(a).join(b);
   return text;
 }
 

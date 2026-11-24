@@ -74,6 +74,20 @@ test fail (checked). Rebrand note: the new "Save for an older version" button re
 rebrand's rule; it means DetailCraft 0.10 files). Tests on the branch: engine 310 passed (full, by file, 2 562 s); app 19 of
 19 (upstream 12 997); `tools/manafe3-smoke.mjs`: no page error (Design… Check 100 s, drawings, shop, IFC / NC, toolbox /
 docked). Manual browser check: the user (list in the session), then into `main`.
+Merge follow-up (user 2026-11-24, same branch): (1) base plate stale-after-column-edit DEFERRED to step 7 (requirement
+under "Step 7 — decisions"); (2) the apex web plate hand calc (outline, shoelace, 2 861 589.6 mm², 9 161.382 × 312.354 ×
+6 × 7.85e-6 = 134.781 kg) in the test header, asserted to 0.01 kg; (3) upstream's `tests/tools/detailcraft-test/
+test-perf-11.mjs` (paths made local; reference = `main`'s app, models = building 1 / building 1 apex with base plates)
+found a real merge bug: 0.11's mark fingerprint lacked a shaped plate's outline (cut flanges of other shapes shared a mark,
+p4 "PL8x150 cut" 4 → 8) — fixed in `marks.js`; perf-11 8 passed / 25 failed → 33 / 0 (build + marks 31 → 14 ms with the
+cache); (4) large ids: worst case (last tag) after Building… + 1 member m9007199250549409 = 2^53 − 4 191 583; ids survive
+save / open, the design request (no app ids), the colour map / selection (engine names → app ids), the per-line gauges
+(engine line ids), part marks (= the small-id model renamed) and IFC GUIDs (unique, stable); (5)
+`engine/tests/test_app_fixtures.py`: the apex result fixture re-made by the engine and compared by SHA-256 of canonical
+JSON (negative control: 17b off hashes differently). Side finding: the older app fixture `building1.json` (370 members,
+2026-11-05) is NOT what today's engine makes from its basic inputs (424) — left as is (its app tests check it by hand);
+(6) "Save for 0.10" → "Older file format (before 0.11)" (+ its title, command and message; `EXCEPTIONS` in
+`tools/manafe3-rebrand.mjs`, checked on upstream's original files). App test 38 → 52; app 19 of 19; engine +2 tests.
 **DetailCraft 0.10 merge (2026-11-18, branch `upstream-merge`, NOT in main until the user approves):** tag
 `detailcraft-v0.10.0` merged; 506 help / language files taken from upstream and re-branded (`tools/manafe3-rebrand.mjs`,
 now also `app/addons/**/lang/*.json`; 51 per-language whats-new.md removed as upstream removed them); upstream's
@@ -695,6 +709,12 @@ still create parts, marked NOT FOR ISSUE.
   only when exactly ONE thing is selected (`sel`; with two or more, `multi`, it is null → sheet 1). To do in 7f: open on
   the first selected part's sheet when several are selected (and reproduce the user's case first — a girt line is
   several pieces, or a table selection).
+- **Base plate after a column edit (user 2026-11-24, 0.11 merge review; step 7, NOT now — no model format change now):**
+  each base plate stores the column version it was checked against (saved in the file); a changed column makes its base
+  plate and anchor checks NOT EVALUATED, adds a Problems tab entry, and notes on the anchor bolt plan "anchor rods moved
+  N mm". Negative control: an unchanged column keeps its result. Do not resize the plate automatically (ask first).
+  Today the app's base plates are placeholders ("NOT designed"); on a built-up column the plate already re-centres with the
+  column (0.11 build cache keyed by the column's version, `test-manafe3-merge011.mjs`).
 - **Order:** open item 7 fix, then 7a (engine part specs), 7b (converter), 7c (hooks: built-up holes, attach, slot, NOT FOR
   ISSUE), 7d (clash closure: the flange-brace points and the geometry warnings), 7e (tests, building 1), 7f (shop.js).
 

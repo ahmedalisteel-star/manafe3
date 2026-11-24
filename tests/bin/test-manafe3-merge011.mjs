@@ -22,11 +22,27 @@
  * 4. Clash (clash.js, 0.11 cached section points): a tapered web (SPL) is sampled and tested on its strip at each
  *    station, never its box: a point in the box's empty corner is outside; a plate there does not clash; a plate inside
  *    the web does. Negative control: the same web as a rectangle (outline dropped) holds the corner point.
- * 5. Apex (open item 17) through the merged build: each apex rafter = ONE web plate over s2 + s3 (134.781 kg by hand,
- *    test-manafe3-apex.mjs), a second bottom flange plate with a CJP at the kink, all in one assembly.
+ * 5. Apex (open item 17) through the merged build: each apex rafter = ONE web plate over s2 + s3, a second bottom flange
+ *    plate with a CJP at the kink, all in one assembly. The web plate by hand (straight top: its top edge 10 below the
+ *    top of the section, under the 10 mm flange; plumb end 0.1 at the ridge):
+ *      outline (x, v) = (0, −310) (7 562.382, −310) (9 116.382, −460) (9 161.382, −10) (7 562.382, −10) (0, −10)
+ *      constant part  7 562.382 × 300                                                     = 2 268 714.6 mm²
+ *      apex part      the quadrilateral (0, −310) (1 554, −460) (1 599, −10) (0, −10), shoelace:
+ *                     ½ |0·(−460) − 1 554·(−310) + 1 554·(−10) − 1 599·(−460) + 1 599·(−10) − 0·(−10)|
+ *                     = ½ |481 740 + 720 000 − 15 990| = ½ × 1 185 750                    =   592 875.0 mm²
+ *      area 2 861 589.6 mm² over the plate length 9 161.382 → average depth 312.354 mm
+ *      weight = 9 161.382 × 312.354 × t 6 × 7.85e-6 kg/mm³ = 2 861 589.6 × 6 × 7.85e-6     = 134.781 kg (± 0.01)
  * 6. Kink flange braces (open item 17b): 16 at RA8 / RB8 (152 in all, 136 without), each built as an L50x5 part; the
  *    rafter-A brace's flange end lies 971.97 mm (hand, docs/reports/item17.md) before the kink, measured here on the
  *    app's own bottom-flange plates (an independent route: the engine places the brace, the app cuts the plates).
+ * 7. Large ids (0.11 DC.27, user 2026-11-24): a session with the LARGEST tag (TAG_MAX, the worst case) makes Building… and
+ *    adds a member: every id is a safe integer below 2^53 and survives save / open; the engine round trip (the request
+ *    carries no app id; the engine names its members, the app maps names back) lands the Design colour map and the
+ *    selection on those ids; the per-line gauges (keyed by the engine's line ids) are kept; part marks and IFC GUIDs
+ *    are the same as for the same model with small ids (only the ids differ, by a renaming) and the GUIDs are unique.
+ * 8. Part marks (found by upstream's tests/tools/detailcraft-test/test-perf-11.mjs run against main): 0.11's mark
+ *    fingerprint left out a shaped plate's outline, so cut flanges alike in name and length but not in shape shared a
+ *    mark. Rule: within a mark, every part has the same outline.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -233,7 +249,7 @@ const bpId = model.state.connections.find((c) => c.type === 'baseplate').id;
   for (const r of apex) {
     const ids = b.parts.filter((p) => p.member === r.id).map((p) => p.id).sort();
     const w2 = b.byId.get(r.id + '.s2.web'), k = b.byId.get(r.id + '.s3.bot');
-    if (!b.byId.has(r.id + '.s3.web') && !b.byId.has(r.id + '.s3.top') && w2 && near(w2.weight, 134.781) && k && k.cjp === true && k.attachTo === r.id + '.s2.web'
+    if (!b.byId.has(r.id + '.s3.web') && !b.byId.has(r.id + '.s3.top') && w2 && near(w2.weight, 134.781, 0.01) && near(w2.profile.outlineArea, 2861589.6, 0.01) && near(w2.length, 9161.382) && k && k.cjp === true && k.attachTo === r.id + '.s2.web'
       && mk.asmOf.get(k.id) === mk.asmOf.get(w2.id) && mk.asmOf.get(r.id + '.s2.top') === mk.asmOf.get(w2.id) && ids.length === 7) okPieces++;
   }
   ok(okPieces === 10, 'every apex rafter: one web plate 134.781 kg over s2 + s3, a CJP bottom flange at the kink, one assembly', okPieces);
@@ -246,6 +262,67 @@ const bpId = model.state.connections.find((c) => c.type === 'baseplate').id;
   const br = kinkB.find((m) => Math.abs(m.start[0] - raf.start[0]) < 1 && m.start[1] < 12000);
   const d = br && Math.hypot(...[0, 1, 2].map((i) => kp.start[i] - br.start[i]));
   ok(br && near(d, 971.97, 0.01), 'kink → the kink brace 971.97 mm (hand) on the app plates', { d, kink: kp?.start, brace: br?.start });
+}
+
+// ---- 7. large ids ------------------------------------------------------------------------------------------------------
+{
+  const { TAG_MAX, TAG_SPAN, openBlock } = await mod('history/ids.js');
+  const D = await mod('manafe3/design.js');
+  const { markParts } = await mod('marks.js');
+  const { writeIfc } = await mod('ifc.js');
+  const Rb = await mod('rebar.js');
+  const spec = { ...Bld.BUILDING_DEFAULTS, name: 'B1', line_profiles: { RA8: 'Z200x65x20x2.5' } };
+  const make = (big) => {
+    const m = new Model(emptyState('ids'));
+    if (big) m.state.seq = openBlock(m, 1, [], { rand: () => TAG_MAX });   // the worst case: the last tag
+    m.change('PEB building', (tx) => Bld.applyBuilding(tx, RES, spec));
+    m.change('one more', (tx) => tx.addMember({ type: 'beam', profile: 'IPE200', material: 'S355', name: 'extra', start: [0, 0, 7000], end: [6000, 0, 7000] }));
+    return m;
+  };
+  const big = make(true), small = make(false);
+  const nums = big.state.members.map((x) => Number(String(x.id).slice(1)));
+  const top = Math.max(...nums), extra = big.state.members.find((x) => x.name === 'extra');
+  console.log(`  largest id after Building… + 1 member (tag ${TAG_MAX}): m${top} = 2^53 − ${2 ** 53 - top}; a fresh session (no file opened): m${Math.max(...small.state.members.map((x) => Number(x.id.slice(1))))}`);
+  ok(nums.every((n) => Number.isSafeInteger(n) && n > TAG_MAX * TAG_SPAN && n < 2 ** 53) && String(extra.id) === 'm' + top, 'every id a safe integer of the last tag, below 2^53; the added member has the largest', [top, extra.id]);
+  const back = new Model(); back.load(big.toJSON());
+  ok(JSON.stringify(back.state.members.map((x) => x.id)) === JSON.stringify(big.state.members.map((x) => x.id)), 'the ids survive save / open exactly');
+  // the engine round trip: the request names no app id; rows come back by engine name and map onto the large ids
+  big.change('loads', (tx) => { tx.s.m3loads = { V: 45, exposure: 'C' }; });
+  const req = JSON.stringify(D.designRequest(big.state, { building: big.state.m3buildings[0].id }));
+  ok(!big.state.members.some((x) => req.includes('"' + x.id + '"')) && req.includes('"RA8":"Z200x65x20x2.5"'), 'the design request carries no app id; the per-line gauge goes by its engine line id');
+  const rows = [{ id: 'F3-RA', kind: 'rafter', code: 'AISC', ratio: 0.95 }, { id: 'P337', kind: 'flange_brace', code: 'AISC', ratio: 0.2 }];
+  const res = { settings: { governing: 'AISC', code_basis: 'AISC' }, rows };
+  const cm = D.colorMap(big.state, res, big.state.m3buildings[0].id);
+  const want = ['F3-RA', 'P337'].map((n) => big.state.members.find((x) => x.name === n).id);
+  ok(cm.size === 2 && want.every((id) => cm.has(id) && Number(id.slice(1)) > TAG_MAX * TAG_SPAN), 'Design colour map: engine names → the large app ids', [...cm.keys()]);
+  ok(JSON.stringify(D.memberIdsOf(big.state, big.state.m3buildings[0].id, ['F3-RA', 'P337'])) === JSON.stringify(want), 'a results row selects the large-id member');
+  ok(JSON.stringify(Bld.filterLineProfiles(spec.line_profiles, RES.members).line_profiles) === JSON.stringify(spec.line_profiles), 'the per-line gauge is kept (engine line id, not an app id)');
+  // marks and GUIDs: the large-id model is the small-id one renamed
+  const bB = build(big.state), bS = build(small.state), mB = markParts(bB), mS = markParts(bS);
+  const ren = new Map(small.state.members.map((x, i) => [x.id, big.state.members[i].id]));
+  const rid = (id) => String(id).replace(/^m\d+/, (k) => ren.get(k) || k);
+  ok(mB.parts.length === mS.parts.length && mB.parts.every((p, i) => p.mark === mS.parts[i].mark && p.count === mS.parts[i].count && JSON.stringify(p.ids) === JSON.stringify(mS.parts[i].ids.map(rid))), 'part marks with large ids = with small ids (ids renamed)', [mB.parts.length, mS.parts.length]);
+  ok(mB.assemblies.length === mS.assemblies.length && mB.assemblies.every((a, i) => a.mark === mS.assemblies[i].mark), 'assembly marks the same');
+  const ifc = writeIfc(big.state, bB, mB, Rb.bendingSchedule([]), { now: new Date('2026-11-24T00:00:00Z') });
+  const guids = [...ifc.matchAll(/^#\d+=IFC(?:BEAM|COLUMN|MEMBER|PLATE|ELEMENTASSEMBLY)\('([^']{22})'/gm)].map((x) => x[1]);
+  ok(guids.length > bB.parts.length && new Set(guids).size === guids.length, 'IFC: every part and assembly has its own 22-character GUID', [guids.length, bB.parts.length]);
+  const ifc2 = writeIfc(big.state, build(big.state), markParts(build(big.state)), Rb.bendingSchedule([]), { now: new Date('2026-11-24T00:00:00Z') });
+  ok(ifc2 === ifc, 'the same model exports the same GUIDs again');
+}
+
+// ---- 8. part marks: a shaped plate's outline is part of its form -------------------------------------------------------
+{
+  const { markParts } = await mod('marks.js');
+  const R1 = JSON.parse(fs.readFileSync(path.join(REPO, 'fixtures/manafe3/building1.json'), 'utf8'));
+  for (const [name, res] of [['building 1', R1], ['building 1 apex', RES]]) {
+    const m = new Model(emptyState(name));
+    m.change('PEB building', (tx) => Bld.applyBuilding(tx, res, { ...Bld.BUILDING_DEFAULTS, name: 'B1' }));
+    const b = build(m.state), mk = markParts(b);
+    const mixed = mk.parts.filter((g) => new Set(g.ids.map((id) => JSON.stringify(b.byId.get(id).profile.outline || null))).size > 1);
+    ok(mixed.length === 0, name + ': within a part mark every part has the same outline', mixed.map((g) => g.mark + ' ' + g.profile));
+    const mk2 = markParts(b);   // again: 0.11 keeps each part's form by the object (PART_SIG) — same answer
+    ok(JSON.stringify(mk2.parts) === JSON.stringify(mk.parts), name + ': marks again from the kept forms are the same');
+  }
 }
 
 console.log(`${pass} passed, ${fail} failed`);
