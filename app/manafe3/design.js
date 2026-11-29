@@ -11,6 +11,7 @@
  *   RATIO_BANDS, ratioColor(ratio)          blue < 0.5, green 0.5–0.90, orange 0.90–1.00, red > 1.00, grey NOT EVALUATED
  *   governingRows(result)                   one row per member: the governing code's for the main frames
  *   colorMap(state, result, buildingId)     Map(model member id → colour) for the 3D view
+ *   designSnapshot / liveColorMap           the same colours, grey for a member edited (or made again) after the run
  *   memberIdsOf(state, buildingId, ids)     engine ids (= member names) → model member ids, within that building
  *   tableRows(result, {filter, sort, dir, code})   the results table
  *   proposalRows(spec, proposed)            what Size proposes, field by field (before → after)
@@ -91,6 +92,44 @@ export function colorMap(state, result, buildingId) {
   const map = new Map();
   for (const r of governingRows(result)) { const id = byName.get(r.id); if (id) map.set(id, ratioColor(r.ratio)); }
   return map;
+}
+
+/**
+ * Browser check 2026-11-29 (user): a member edited after the Design run is NOT EVALUATED (grey) until Design runs again;
+ * the members not edited keep their colours. memberKey = the member's record without its name (a rename changes no
+ * result). designSnapshot is taken from the state the request was made from.
+ */
+export const NOT_EVALUATED_COLOR = RATIO_BANDS[4].color;
+export function memberKey(m) { if (!m) return null; const { name, ...rest } = m; return JSON.stringify(rest); }
+export function designSnapshot(state, buildingId) { return new Map(membersOfBuilding(state, buildingId).map((m) => [m.id, memberKey(m)])); }
+/**
+ * The colour map the 3D view reads (view3d colorKey → map.get(member id)), checked against the snapshot at every read:
+ * a coloured member whose record changed, or a member of the building that was not in the run (made again by an edit),
+ * reads grey. getModel() → the open model (its version keeps the per-read check cheap: one record compare per member
+ * per model version).
+ */
+export class LiveColorMap extends Map {
+  constructor(entries, snap, getModel, buildingId) {
+    super(entries);
+    this.snap = snap; this.getModel = getModel; this.buildingId = buildingId; this.ver = null; this.memo = new Map(); this.byId = null;
+  }
+  get(id) {
+    const m0 = this.getModel?.();
+    if (!m0 || !this.snap) return super.get(id);
+    if (this.ver !== m0.version) { this.ver = m0.version; this.memo.clear(); this.byId = new Map(membersOfBuilding(m0.state, this.buildingId).map((m) => [m.id, m])); }
+    if (this.memo.has(id)) return this.memo.get(id);
+    const m = this.byId.get(id);
+    let c;
+    if (!m) c = super.get(id);                                   // not a member of this building: as the map says
+    else if (!super.has(id) && !this.snap.has(id)) c = NOT_EVALUATED_COLOR;   // made after the run
+    else if (this.snap.get(id) !== memberKey(m)) c = NOT_EVALUATED_COLOR;     // edited after the run
+    else c = super.get(id);
+    this.memo.set(id, c);
+    return c;
+  }
+}
+export function liveColorMap(state, result, buildingId, snap, getModel) {
+  return new LiveColorMap(colorMap(state, result, buildingId), snap, getModel, buildingId);
 }
 
 const KEYS = { id: (r) => r.id, section: (r) => r.section, ratio: (r) => (r.ratio ?? Infinity), governing: (r) => r.governing, combo: (r) => r.combo, code: (r) => r.code, kind: (r) => r.kind };

@@ -498,6 +498,7 @@ async function start(root) {
     ST.shellMount?.modelChanged();
     hiddenPhases.clear(); ST.curPhase = ST.model.state.phases?.[0]?.n || 1;
     ST.saveTarget = null;
+    ST.clashRes = null;   // Manafe3 (changed file, browser check 2026-11-29): a new / opened model has no clash result (the tab count went with it)
     if (ST.view) ST.view.fitted = false;
     syncViewSelects();
     refresh();

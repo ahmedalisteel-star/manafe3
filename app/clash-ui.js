@@ -39,7 +39,7 @@ export function mountClash(ctx) {
     else {
       // Manafe3 (changed file, field fix 16): grouped by type; generated connection points can be hidden until Phase 5
       const hideBox = el('input', { type: 'checkbox', id: 'dc-clash-hidegen', checked: ctx.clashHideGen });
-      hideBox.dataset.ctx.clashHideGen = '';
+      hideBox.dataset.clashHideGen = '';   // Manafe3 (browser check 2026-11-29): was dataset.ctx.clashHideGen (a 0.10-merge rename slip: TypeError on every render)
       hideBox.addEventListener('change', () => { ctx.clashHideGen = hideBox.checked; renderReport(); });
       const grp = groupClashes(ctx.model.state, ctx.clashRes.clashes, { hideGenerated: ctx.clashHideGen });
       out.push(el('p', { className: 'dc-note' }, hideBox, el('label', { for: 'dc-clash-hidegen' }, ' Hide clashes at generated connection points (until Phase 5)'),
