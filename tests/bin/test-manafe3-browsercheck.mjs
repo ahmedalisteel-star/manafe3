@@ -12,10 +12,12 @@
  * 2. File › New keeps "(448)" on the Clashes tab: detailcraft.js setModel() must drop the clash result; with it dropped
  *    the panel shows its intro and the count is empty. (setModel lives inside start(), which needs the whole page: its
  *    one line is checked in the source, its effect through the real panel.)
- * 3. Design colours (check 2): after a one-member edit the edited member reads grey (NOT EVALUATED, #8a8a8a) until
- *    Design runs again; unedited members keep their colours (negative control); a rename keeps the colour; a member
- *    made after the run reads grey. Through the real 3D view (view3d.js, partial update) when three.js is in the mirror.
- *    Negative control: the plain colour map (before the fix) keeps the edited member's old colour.
+ * 3. Design colours (check 2, rule corrected by the user 2026-11-29): an edit changes the forces in members not edited,
+ *    so after ANY edit that touches a building (a member, a connection / support, its Building… input, the loads) EVERY
+ *    Design colour of that building reads grey (NOT EVALUATED, #8a8a8a) and the panel says "Design results out of date -
+ *    run Design"; undo back to the run's state brings the colours back; a rename keeps them. Edit one rafter → the column
+ *    of the same frame and a purlin of the same building grey. Negative controls: a member of a second building keeps
+ *    its colour; the plain map (before the fix) keeps the stale colour. Through the real 3D view when three.js is there.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -122,38 +124,59 @@ function harness(mountClashFn) {
   } finally { fs.rmSync(neg, { force: true }); }
 }
 
-// ---- 3. Design colours after a one-member edit ---------------------------------------------------------------------------------
+// ---- 3. Design colours after an edit: the whole building out of date ---------------------------------------------------------
 {
   const D = await mod('manafe3/design.js');
   const GREY = D.NOT_EVALUATED_COLOR;
   const m = new Model(emptyState('colours'));
-  m.change('PEB building', (tx) => B.applyBuilding(tx, RES, { ...B.BUILDING_DEFAULTS, name: 'B1' }));
+  m.change('B1', (tx) => B.applyBuilding(tx, RES, { ...B.BUILDING_DEFAULTS, name: 'B1' }));
+  m.change('B2', (tx) => B.applyBuilding(tx, RES, { ...B.BUILDING_DEFAULTS, name: 'B2', origin_x: 60000 }));   // a second building
   m.change('no grids', (tx) => tx.setGrids({ x: [], y: [] }));
-  const bid = m.state.m3buildings[0].id;
-  const rows = [{ id: 'F3-RA', kind: 'rafter', code: 'AISC', ratio: 0.95 }, { id: 'F3-CA', kind: 'column', code: 'AISC', ratio: 0.40 }, { id: 'RA3', kind: 'purlin', code: 'AISI', ratio: 1.2 }];
-  const purlinPiece = m.state.members.find((x) => x.m3role === 'purlin' && x.name.startsWith('RA3'));
-  rows[2].id = purlinPiece.name;
+  const [b1, b2] = m.state.m3buildings.map((b) => b.id);
+  ok(b1 && b2 && b1 !== b2, 'two buildings', [b1, b2]);
+  const of = (bid, n) => B.membersOfBuilding(m.state, bid).find((x) => x.name === n).id;
+  const purlinName = B.membersOfBuilding(m.state, b1).find((x) => x.m3role === 'purlin').name;
+  const rows = [{ id: 'F3-RA', kind: 'rafter', code: 'AISC', ratio: 0.95 }, { id: 'F3-CA', kind: 'column', code: 'AISC', ratio: 0.40 }, { id: purlinName, kind: 'purlin', code: 'AISI', ratio: 1.2 }];
   const res = { settings: { governing: 'AISC', code_basis: 'AISC' }, rows };
-  const snap = D.designSnapshot(m.state, bid);                 // the request is made from this state
-  const id = (n) => m.state.members.find((x) => x.name === n).id;
-  const raf = id('F3-RA'), col = id('F3-CA'), pur = purlinPiece.id;
-  const live = D.liveColorMap(m.state, res, bid, snap, () => m);
-  const plain = D.colorMap(m.state, res, bid);
-  ok(live.size === 3 && live.get(raf) === D.ratioColor(0.95) && live.get(col) === D.ratioColor(0.40) && live.get(pur) === D.ratioColor(1.2), 'right after the run: the three members in their band colours', [live.get(raf), live.get(col), live.get(pur)]);
-  // edit ONE member: the coloured column moves 10 mm along x at its top
-  const e0 = [...m.state.members.find((x) => x.id === col).end];
-  m.change('move', (tx) => tx.updateMember(col, { end: [e0[0] + 10, e0[1], e0[2]] }));
-  ok(live.get(col) === GREY, 'the edited member reads grey (NOT EVALUATED) until Design runs again', live.get(col));
-  ok(live.get(raf) === D.ratioColor(0.95) && live.get(pur) === D.ratioColor(1.2), 'negative control: the members not edited keep their colours', [live.get(raf), live.get(pur)]);
-  ok(plain.get(col) === D.ratioColor(0.40), 'negative control: the plain map (before the fix) keeps the edited member\'s old colour', plain.get(col));
-  m.change('rename', (tx) => tx.updateMember(raf, { name: 'F3-RA renamed' }));
-  ok(live.get(raf) === D.ratioColor(0.95), 'a rename changes no result: the colour stays');
-  const nid = m.change('add', (tx) => tx.addMember({ ...m.state.members.find((x) => x.id === pur), id: undefined, name: 'RA3-new', holes: [], cuts: [] }));
-  ok(live.get(nid) === GREY, 'a member of the building made after the run reads grey', live.get(nid));
-  m.change('back', (tx) => tx.updateMember(col, { end: e0 }));
-  ok(live.get(col) === D.ratioColor(0.40), 'moved back to the state of the run: its colour again', live.get(col));
+  // one run per building, each with the state its request was made from
+  const runs = [{ result: res, buildingId: b1, key: D.buildingKey(m.state, b1) }, { result: res, buildingId: b2, key: D.buildingKey(m.state, b2) }];
+  const live = D.liveColorMap(m.state, runs, () => m);
+  const raf = of(b1, 'F3-RA'), col = of(b1, 'F3-CA'), pur = of(b1, purlinName), col2 = of(b2, 'F3-CA');
+  const want = { raf: D.ratioColor(0.95), col: D.ratioColor(0.40), pur: D.ratioColor(1.2) };
+  ok(live.get(raf) === want.raf && live.get(col) === want.col && live.get(pur) === want.pur && live.get(col2) === want.col && live.stale().length === 0, 'right after the runs: band colours in both buildings, nothing out of date');
+  // edit ONE rafter of building 1: every Design colour of building 1 reads grey
+  const s0 = [...m.state.members.find((x) => x.id === raf).end];
+  m.change('move rafter', (tx) => tx.updateMember(raf, { end: [s0[0], s0[1], s0[2] + 10] }));
+  ok(live.get(raf) === GREY, 'the edited rafter reads grey', live.get(raf));
+  ok(live.get(col) === GREY && live.get(pur) === GREY, 'the column of the same frame and a purlin of the same building read grey too (their forces changed)', [live.get(col), live.get(pur)]);
+  ok(JSON.stringify(live.stale()) === JSON.stringify([b1]), 'building 1 is out of date, building 2 is not', live.stale());
+  ok(live.get(col2) === want.col, 'negative control: a member of building 2 keeps its colour', live.get(col2));
+  ok(D.DESIGN_STALE === 'Design results out of date - run Design', 'the panel text');
+  // undo → the run's exact state: the colours come back
+  m.undo();
+  ok(live.get(raf) === want.raf && live.get(col) === want.col && live.get(pur) === want.pur && live.stale().length === 0, 'undo to the run\'s state: the colours are back', [live.get(raf), live.get(col), live.stale()]);
+  // a rename only: still in date
+  m.change('rename', (tx) => tx.updateMember(col, { name: 'F3-CA renamed' }));
+  ok(live.get(col) === want.col && live.stale().length === 0, 'a rename keeps the colours');
+  m.undo();   // (a colour map made AFTER a rename would not find the member: rows go by engine name)
+  // other edits that touch building 1: its Building… input, the loads, a connection on one of its columns
+  m.change('spec', (tx) => { tx.s.m3buildings = tx.s.m3buildings.map((b) => (b.id === b1 ? { ...b, spec: { ...b.spec, roof_type: 'through_fastened' } } : b)); });
+  ok(live.get(pur) === GREY && live.get(col2) === want.col, 'a Building… input of building 1: building 1 grey, building 2 not');
+  m.undo();
+  m.change('loads', (tx) => { tx.s.m3loads = { V: 46, exposure: 'C' }; });
+  ok(live.get(col) === GREY && live.get(col2) === GREY, 'the loads (both buildings stand under them): both grey', live.stale());
+  m.undo();
+  ok(live.stale().length === 0, 'undo: in date again');
+  m.change('base plate', (tx) => tx.addConnection({ type: 'baseplate', column: col }));
+  ok(JSON.stringify(live.stale()) === JSON.stringify([b1]), 'a support (base plate) on a building 1 column: building 1 out of date', live.stale());
+  m.undo();
+  // negative control: the plain colour map (before the fix) keeps the old colours after the edit
+  const plain = D.colorMap(m.state, res, b1);
+  m.change('move rafter again', (tx) => tx.updateMember(raf, { end: [s0[0], s0[1], s0[2] + 10] }));
+  ok(plain.get(col) === want.col && live.get(col) === GREY, 'negative control: the plain map keeps the column\'s stale colour, the live map does not');
+  m.undo();
 
-  // the real 3D view: a partial update redraws the edited member grey, the others keep their instances and colours
+  // the real 3D view: the redraw at the change of state makes every member of the building grey, then back on undo
   const VENDOR = pathToFileURL(path.join(REPO, 'public_html/assets/vendor/three/0.186.1/')).href;
   if (!fs.existsSync(fileURLToPath(VENDOR + 'three.module.js'))) console.log('SKIP view3d part: three.js is not in the test mirror (run npm test, which fetches it)');
   else {
@@ -170,34 +193,23 @@ function harness(mountClashFn) {
     Object.assign(v, { scene: new THREE.Scene(), root: new THREE.Group(), overlay: new THREE.Group(), mode: '3d', modeOpts: {}, selection: [], hiddenPhases: new Set(),
       showBolts: true, pickables: [], picTex: new Map(), picMats: [], box: new THREE.Box3(), fitted: true, render() {}, label: () => new THREE.Group(), bubble: () => new THREE.Group() });
     v.applyTheme();
-    const m2 = new Model(emptyState('view'));
-    m2.change('PEB building', (tx) => B.applyBuilding(tx, RES, { ...B.BUILDING_DEFAULTS, name: 'B1' }));
-    m2.change('no grids', (tx) => tx.setGrids({ x: [], y: [] }));
-    const b2 = m2.state.m3buildings[0].id;
     const cache = {};
-    let ver = m2.version;
-    const rebuild = () => { const b = build(m2.state, { cache, dirty: m2.dirtySince(ver) }); ver = m2.version; return b; };
-    v.setModel(m2.state, rebuild(), null);
-    const snap2 = D.designSnapshot(m2.state, b2);
-    const res2 = { settings: { governing: 'AISC', code_basis: 'AISC' }, rows: [{ id: 'F3-RA', kind: 'rafter', code: 'AISC', ratio: 0.95 }, { id: 'F3-CA', kind: 'column', code: 'AISC', ratio: 0.40 }, { id: purlinPiece.name, kind: 'purlin', code: 'AISI', ratio: 1.2 }] };
-    v.setColors(D.liveColorMap(m2.state, res2, b2, snap2, () => m2));
-    const idOf = (n) => m2.state.members.find((x) => x.name === n).id;
-    const r2 = idOf('F3-RA'), p2 = idOf(purlinPiece.name), c2 = idOf('F3-CA');
+    let ver = m.version;
+    const rebuild = () => { const b = build(m.state, { cache, dirty: m.dirtySince(ver) }); ver = m.version; return b; };
+    v.setModel(m.state, rebuild(), null);
+    // what design-ui does: colorize(map), and a whole redraw when the set of buildings out of date changes
+    const map3 = D.liveColorMap(m.state, runs, () => m);
+    v.setColors(map3);
+    let was = map3.stale().join(',');
+    const edit = (label, fn) => { m.change(label, fn); v.setModel(m.state, rebuild(), null); const now = map3.stale().join(','); if (now !== was) { was = now; v.setColors(map3); } };
     const mats = (mid) => [...v.inc.parts.values()].filter((r) => r.p.member === mid).map((r) => r.bm.userData.mat);
-    ok(mats(r2).length >= 3 && mats(r2).every((k) => k === 'util:' + D.ratioColor(0.95)) && mats(p2).every((k) => k === 'util:' + D.ratioColor(1.2)), 'in 3D: the rafter and the purlin in their colours', [mats(r2)[0], mats(p2)[0]]);
-    const lift = (mid) => { const p0 = m2.state.members.find((x) => x.id === mid), s0 = [...p0.start], e1 = [...p0.end]; m2.change('move', (tx) => tx.updateMember(mid, { start: [s0[0], s0[1], s0[2] + 5], end: [e1[0], e1[1], e1[2] + 5] })); };
-    lift(p2);
-    v.lastUpdate = null;
-    v.setModel(m2.state, rebuild(), null);   // the first grey part: no grey batch yet, so this one redraw is whole (view3d updateParts → false)
-    ok(mats(p2).length > 0 && mats(p2).every((k) => k === 'util:' + GREY), 'in 3D: the edited purlin is grey', mats(p2));
-    ok(mats(r2).every((k) => k === 'util:' + D.ratioColor(0.95)), 'negative control in 3D: the rafter not edited keeps its colour', mats(r2));
-    // a second one-member edit (the coloured rafter itself): a PARTIAL update, the rafter grey, the purlin still grey
-    const r0 = m2.state.members.find((x) => x.id === r2), rs = [...r0.start], re = [...r0.end];
-    m2.change('move rafter', (tx) => tx.updateMember(r2, { start: [rs[0], rs[1], rs[2] + 5], end: [re[0], re[1], re[2] + 5] }));
-    v.lastUpdate = null;
-    v.setModel(m2.state, rebuild(), null);
-    ok(v.lastUpdate && v.lastUpdate.added >= 3 && mats(r2).every((k) => k === 'util:' + GREY) && mats(p2).every((k) => k === 'util:' + GREY), 'in 3D (partial update): the edited rafter turns grey too, the purlin stays grey', [v.lastUpdate, mats(r2)[0]]);
-    ok(mats(c2).length >= 3 && mats(c2).every((k) => k === 'util:' + D.ratioColor(0.40)), 'negative control in the partial update: the column not edited keeps its colour', mats(c2));
+    const all = (mid, c) => mats(mid).length > 0 && mats(mid).every((k) => k === 'util:' + c);
+    ok(all(raf, want.raf) && all(col, want.col) && all(pur, want.pur) && all(col2, want.col), 'in 3D: both buildings in their colours');
+    edit('move rafter', (tx) => tx.updateMember(raf, { end: [s0[0], s0[1], s0[2] + 10] }));
+    ok(all(raf, GREY) && all(col, GREY) && all(pur, GREY), 'in 3D: the edited rafter, the column of its frame and a purlin all grey', [mats(col)[0], mats(pur)[0]]);
+    ok(all(col2, want.col), 'negative control in 3D: building 2 keeps its colours', mats(col2)[0]);
+    m.undo(); v.setModel(m.state, rebuild(), null); { const now = map3.stale().join(','); if (now !== was) { was = now; v.setColors(map3); } }
+    ok(all(raf, want.raf) && all(col, want.col) && all(pur, want.pur), 'in 3D: undo brings the colours back', [mats(col)[0]]);
   }
 }
 
