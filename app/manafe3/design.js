@@ -1,4 +1,4 @@
-/* Manafe3 file. Copyright (c) 2026 Ahmed Ali. All rights reserved. (Not part of upstream DetailCraft.) */
+/* Manafe3 file. Copyright 2026 Ahmed Ali. Licensed under the Apache License, Version 2.0 (see LICENSE). (Not part of upstream DetailCraft.) */
 /**
  * design.js — PEB › "Design…" data side, DOM-free (tests/bin/test-manafe3-design.mjs). Phase 4 step 9.
  * The engine runs the checks and the sizing (POST /peb/design → job, GET /peb/design/{job}); nothing is stored in the

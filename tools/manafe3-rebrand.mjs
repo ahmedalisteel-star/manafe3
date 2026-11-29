@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* SPDX-License-Identifier: Apache-2.0 */
+/* Manafe3 file. Copyright 2026 Ahmed Ali. Licensed under the Apache License, Version 2.0 (see LICENSE). (Not part of upstream DetailCraft.) */
 /**
  * manafe3-rebrand.mjs — Manafe3 file (not part of upstream DetailCraft).
  *

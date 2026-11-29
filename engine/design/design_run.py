@@ -1,4 +1,4 @@
-# Manafe3 engine. Copyright (c) 2026 Ahmed Ali. All rights reserved.
+# Manafe3 engine. Copyright 2026 Ahmed Ali. Licensed under the Apache License, Version 2.0 (see LICENSE).
 """Phase 4 step 9: "Design…" for one building — Check (analysis + every member check) and Size (step 8 + the end walls),
 results keyed by MODEL member id, a summary and per-member calculation data. NOT FOR ISSUE.
 
