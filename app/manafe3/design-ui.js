@@ -11,7 +11,7 @@
  * Loaded by detailcraft.js: mountDesign({ model, edit, print, select(refs), colorize(map | null), download }).
  * Data side: design.js.
  */
-import { BANNER, DESIGN_DEFAULTS, RATIO_BANDS, calcSheetsHtml, cleanSettings, buildingKey, liveColorMap, DESIGN_STALE, designRequest, memberIdsOf, pollDesign, proposalRows,
+import { BANNER, DESIGN_DEFAULTS, RATIO_BANDS, calcSheetsHtml, cleanSettings, buildingKey, liveColorMap, DESIGN_STALE, designRequest, memberIdsOf, namesOf, pollDesign, proposalRows,
   specWithProposal, startDesign, tableRows } from './design.js';
 import { pebMenuItem } from './peb-menu.js';
 import { applyBuilding, buildingRequest, buildingsOf, requestBuilding } from './peb-building.js';
@@ -32,7 +32,7 @@ export function mountDesign({ model, edit, print, select, colorize, download }) 
   // browser check 2026-11-29: the last run of each building, with the state it checked (buildingKey); the 3D colours of
   // every building checked; all of a building's colours grey once it is edited (DESIGN_STALE), back on undo to that state
   const runs = new Map();
-  let cmap = null, unwatch = null, staleWas = '';
+  let cmap = null, unwatch = null, staleWas = '', loads = 0;   // loads: models opened so far (a run started before File › New / Open is dropped)
   const sort = { key: 'ratio', dir: -1 };
   const ticked = new Set();
 
@@ -161,7 +161,7 @@ export function mountDesign({ model, edit, print, select, colorize, download }) 
         h('td', { text: r.strict_ratio == null ? '' : fmt(r.strict_ratio) }), h('td', { text: r.governing || '' }), h('td', { text: r.clause || '' }), h('td', { text: r.combo || '' }),
         h('td', { text: r.x == null ? '' : String(r.x) }), h('td', { text: r.code }), h('td', { title: (r.flags || []).join('\n'), text: r.verified ? 'yes' : 'NO' }));
       tr.addEventListener('click', () => {
-        const ids = memberIdsOf(model().state, resBuilding, [r.id]);
+        const ids = memberIdsOf(model().state, resBuilding, [r.id], runs.get(resBuilding)?.names);
         if (ids.length) select?.(ids.map((id) => ({ kind: 'member', id })));
         note.textContent = ids.length ? `${r.id} selected in the model.` : `${r.id} is not in the model (changed since the run?).`;
       });
@@ -199,7 +199,7 @@ export function mountDesign({ model, edit, print, select, colorize, download }) 
     if (busy) return;
     let body;
     try { body = designRequest(model().state, { building: bld.value || null, settings: settings(), action }); } catch (err) { note.textContent = err.message; return; }
-    const runId = bld.value || buildingsOf(model().state)[0]?.id, keyAt = buildingKey(model().state, runId);   // the state this run checks
+    const runId = bld.value || buildingsOf(model().state)[0]?.id, keyAt = buildingKey(model().state, runId), namesAt = namesOf(model().state, runId), loadAt = loads;   // the state this run checks
     busy = true; check.disabled = true; size.disabled = true;
     const t0 = Date.now();
     note.textContent = action === 'size' ? 'Sizing (several minutes: every frame line is re-analysed until the sizes repeat)…' : 'Checking (a minute or two)…';
@@ -210,7 +210,8 @@ export function mountDesign({ model, edit, print, select, colorize, download }) 
         const st = await pollDesign(job);
         if (st.status === 'running') { note.textContent = `${st.progress} (${Math.round((Date.now() - t0) / 1000)} s)`; continue; }
         if (st.status === 'error') throw new Error('Engine: ' + st.error);
-        res = st.result; resBuilding = runId; runs.set(runId, { result: res, buildingId: runId, key: keyAt });
+        if (loadAt !== loads) { note.textContent = 'A different model was opened while Design ran: its result was dropped.'; return; }
+        res = st.result; resBuilding = runId; runs.set(runId, { result: res, buildingId: runId, key: keyAt, names: namesAt });
         break;
       }
       ticked.clear();
@@ -241,6 +242,6 @@ export function mountDesign({ model, edit, print, select, colorize, download }) 
   calcSel.addEventListener('click', () => { if (!ticked.size) { note.textContent = 'Tick the rows to print first (or use "all").'; return; } sheets([...ticked]); });
   calcAll.addEventListener('click', () => sheets(Object.keys(res?.calc || {})));
   btn.addEventListener('click', () => { fillBuildings(); fillSettings(); note.textContent = res ? 'Results of the last run (not stored in the model).' : 'Check a building, or size its members.'; dlg.showModal(); });
-  onModelLoaded(() => { res = null; runs.clear(); ticked.clear(); drawAll(); setColours(false); if (dlg.open) dlg.close(); });
+  onModelLoaded(() => { loads++; res = null; runs.clear(); ticked.clear(); drawAll(); setColours(false); if (dlg.open) dlg.close(); });
   return { button: btn, dialog: dlg };
 }

@@ -10,9 +10,9 @@
  *   startDesign(body, fetch) → job;  pollDesign(job, fetch) → {status, progress, result?, error?}
  *   RATIO_BANDS, ratioColor(ratio)          blue < 0.5, green 0.5–0.90, orange 0.90–1.00, red > 1.00, grey NOT EVALUATED
  *   governingRows(result)                   one row per member: the governing code's for the main frames
- *   colorMap(state, result, buildingId)     Map(model member id → colour) for the 3D view
+ *   colorMap(state, result, buildingId, names?)  Map(model member id → colour) for the 3D view
  *   buildingKey / liveColorMap / DESIGN_STALE   the same colours; every member of a building edited after its run grey
- *   memberIdsOf(state, buildingId, ids)     engine ids (= member names) → model member ids, within that building
+ *   memberIdsOf(state, buildingId, ids, names?)  engine ids (= member names) → model member ids (names: namesOf at the run)
  *   tableRows(result, {filter, sort, dir, code})   the results table
  *   proposalRows(spec, proposed)            what Size proposes, field by field (before → after)
  *   specWithProposal(spec, proposed)        the building spec with the proposed sizes (what Apply hands applyBuilding),
@@ -82,13 +82,26 @@ export function governingRows(result) {
   return [...out.values()];
 }
 
-export function memberIdsOf(state, buildingId, ids) {
+/**
+ * Engine name → model member id. `names` (namesOf at the run's request, kept with the run) wins over the members' names
+ * now: a member renamed since the run keeps its OWN result, and a member renamed to another's old engine name never
+ * shows that member's colour (browser check 2026-11-29, item 3). Without it, the names now (the old behaviour).
+ */
+export function namesOf(state, buildingId) { return new Map(membersOfBuilding(state, buildingId).map((m) => [m.id, m.name])); }
+function idByName(state, buildingId, names) {
+  if (!names) return new Map(membersOfBuilding(state, buildingId).map((m) => [m.name, m.id]));
+  const live = new Set(state.members.map((m) => m.id));
+  return new Map([...names].filter(([id]) => live.has(id)).map(([id, n]) => [n, id]));
+}
+export function memberIdsOf(state, buildingId, ids, names) {
   const want = new Set(ids);
-  return membersOfBuilding(state, buildingId).filter((m) => want.has(m.name)).map((m) => m.id);
+  if (!names) return membersOfBuilding(state, buildingId).filter((m) => want.has(m.name)).map((m) => m.id);
+  const live = new Set(state.members.map((m) => m.id));
+  return [...names].filter(([id, nm]) => want.has(nm) && live.has(id)).map(([id]) => id);
 }
 
-export function colorMap(state, result, buildingId) {
-  const byName = new Map(membersOfBuilding(state, buildingId).map((m) => [m.name, m.id]));
+export function colorMap(state, result, buildingId, names) {
+  const byName = idByName(state, buildingId, names);
   const map = new Map();
   for (const r of governingRows(result)) { const id = byName.get(r.id); if (id) map.set(id, ratioColor(r.ratio)); }
   return map;
@@ -104,18 +117,27 @@ export function colorMap(state, result, buildingId) {
 export const NOT_EVALUATED_COLOR = RATIO_BANDS[4].color;
 export const DESIGN_STALE = 'Design results out of date - run Design';
 export function memberKey(m) { if (!m) return null; const { name, ...rest } = m; return JSON.stringify(rest); }
+/** True when any value in `v`, at any depth (arrays, nested objects such as params or a host), is one of `ids`. Every
+ *  connection type today keeps its members in top-level fields (a / b, beam / column, brace / support); this also finds
+ *  ids kept deeper (members: [a, b], host: { id }), so a later connection shape cannot drop out of the key (item 1). */
+export function refersTo(v, ids) {
+  if (typeof v === 'string') return ids.has(v);
+  if (Array.isArray(v)) return v.some((x) => refersTo(x, ids));
+  if (v && typeof v === 'object') return Object.values(v).some((x) => refersTo(x, ids));
+  return false;
+}
 /** What a building's Design result depends on, as one string (taken from the state the request is made from). */
 export function buildingKey(state, buildingId) {
   const ms = membersOfBuilding(state, buildingId);
   const ids = new Set(ms.map((m) => m.id));
-  const conns = (state.connections || []).filter((c) => Object.values(c).some((v) => typeof v === 'string' && ids.has(v)));
+  const conns = (state.connections || []).filter((c) => refersTo(c, ids));
   const b = buildingsOf(state).find((x) => x.id === buildingId);
   const { name, ...spec } = b?.spec || {};
   return JSON.stringify({ members: ms.map(memberKey), conns, spec, loads: state.m3loads ?? null, design: state.m3design ?? null });
 }
 /**
- * The colour map the 3D view reads (view3d colorKey → map.get(member id)). runs: [{ result, buildingId, key }] — one per
- * building checked (key = buildingKey at its request). A member of a building whose key no longer matches reads grey;
+ * The colour map the 3D view reads (view3d colorKey → map.get(member id)). runs: [{ result, buildingId, key, names }] —
+ * one per building checked (key = buildingKey and names = namesOf at its request). A member of a building whose key no longer matches reads grey;
  * the check is made once per model version. stale() → the ids of the buildings out of date (sorted).
  */
 export class LiveColorMap extends Map {
@@ -138,7 +160,7 @@ export class LiveColorMap extends Map {
   }
 }
 export function liveColorMap(state, runs, getModel) {
-  const entries = runs.flatMap((r) => [...colorMap(state, r.result, r.buildingId)]);
+  const entries = runs.flatMap((r) => [...colorMap(state, r.result, r.buildingId, r.names)]);
   return new LiveColorMap(entries, runs, getModel);
 }
 

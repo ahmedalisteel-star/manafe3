@@ -18,6 +18,13 @@
  *    run Design"; undo back to the run's state brings the colours back; a rename keeps them. Edit one rafter → the column
  *    of the same frame and a purlin of the same building grey. Negative controls: a member of a second building keeps
  *    its colour; the plain map (before the fix) keeps the stale colour. Through the real 3D view when three.js is there.
+ *    Follow-up (user, 2026-11-29): (1) an end plate's parameters edited → its building grey, the other not; member ids kept
+ *    deeper in a connection (members: [a, b], host: { id }) are in the key too (negative control: the old top-level filter
+ *    misses them); (3) a member renamed to another member's old engine name never shows that member's colour (the run
+ *    keeps its names; negative control: the map by the names now gives the wrong colour).
+ * 4. File › New / Open (setModel → modelLoaded) on the REAL Design panel (design-ui.js on the minimal DOM, the engine
+ *    stubbed): the stored runs, the 3D colours and the out-of-date banner go; a run still running when another model is
+ *    opened is dropped. Negative control: design-ui.js without that guard in the mirror colours the new model.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -32,7 +39,7 @@ const ok = (c, m, x) => { if (c) pass++; else { fail++; console.log('FAIL ' + m 
 // ---- a minimal DOM: what ui-util-core.js el() and the two panels use -------------------------------------------------------
 class E {
   constructor(tag) { this.tagName = String(tag).toUpperCase(); this.children = []; this.dataset = {}; this.attrs = {}; this.on = {}; this.className = ''; this.checked = false; this.colSpan = 1; this.id = ''; this.disabled = false; this.value = ''; this._text = ''; }
-  setAttribute(k, v) { this.attrs[k] = String(v); if (k === 'id') this.id = String(v); }
+  setAttribute(k, v) { this.attrs[k] = String(v); if (k === 'id') this.id = String(v); if (k.startsWith('data-')) this.dataset[k.slice(5).replace(/-([a-z0-9])/g, (_, c) => c.toUpperCase())] = String(v); if (k === 'value') this.value = String(v); }
   getAttribute(k) { return this.attrs[k] ?? null; }
   addEventListener(t, f) { (this.on[t] ||= []).push(f); }
   dispatchEvent(e) { for (const f of this.on[e.type] || []) f(e); return true; }
@@ -42,9 +49,18 @@ class E {
   get textContent() { return this._text + this.children.map((c) => (c instanceof E ? c.textContent : String(c))).join(''); }
   all(pred, out = []) { for (const c of this.children) if (c instanceof E) { if (pred(c)) out.push(c); c.all(pred, out); } return out; }
   querySelectorAll() { return []; }
+  // for design-ui.js / peb-menu.js
+  style = { cssText: '' }; hidden = false; open = false;
+  set innerHTML(v) { this._html = String(v); }
+  get options() { return this.children; }
+  after() {} contains() { return false; } getBoundingClientRect() { return {}; }
+  showModal() { this.open = true; } close() { this.open = false; }
 }
 globalThis.document ??= {};
 globalThis.document.createElement = (tag) => new E(tag);
+globalThis.document.querySelector ??= () => null;
+globalThis.document.addEventListener ??= () => {};
+globalThis.document.body ??= new E('body');
 globalThis.document.documentElement ??= {};
 globalThis.window ??= globalThis;
 
@@ -176,6 +192,40 @@ function harness(mountClashFn) {
   ok(plain.get(col) === want.col && live.get(col) === GREY, 'negative control: the plain map keeps the column\'s stale colour, the live map does not');
   m.undo();
 
+  // item 1: an end plate on building 1, its parameters edited → building 1 out of date, building 2 not
+  m.change('end plate', (tx) => tx.addConnection({ type: 'endplate', beam: raf, end: 'start', column: col }));
+  const jp = m.state.connections.find((c) => c.type === 'endplate' && c.beam === raf);
+  const pk = Object.keys(jp?.params || {}).find((k) => typeof jp.params[k] === 'number');
+  ok(jp && pk, 'an end plate on a building 1 rafter, with a number parameter', jp);
+  const liveE = D.liveColorMap(m.state, [{ result: res, buildingId: b1, key: D.buildingKey(m.state, b1) }, { result: res, buildingId: b2, key: D.buildingKey(m.state, b2) }], () => m);
+  ok(liveE.stale().length === 0, 'runs taken with the end plate: in date');
+  m.change('end plate edit', (tx) => tx.updateConnection(jp.id, { [pk]: jp.params[pk] + 2 }));
+  ok(JSON.stringify(liveE.stale()) === JSON.stringify([b1]) && liveE.get(pur) === GREY && liveE.get(col2) === want.col,
+    'an end-plate edit: building 1 grey (a purlin too); negative control: building 2 keeps its colour', [liveE.stale(), pk]);
+  m.undo(); ok(liveE.stale().length === 0, 'undo the end-plate edit: in date'); m.undo();
+  // ids kept deeper in a connection (no connection type does this today: every type keeps them in top-level fields)
+  const conn = (c) => ({ ...m.state, connections: [c] });
+  const deep = [[{ id: 'jx', type: 'future', members: [raf, col], params: { t: 10 } }, { id: 'jx', type: 'future', members: [raf, col], params: { t: 12 } }],
+    [{ id: 'jy', type: 'future', host: { id: col }, params: { t: 8 } }, { id: 'jy', type: 'future', host: { id: col }, params: { t: 9 } }]];
+  for (const [c0, c1] of deep) {
+    const k = (c, bid) => D.buildingKey(conn(c), bid);
+    ok(k(c0, b1) !== k(c1, b1) && k(c0, b2) === k(c1, b2), `a connection with its ids in ${c0.members ? 'members: [a, b]' : 'host: { id }'}: edited → building 1's key changes, building 2's not`);
+    const oldFilter = (c, bid) => { const ids = new Set(B.membersOfBuilding(m.state, bid).map((x) => x.id)); return Object.values(c).some((v) => typeof v === 'string' && ids.has(v)); };
+    ok(!oldFilter(c0, b1) && D.refersTo(c0, new Set([col])), 'negative control: the old top-level filter misses it, the nested search finds it');
+  }
+
+  // item 3: X (the rafter) renamed to Y's (the column's) old engine name, Y renamed away; a colour map made AFTER that
+  const runsN = [{ result: res, buildingId: b1, key: D.buildingKey(m.state, b1), names: D.namesOf(m.state, b1) }];
+  m.change('swap names', (tx) => { tx.updateMember(col, { name: 'F3-CA old' }); tx.updateMember(raf, { name: 'F3-CA' }); });
+  ok(m.state.members.find((x) => x.id === raf).name === 'F3-CA', 'the rafter now carries the column\'s old engine name');
+  const afterRename = D.liveColorMap(m.state, runsN, () => m);
+  ok(afterRename.get(raf) === want.raf && afterRename.get(col) === want.col && afterRename.stale().length === 0,
+    'a map made after the rename: the rafter keeps ITS colour, never the column\'s; the column keeps its own', [afterRename.get(raf), afterRename.get(col)]);
+  ok(D.colorMap(m.state, res, b1).get(raf) === want.col, 'negative control: the map by the names now gives the rafter the column\'s colour (the old way)');
+  ok(JSON.stringify(D.memberIdsOf(m.state, b1, ['F3-CA'], runsN[0].names)) === JSON.stringify([col]) && JSON.stringify(D.memberIdsOf(m.state, b1, ['F3-CA'])) === JSON.stringify([raf]),
+    'a click on the F3-CA row selects the column it was (by the run\'s names), not the renamed rafter');
+  m.undo();
+
   // the real 3D view: the redraw at the change of state makes every member of the building grey, then back on undo
   const VENDOR = pathToFileURL(path.join(REPO, 'public_html/assets/vendor/three/0.186.1/')).href;
   if (!fs.existsSync(fileURLToPath(VENDOR + 'three.module.js'))) console.log('SKIP view3d part: three.js is not in the test mirror (run npm test, which fetches it)');
@@ -211,6 +261,61 @@ function harness(mountClashFn) {
     m.undo(); v.setModel(m.state, rebuild(), null); { const now = map3.stale().join(','); if (now !== was) { was = now; v.setColors(map3); } }
     ok(all(raf, want.raf) && all(col, want.col) && all(pur, want.pur), 'in 3D: undo brings the colours back', [mats(col)[0]]);
   }
+}
+
+// ---- 4. File › New / Open on the real Design panel: runs, colours and the banner go; a late run is dropped ---------------------
+{
+  const { modelLoaded } = await mod('manafe3/panels.js');
+  const D = await mod('manafe3/design.js');
+  const src = fs.readFileSync(path.join(APP, 'detailcraft.js'), 'utf8');
+  const body = src.slice(src.indexOf('function setModel(m)'), src.indexOf('// ---- toolbar ----'));
+  ok(/m3ModelLoaded\(\)/.test(body), 'detailcraft.js setModel() tells the Manafe3 panels (modelLoaded)');
+  const fresh = () => { const x = new Model(emptyState('d')); x.change('B1', (tx) => B.applyBuilding(tx, RES, { ...B.BUILDING_DEFAULTS, name: 'B1' })); x.change('loads', (tx) => { tx.s.m3loads = { V: 45, exposure: 'C' }; }); return x; };
+  const summary = { weight: { t: 1, kg_m2: 1, plan_m2: 1 }, max_ratio: 0.95, not_evaluated: 0, unverified_rows: 0, max_by_type: {}, service: [], unverified_items: [] };
+  const result = { settings: { governing: 'AISC', code_basis: 'AISC' }, summary, calc: {}, rows: [{ id: 'F3-RA', kind: 'rafter', code: 'AISC', ratio: 0.95 }, { id: 'F3-CA', kind: 'column', code: 'AISC', ratio: 0.4 }] };
+  let release = null;   // the engine stub: a poll answers "done" at once, or only once released
+  globalThis.fetch = async (url) => ({ ok: true, json: async () => (/design$/.test(url) ? { job: 'j1' } : release ? (await release, { status: 'done', result }) : { status: 'done', result }) });
+  const mount = async (file) => {
+    let cur = fresh(); const colours = []; const printed = [];
+    const ui = (await import(pathToFileURL(path.join(APP, file)).href)).mountDesign({ model: () => cur, edit: () => true, print: (t) => printed.push(t), select: () => {}, colorize: (map) => colours.push(map), download: () => {} });
+    const q = (pred) => ui.dialog.all(pred)[0];
+    const stale = q((n) => 'm3DStale' in n.dataset), note = q((n) => 'm3DNote' in n.dataset), check = q((n) => 'm3DCheck' in n.dataset);
+    const until = async (cond) => { for (let i = 0; i < 100 && !cond(); i++) await new Promise((r) => setTimeout(r, 100)); };
+    return { get m() { return cur; }, set m(v) { cur = v; }, ui, colours, printed, stale, note, check, until, open: () => ui.button.dispatchEvent(new Event('click')) };
+  };
+  const p = await mount('manafe3/design-ui.js');
+  p.open(); p.check.dispatchEvent(new Event('click'));
+  await p.until(() => /done in/.test(p.note.textContent));
+  const raf = B.membersOfBuilding(p.m.state, p.m.state.m3buildings[0].id).find((x) => x.name === 'F3-RA').id;
+  const lastMap = () => p.colours[p.colours.length - 1];
+  ok(/done in/.test(p.note.textContent) && lastMap()?.get(raf) === D.ratioColor(0.95) && p.stale.hidden, 'the real panel: a Check run, 3D colours on, no banner', [p.note.textContent, p.stale.hidden]);
+  const r0 = p.m.state.members.find((x) => x.id === raf);
+  p.m.change('move rafter', (tx) => tx.updateMember(raf, { end: [r0.end[0], r0.end[1], r0.end[2] + 10] }));
+  ok(!p.stale.hidden && /Design results out of date - run Design/.test(p.stale.textContent) && lastMap()?.get(raf) === D.NOT_EVALUATED_COLOR, 'an edit: the banner shows, the rafter grey', p.stale.textContent);
+  p.m = fresh(); modelLoaded();   // File › New / Open: setModel → modelLoaded
+  ok(p.stale.hidden && lastMap() === null && !p.ui.dialog.open, 'after File › New / Open: no banner, the 3D colours off, the dialog closed');
+  p.open();
+  ok(/Check a building/.test(p.note.textContent) && !p.ui.dialog.all((n) => 'm3DRow' in n.dataset).length, 'the panel reopened: no stored run, no rows (the old model\'s runs dropped)', p.note.textContent);
+  p.m.change('move rafter', (tx) => tx.updateMember(p.m.state.members.find((x) => x.m3role === 'rafter').id, { name: 'renamed' }));
+  ok(p.stale.hidden, 'an edit on the new model: no banner (no run of the old model left to go out of date)');
+  // a run still running when another model is opened
+  const late = async (q) => {
+    let go; release = new Promise((r) => { go = r; });
+    q.open(); q.check.dispatchEvent(new Event('click'));
+    await new Promise((r) => setTimeout(r, 100));
+    q.m = fresh(); modelLoaded(); const n0 = q.colours.length;
+    go(); await q.until(() => !/Checking/.test(q.note.textContent)); release = null;
+    return q.colours.slice(n0).filter(Boolean).length;
+  };
+  ok(await late(p) === 0 && p.stale.hidden && /dropped/.test(p.note.textContent), 'a run that ends after File › Open is dropped: no colours on the new model', p.note.textContent);
+  // negative control: design-ui.js without the guard (in the mirror) colours the new model with the old model's result
+  const guard = "if (loadAt !== loads) { note.textContent = 'A different model was opened while Design ran: its result was dropped.'; return; }";
+  const dsrc = fs.readFileSync(path.join(APP, 'manafe3/design-ui.js'), 'utf8');
+  ok(dsrc.includes(guard), 'design-ui.js has the guard');
+  const neg = path.join(APP, 'manafe3/design-ui-negctl.js');
+  fs.writeFileSync(neg, dsrc.replace(guard, ''));
+  try { ok(await late(await mount('manafe3/design-ui-negctl.js')) > 0, 'negative control: without the guard the late run colours the new model'); }
+  finally { fs.rmSync(neg, { force: true }); }
 }
 
 console.log(`${pass} passed, ${fail} failed`);
