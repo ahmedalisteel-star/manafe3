@@ -56,5 +56,15 @@ export function mountClash(ctx) {
     return out;
   }
 
-  return { clashPanel };
+  // Manafe3 (changed file, browser check 2026-11-29): the Clashes tab count with "hide generated" ticked reads "(4 of 448)"
+  // (shown of all); unticked, or nothing hidden, "(448)" as upstream. Grouped once per clash result, model version and box.
+  let counted = null;
+  function clashCount() {
+    const r = ctx.clashRes, n = r?.clashes?.length || 0;
+    if (!n) return '';
+    if (!ctx.clashHideGen) return '(' + n + ')';
+    if (!counted || counted.r !== r || counted.v !== ctx.model.version) counted = { r, v: ctx.model.version, g: groupClashes(ctx.model.state, r.clashes, { hideGenerated: true }) };
+    return counted.g.hidden ? `(${counted.g.shown} of ${n})` : '(' + n + ')';
+  }
+  return { clashPanel, clashCount };
 }

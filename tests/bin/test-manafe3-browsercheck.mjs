@@ -22,9 +22,14 @@
  *    deeper in a connection (members: [a, b], host: { id }) are in the key too (negative control: the old top-level filter
  *    misses them); (3) a member renamed to another member's old engine name never shows that member's colour (the run
  *    keeps its names; negative control: the map by the names now gives the wrong colour).
+ *    Re-check (user, 2026-11-29): with "hide generated" ticked the Clashes tab reads "(4 of 404)" (shown of all), on any
+ *    tab; unticked "(404)". Negative control: renderReport without clash-ui's count (upstream's line) says "(404)".
  * 4. File › New / Open (setModel → modelLoaded) on the REAL Design panel (design-ui.js on the minimal DOM, the engine
  *    stubbed): the stored runs, the 3D colours and the out-of-date banner go; a run still running when another model is
  *    opened is dropped. Negative control: design-ui.js without that guard in the mirror colours the new model.
+ *    Re-check: the dialog's choices (Codes: AISC only) survive close / reopen for the session; "Keep as project settings"
+ *    puts them in the model and the saved file; File › New drops the session's. Negative control: the dialog filled from
+ *    the model alone (the old fillSettings, in the mirror) is back at "side by side" on reopen.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -81,20 +86,21 @@ function harness(mountClashFn) {
   let clashHideGen = false, errors = [];
   const noop = () => {};
   let renderReport = () => {};
-  const { clashPanel } = mountClashFn({
+  const { clashPanel, clashCount } = mountClashFn({
     get clashHideGen() { return clashHideGen; }, set clashHideGen(v) { clashHideGen = v; },
     hiddenPhases: new Set(), print: noop, exists: () => true, setTool: noop, setSelection: noop, numIn: () => new E('input'), renderReport: () => renderReport(),
     get model() { return ST.model; }, get clashRes() { return ST.clashRes; }, set clashRes(v) { ST.clashRes = v; }, get built() { return ST.built; },
     get clashTol() { return ST.clashTol; }, set clashTol(v) { ST.clashTol = v; }, get reportTab() { return ST.reportTab; }, set reportTab(v) { ST.reportTab = v; },
     get marks() { return ST.marks; }, get tool() { return ST.tool; }, get view() { return ST.view; },
   });
-  const rp = mountReportPanel({ ST, ui, setTool: noop, select: noop, refForPart: () => null, nestPanel: () => [], root: new E('div'), get clashPanel() { return clashPanel; } });
+  const rp = mountReportPanel({ ST, ui, setTool: noop, select: noop, refForPart: () => null, nestPanel: () => [], root: new E('div'), get clashPanel() { return clashPanel; }, get clashCount() { return h0.withCount ? clashCount : undefined; } });
+  const h0 = { withCount: true };
   renderReport = () => { try { rp.renderReport(); } catch (e) { errors.push(e); } };
   const rows = () => ui.report.all((n) => n.tagName === 'TR' && 'clash' in n.dataset);
   const groups = () => ui.report.all((n) => n.tagName === 'TR' && 'clashGroup' in n.dataset);
   const hideBox = () => ui.report.all((n) => n.id === 'dc-clash-hidegen')[0];
   const run = () => ui.report.all((n) => n.tagName === 'BUTTON' && 'clashRun' in n.dataset)[0];
-  return { ST, ui, errors, renderReport, rows, groups, hideBox, run };
+  return { ST, ui, errors, renderReport, rows, groups, hideBox, run, h0 };
 }
 
 // ---- 1. Check now → the list and the hide-generated box ------------------------------------------------------------------------
@@ -112,6 +118,15 @@ function harness(mountClashFn) {
   ok(h.errors.length === 0 && h.rows().length === 4 && /400 hidden, 4 shown/.test(h.ui.report.textContent), 'ticked: 400 hidden, 4 shown (cap plate × flange brace)', [h.rows().length, h.errors.map(String)]);
   ok(h.groups().length === 1 && h.groups()[0].dataset.clashGroup === 'cap_plate×flange_brace', 'the one group shown is cap plate × flange brace', h.groups().map((g) => g.dataset.clashGroup));
   ok(h.hideBox()?.checked === true, 'the box stays ticked after the redraw');
+  ok(h.ui.countClashes.textContent === '(4 of 404)', 'ticked: the Clashes tab reads "(4 of 404)"', h.ui.countClashes.textContent);
+  h.ST.reportTab = 'problems'; h.renderReport();
+  ok(h.ui.countClashes.textContent === '(4 of 404)', 'on another tab too', h.ui.countClashes.textContent);
+  h.h0.withCount = false; h.renderReport();
+  ok(h.ui.countClashes.textContent === '(404)', 'negative control: without the count from clash-ui (the upstream line) the tab says "(404)" with the box ticked', h.ui.countClashes.textContent);
+  h.h0.withCount = true; h.ST.reportTab = 'clashes'; h.renderReport();
+  const box2 = h.hideBox(); box2.checked = false; box2.dispatchEvent(new Event('change'));
+  ok(h.ui.countClashes.textContent === '(404)' && h.rows().length === 404, 'unticked: "(404)" and the whole list again', h.ui.countClashes.textContent);
+  h.hideBox().checked = true; h.hideBox().dispatchEvent(new Event('change'));
 
   // 2. File › New: setModel drops the clash result (source line), and with it dropped the panel and the count are reset
   const src = fs.readFileSync(path.join(APP, 'detailcraft.js'), 'utf8');
@@ -298,6 +313,46 @@ function harness(mountClashFn) {
   ok(/Check a building/.test(p.note.textContent) && !p.ui.dialog.all((n) => 'm3DRow' in n.dataset).length, 'the panel reopened: no stored run, no rows (the old model\'s runs dropped)', p.note.textContent);
   p.m.change('move rafter', (tx) => tx.updateMember(p.m.state.members.find((x) => x.m3role === 'rafter').id, { name: 'renamed' }));
   ok(p.stale.hidden, 'an edit on the new model: no banner (no run of the old model left to go out of date)');
+  // the dialog's choices: Codes "AISC 360-16 only" survives close / reopen; kept in the model → in the saved file; File › New drops it
+  const codes = (q) => q.ui.dialog.all((n) => n.dataset.m3D === 'code_basis')[0];
+  const pick = (q, v) => { const e = codes(q); e.value = v; e.dispatchEvent(new Event('change')); };
+  const reopen = (q) => { q.ui.dialog.close(); q.open(); };
+  {
+    const q = await mount('manafe3/design-ui.js');
+    q.open();
+    ok(codes(q).value === 'both', 'a new model: Codes reads side by side (the default)', codes(q).value);
+    pick(q, 'AISC'); reopen(q);
+    ok(codes(q).value === 'AISC', 'AISC only, closed and reopened: still AISC only', codes(q).value);
+    ok(q.m.state.m3design === undefined, 'a choice alone is not a model edit (nothing goes out of date, no undo step)');
+    q.ui.dialog.all((n) => 'm3DSave' in n.dataset)[0].dispatchEvent(new Event('click'));
+  }
+  {
+    // "Keep as project settings" through the real edit: then the saved file carries it and an opened copy shows it
+    let cur = fresh();
+    const ui = (await import(pathToFileURL(path.join(APP, 'manafe3/design-ui.js')).href)).mountDesign({ model: () => cur, edit: (label, fn) => cur.change(label, fn), print: () => {}, select: () => {}, colorize: () => {}, download: () => {} });
+    const q = { ui, open: () => ui.button.dispatchEvent(new Event('click')) };
+    q.open(); pick(q, 'AISC');
+    ui.dialog.all((n) => 'm3DSave' in n.dataset)[0].dispatchEvent(new Event('click'));
+    ok(cur.state.m3design?.code_basis === 'AISC', 'Keep as project settings: the model holds AISC only', cur.state.m3design);
+    const { readModel } = await mod('model.js');
+    const back = readModel(cur.toJSON());   // toJSON gives the file text
+    const st = back.state || back;
+    ok(st.m3design?.code_basis === 'AISC', 'saved and opened again: AISC only', st.m3design);
+    cur = new Model(emptyState('other')); modelLoaded(); q.open();
+    ok(codes(q).value === 'both', 'File › New: the new model\'s settings (the default), not the old session choice', codes(q).value);
+    pick(q, 'ECP'); reopen(q); ok(codes(q).value === 'ECP', 'a choice on the new model survives a reopen too');
+  }
+  {
+    // negative control: the dialog filled from the model alone (the old fillSettings) forgets the choice
+    const fixed = '...(model().state.m3design || {}), ...(chosen || {}) };';
+    const dsrc = fs.readFileSync(path.join(APP, 'manafe3/design-ui.js'), 'utf8');
+    ok(dsrc.includes(fixed), 'design-ui.js fills the dialog with the session choices');
+    const neg = path.join(APP, 'manafe3/design-ui-negctl2.js');
+    fs.writeFileSync(neg, dsrc.replace(fixed, '...(model().state.m3design || {}) };'));
+    try { const q = await mount('manafe3/design-ui-negctl2.js'); q.open(); pick(q, 'AISC'); reopen(q); ok(codes(q).value === 'both', 'negative control: without them, reopened → side by side again (the bug)', codes(q).value); }
+    finally { fs.rmSync(neg, { force: true }); }
+  }
+
   // a run still running when another model is opened
   const late = async (q) => {
     let go; release = new Promise((r) => { go = r; });

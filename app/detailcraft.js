@@ -1006,11 +1006,13 @@ async function start(root) {
     return out;
   }
 
+  let m3ClashCount = null;   // Manafe3 (changed file, browser check 2026-11-29): clash-ui's tab count, set once mountClash runs below
   const { renderReport, table } = mountReportPanel({
     bn,   // Manafe3 (changed file, field fix 14): the job's bar naming in the bending schedule
     ST, ui, setTool, select, refForPart, nestPanel, root,
     get exportBom() { return exportBom; },
     get clashPanel() { return clashPanel; },
+    get clashCount() { return m3ClashCount; },   // Manafe3 (changed file, browser check 2026-11-29)
     get exportReport() { return exportReport; },
     get exportReportPdf() { return exportReportPdf; },
     get exportBending() { return exportBending; },
@@ -1223,7 +1225,7 @@ async function start(root) {
   ST.clashRes = null;
   ST.clashTol = 1;
   let clashHideGen = false;   // Manafe3: clashHideGen (field fix 16)
-  const { clashPanel } = mountClash({
+  const { clashPanel, clashCount: m3Count } = mountClash({
     get clashHideGen() { return clashHideGen; }, set clashHideGen(v) { clashHideGen = v; },   // Manafe3 (field fix 16)
     hiddenPhases, print, exists, setTool, setSelection, numIn, renderReport,
     get model() { return ST.model; },
@@ -1235,6 +1237,7 @@ async function start(root) {
     get tool() { return ST.tool; },
     get view() { return ST.view; },
   });
+  m3ClashCount = m3Count;   // Manafe3 (changed file, browser check 2026-11-29)
 
   /** Cut list (D24): the linear parts nested into stock lengths; the stock, kerf, trim and keep length are settings. */
   function nestResult() { const o = ST.settings.nest; return nestBars(piecesFromMarks(ST.marks), { stock: o.stock, kerf: o.kerf, trim: o.trim, keep: o.keep }); }

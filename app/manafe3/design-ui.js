@@ -83,8 +83,12 @@ export function mountDesign({ model, edit, print, select, colorize, download }) 
 
   const settings = () => ({ code_basis: f.code_basis.value, governing: f.governing.value, target: f.target.value, sway: f.sway.value, rafter_Lr: f.rafter_Lr.value,
     purlin: f.purlin.value, uplift_method: f.uplift_method.value, stability: f.stability.value });
+  // browser check 2026-11-29: the choices made in the dialog this session (Codes: AISC only…) survive close / reopen;
+  // "Keep as project settings" puts them in the model (saved with the file, as before) and File › New / Open drops them
+  let chosen = null;
+  for (const e of Object.values(f)) for (const ev of ['input', 'change']) e.addEventListener(ev, () => { chosen = settings(); });
   function fillSettings() {
-    const s = { ...DESIGN_DEFAULTS, ...(model().state.m3design || {}) };
+    const s = { ...DESIGN_DEFAULTS, ...(model().state.m3design || {}), ...(chosen || {}) };
     for (const [k, e] of Object.entries(f)) e.value = String(s[k] ?? '');
   }
   function fillBuildings() {
@@ -228,7 +232,7 @@ export function mountDesign({ model, edit, print, select, colorize, download }) 
     let s;
     try { s = cleanSettings(settings()); } catch (err) { note.textContent = err.message; return; }
     const flat = { code_basis: s.code_basis, governing: s.governing, target: s.target, ...s.limits, uplift_method: s.uplift_method, stability: s.stability };
-    if (edit('Design settings', (tx) => { tx.s.m3design = flat; })) note.textContent = 'Kept in the model as the project\'s design settings.';
+    if (edit('Design settings', (tx) => { tx.s.m3design = flat; })) { chosen = null; note.textContent = 'Kept in the model as the project\'s design settings.'; }
   });
   const sheets = (keys) => {
     if (!res) return;
@@ -242,6 +246,6 @@ export function mountDesign({ model, edit, print, select, colorize, download }) 
   calcSel.addEventListener('click', () => { if (!ticked.size) { note.textContent = 'Tick the rows to print first (or use "all").'; return; } sheets([...ticked]); });
   calcAll.addEventListener('click', () => sheets(Object.keys(res?.calc || {})));
   btn.addEventListener('click', () => { fillBuildings(); fillSettings(); note.textContent = res ? 'Results of the last run (not stored in the model).' : 'Check a building, or size its members.'; dlg.showModal(); });
-  onModelLoaded(() => { loads++; res = null; runs.clear(); ticked.clear(); drawAll(); setColours(false); if (dlg.open) dlg.close(); });
+  onModelLoaded(() => { loads++; chosen = null; res = null; runs.clear(); ticked.clear(); drawAll(); setColours(false); if (dlg.open) dlg.close(); });
   return { button: btn, dialog: dlg };
 }

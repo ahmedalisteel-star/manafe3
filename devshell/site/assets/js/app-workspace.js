@@ -162,14 +162,19 @@ export function mountWorkspaces(A0) {
     const want = wanted();
     if (!want || phone()) return use(null, asked);
     const found = availableLayouts(cfg).find((x) => x.key === want);
-    if (!found) { if (F.layoutRef(want).kind === 'file' || F.layoutRef(want).kind === 'addon') tell(want, 'shell.ws.why.unknown'); return use(null, asked); }
+    if (!found) {
+      if (F.layoutRef(want).kind === 'file' || F.layoutRef(want).kind === 'addon') tell(want, 'shell.ws.why.unknown');
+      // Manafe3 (changed file, browser check 2026-11-29, FAIL 5): a saved built-in style with no layout file here (AutoRev, PRO-cad…) falls back to Classic WITH a status note, not silently
+      else if (F.layoutRef(want).kind === 'builtin') tell(document.querySelector(`input[name="workspace"][value="${want}"]`)?.closest('label')?.querySelector('.shell-ws-name')?.firstChild?.textContent?.trim() || want, 'shell.ws.why.notbuilt');
+      return use(null, asked);
+    }
     if (!found.ok) { tell(want, 'shell.ws.why.' + found.error); return use(null, asked); }
     const r = F.resolveLayout(found.layout, caps());
     if (!r.ok) { tell(layoutName(found.layout), 'shell.ws.why.nothing'); return use(null, asked); }
     return use({ key: want, layout: proSkin(found), blocks: new Map(r.blocks.map((b) => [b.block, b])), list: r.blocks, notes: r.notes }, asked);
   }
   function tell(name, why) {
-    const s = T('shell.ws.fallback', { name, why: T(why), app: appName });
+    const s = T('shell.ws.fallback', { name, why: T(why, { app: appName }), app: appName });   // Manafe3 (changed file, browser check 2026-11-29): {app} in the reason (shell.ws.why.notbuilt)
     if (s !== told) { told = s; say(s, true); }
     notice = s;
   }

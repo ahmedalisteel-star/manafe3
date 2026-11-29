@@ -8,7 +8,8 @@
  *   3. EVERY report-panel tab ([data-tab]) rendered in turn: no exception, no console error, no empty panel;
  *   4. Design… Check (AISC, station by station — the UI, not the engine's speed, is under test) with 3D colours on: the
  *      panel's summary, legend and table must be filled; one rafter edited → "Design results out of date - run Design"
- *      shown; undo → hidden again.
+ *      shown; undo → hidden again; Codes "AISC only" kept after close / reopen; the Clashes tab "(4 of 432)" when ticked;
+ *   5. Settings › Layout: the nine styles without a layout file disabled; a saved "autorev" → Classic with a status note.
  * FAILS (exit 1) on any page exception, console error, empty panel or missing element. Start the app first
  * (python manafe3.py, or the engine on 8765 and `node devshell/serve.mjs --port 8000`), then:
  *   node tools/manafe3-ui-smoke.mjs [http://localhost:8000/]
@@ -73,9 +74,10 @@ await step('Clashes: Check now, the list and the hide-generated box', H + `
   const rows = rep().querySelectorAll('[data-clash]').length, groups = rep().querySelectorAll('[data-clash-group]').length;
   const box = rep().querySelector('#dc-clash-hidegen'), count = document.querySelector('[data-count-clashes]').textContent;
   let after = null;
-  if (box) { box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true })); await sleep(800); after = { rows: rep().querySelectorAll('[data-clash]').length, text: rep().textContent.match(/\\d+ hidden, \\d+ shown/)?.[0] || '' }; }
+  if (box) { box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true })); await sleep(800); after = { rows: rep().querySelectorAll('[data-clash]').length, text: rep().textContent.match(/\\d+ hidden, \\d+ shown/)?.[0] || '', count: document.querySelector('[data-count-clashes]').textContent }; }
   return { rows, groups, box: !!box, count, after };`,
-(v) => [...(v.noButton ? ['no Check now button'] : []), ...(v.rows > 0 ? [] : ['no clash rows']), ...(v.box ? [] : ['no hide-generated box']), ...(v.after && v.after.text ? [] : ['the box did not redraw the list'])]);
+(v) => [...(v.noButton ? ['no Check now button'] : []), ...(v.rows > 0 ? [] : ['no clash rows']), ...(v.box ? [] : ['no hide-generated box']), ...(v.after && v.after.text ? [] : ['the box did not redraw the list']),
+  ...(v.after && v.after.count === '(' + v.after.rows + ' of ' + v.rows + ')' ? [] : ['the Clashes tab does not read "(shown of all)" with the box ticked: ' + v.after?.count])]);
 
 await step('Every report-panel tab renders', H + `
   const out = [];
@@ -104,11 +106,29 @@ await step('Design… Check, panel filled, colours, out of date after an edit, b
   const st = d.querySelector('[data-m3-d-stale]'), staleAfter = !st.hidden, staleText = st.textContent;
   M().undo(); await sleep(1500);
   const staleUndo = !d.querySelector('[data-m3-d-stale]').hidden;
+  d.close(); $('[data-m3-act="design"]').click(); await sleep(500);
+  const codesReopened = $('[data-m3-d="code_basis"]').value;
   d.close();
-  return { note: note.slice(0, 160), ...filled, staleBefore, staleAfter, staleText, staleUndo };`,
+  return { note: note.slice(0, 160), ...filled, staleBefore, staleAfter, staleText, staleUndo, codesReopened };`,
 (v) => [...(v.notOpen ? ['Design dialog did not open'] : []), ...(/done in/.test(v.note || '') ? [] : ['Design check not done: ' + v.note]),
   ...(v.summary > 0 && v.legend >= 5 && v.rows > 0 ? [] : ['EMPTY Design panel (summary / legend / table)']), ...(/on/.test(v.colours || '') ? [] : ['3D colours not on']),
-  ...(!v.staleBefore && v.staleAfter && /Design results out of date - run Design/.test(v.staleText || '') && !v.staleUndo ? [] : ['out-of-date banner wrong (before / after edit / after undo)'])]);
+  ...(!v.staleBefore && v.staleAfter && /Design results out of date - run Design/.test(v.staleText || '') && !v.staleUndo ? [] : ['out-of-date banner wrong (before / after edit / after undo)']),
+  ...(v.codesReopened === 'AISC' ? [] : ['Codes "AISC only" not kept after close / reopen: ' + v.codesReopened])]);
+
+// Settings › Layout (browser re-check, FAIL 5): the styles with no layout file are disabled; a saved one falls back to
+// Classic with a status note after a reload
+await step('Layouts: the nine without a file disabled', H + `
+  const r = [...document.querySelectorAll('input[name="workspace"]')];
+  return { all: r.length, disabled: r.filter((x) => x.disabled).map((x) => x.value), enabled: r.filter((x) => !x.disabled).map((x) => x.value) };`,
+(v) => (v.disabled?.length === 9 && JSON.stringify(v.enabled) === JSON.stringify(['standard', 'docked', 'toolbox']) ? [] : ['layout styles not as expected']));
+await run(`localStorage.setItem('cc-workspace', 'autorev');`);
+await send('Page.reload', { ignoreCache: true }); await sleep(8000);
+await step('Layouts: a saved AutoRev → Classic with a status note', `
+  const said = (document.body.innerText.match(/The layout AutoRev could not be used here.*/) || [''])[0];
+  const cls = document.body.className;
+  localStorage.removeItem('cc-workspace');
+  return { said, autorev: cls.includes('ws-layout-autorev'), wsOn: cls.split(' ').includes('ws-on') };`,
+(v) => [...(/Not built in Manafe3 yet/.test(v.said || '') ? [] : ['no status note for the saved AutoRev']), ...(!v.autorev && !v.wsOn ? [] : ['not the classic layout'])]);
 
 console.log(problems.length ? `\nUI SMOKE FAILED: ${problems.length} problem(s)` : '\nUI smoke: no exception, no empty panel');
 ws.close(); chrome.kill();

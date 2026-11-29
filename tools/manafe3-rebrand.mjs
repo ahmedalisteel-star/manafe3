@@ -68,6 +68,8 @@ const SPOTS = [
  * in devshell/index.html (button, title, the page's embedded strings) together.
  */
 const OLDER = 'Older file format (before 0.11)';
+/** The built-in layout styles without a layout file in Manafe3 (browser check 2026-11-29). Exported for the test. */
+export const OFF_LAYOUTS = ['autorev', 'duncan', 'vector', 'sketch', 'rhino', 'pro-cad1', 'pro-cad2', 'pro-cad3', 'pro-cad4'];
 const EXCEPTIONS = [
   ['Save a copy that Manafe3 0.10 and older open: the ids of new members are numbered again into the range those builds read',
     `Save a copy in the ${OLDER.toLowerCase()}: the ids of new members are numbered again into the range older builds read`],
@@ -75,25 +77,33 @@ const EXCEPTIONS = [
   ['a copy for Manafe3 0.10 and older.', `a copy in the ${OLDER.toLowerCase()}.`],
   ['"Save for 0.10"', `"${OLDER}"`],                     // en.json and the page's embedded strings
   ['<span>Save for 0.10</span>', `<span>${OLDER}</span>`],   // devshell/index.html: the button
+  // Browser check 2026-11-29 (FAIL 5): the Settings › Layout styles whose layout files are not in Manafe3 (only docked,
+  // toolbox and drafting ship in devshell/site/assets/workspaces) are disabled with "(not in Manafe3 yet)", as they were
+  // up to 0.10; 0.11's page enabled them, and a pick was saved but did nothing. A [RegExp, replacement] entry: it catches
+  // the label whatever its icon and name, and leaves a disabled one (is-off) alone, so it is idempotent.
+  [new RegExp(`<label class="shell-ws-opt"><input type="radio" name="workspace" value="(${OFF_LAYOUTS.join('|')})">( <i class="bi [a-z0-9-]+" aria-hidden="true"></i> <span><span class="shell-ws-name">)([^<]*)</span>`, 'g'),
+    '<label class="shell-ws-opt is-off"><input type="radio" name="workspace" value="$1" disabled>$2$3 <span class="shell-hint-text">(not in Manafe3 yet)</span></span>'],
 ];
 
-function apply(text) {
+/** The renaming of one file's text (exported for tests/bin/test-manafe3-layouts.mjs). */
+export function apply(text) {
   for (const [a, b] of RULES) text = text.split(a).join(b);
-  for (const [a, b] of EXCEPTIONS) text = text.split(a).join(b);
+  for (const [a, b] of EXCEPTIONS) text = a instanceof RegExp ? text.replace(a, b) : text.split(a).join(b);
   return text;
 }
 
+const main = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);   // run, not imported by a test
 const check = process.argv.includes('--check');
 const pending = [];
-for (const f of targets()) {
+if (main) for (const f of targets()) {
   const src = fs.readFileSync(f, 'utf8');
   const dst = apply(src);
   if (dst !== src) { pending.push(path.relative(ROOT, f)); if (!check) fs.writeFileSync(f, dst); }
 }
-for (const [rel, a, b] of SPOTS) {
+if (main) for (const [rel, a, b] of SPOTS) {
   const f = path.join(ROOT, rel);
   const src = fs.readFileSync(f, 'utf8');
   if (src.includes(a)) { pending.push(rel + ' (' + b + ')'); if (!check) fs.writeFileSync(f, src.split(a).join(b)); }
 }
-console.log(`${check ? 'needs rebrand' : 'rebranded'}: ${pending.length} file(s)`);
-if (check && pending.length) { for (const p of pending.slice(0, 40)) console.log('  ' + p); process.exit(1); }
+if (main) console.log(`${check ? 'needs rebrand' : 'rebranded'}: ${pending.length} file(s)`);
+if (main && check && pending.length) { for (const p of pending.slice(0, 40)) console.log('  ' + p); process.exit(1); }

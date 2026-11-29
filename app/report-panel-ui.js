@@ -18,7 +18,7 @@ export function mountReportPanel(ctx) {
   function renderReport() {
     for (const t of root.querySelectorAll('[data-tab]')) { const on = t.dataset.tab === ST.reportTab; t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1; }
     ui.countProblems.textContent = ST.built.problems.length ? '(' + ST.built.problems.length + ')' : '';
-    ui.countClashes.textContent = ST.clashRes && ST.clashRes.clashes.length ? '(' + ST.clashRes.clashes.length + ')' : '';
+    ui.countClashes.textContent = ctx.clashCount ? ctx.clashCount() : ST.clashRes && ST.clashRes.clashes.length ? '(' + ST.clashRes.clashes.length + ')' : '';   // Manafe3 (changed file, browser check 2026-11-29): "(4 of 448)" with hide-generated ticked (clash-ui.js clashCount)
     const out = [];
     if (ST.reportTab === 'problems') {
       // 0.7.1 → 0.8: with the shell's Problems panel, a line that opens it, and the problems accepted there marked here
