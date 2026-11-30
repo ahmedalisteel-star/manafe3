@@ -39,7 +39,7 @@ export function mountClash(ctx) {
     else {
       // Manafe3 (changed file, field fix 16): grouped by type; generated connection points can be hidden until Phase 5
       const hideBox = el('input', { type: 'checkbox', id: 'dc-clash-hidegen', checked: ctx.clashHideGen });
-      hideBox.dataset.ctx.clashHideGen = '';
+      hideBox.dataset.clashHideGen = '';   // Manafe3 (browser check 2026-11-29): was dataset.ctx.clashHideGen (a 0.10-merge rename slip: TypeError on every render)
       hideBox.addEventListener('change', () => { ctx.clashHideGen = hideBox.checked; renderReport(); });
       const grp = groupClashes(ctx.model.state, ctx.clashRes.clashes, { hideGenerated: ctx.clashHideGen });
       out.push(el('p', { className: 'dc-note' }, hideBox, el('label', { for: 'dc-clash-hidegen' }, ' Hide clashes at generated connection points (until Phase 5)'),
@@ -56,5 +56,15 @@ export function mountClash(ctx) {
     return out;
   }
 
-  return { clashPanel };
+  // Manafe3 (changed file, browser check 2026-11-29): the Clashes tab count with "hide generated" ticked reads "(4 of 448)"
+  // (shown of all); unticked, or nothing hidden, "(448)" as upstream. Grouped once per clash result, model version and box.
+  let counted = null;
+  function clashCount() {
+    const r = ctx.clashRes, n = r?.clashes?.length || 0;
+    if (!n) return '';
+    if (!ctx.clashHideGen) return '(' + n + ')';
+    if (!counted || counted.r !== r || counted.v !== ctx.model.version) counted = { r, v: ctx.model.version, g: groupClashes(ctx.model.state, r.clashes, { hideGenerated: true }) };
+    return counted.g.hidden ? `(${counted.g.shown} of ${n})` : '(' + n + ')';
+  }
+  return { clashPanel, clashCount };
 }

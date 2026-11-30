@@ -1,4 +1,4 @@
-/* Manafe3 file. Copyright (c) 2026 Ahmed Ali. All rights reserved. (Not part of upstream DetailCraft.) */
+/* Manafe3 file. Copyright 2026 Ahmed Ali. Licensed under the Apache License, Version 2.0 (see LICENSE). (Not part of upstream DetailCraft.) */
 /**
  * design-ui.js — PEB › "Design…" (Phase 4 step 9), per building. NOT FOR ISSUE while unverified items remain.
  *   Settings (the project's, kept in the model as state.m3design): code basis AISC / ECP / both and the governing code,
@@ -11,7 +11,7 @@
  * Loaded by detailcraft.js: mountDesign({ model, edit, print, select(refs), colorize(map | null), download }).
  * Data side: design.js.
  */
-import { BANNER, DESIGN_DEFAULTS, RATIO_BANDS, calcSheetsHtml, cleanSettings, colorMap, designRequest, memberIdsOf, pollDesign, proposalRows,
+import { BANNER, DESIGN_DEFAULTS, RATIO_BANDS, calcSheetsHtml, cleanSettings, buildingKey, liveColorMap, DESIGN_STALE, designRequest, memberIdsOf, namesOf, pollDesign, proposalRows,
   specWithProposal, startDesign, tableRows } from './design.js';
 import { pebMenuItem } from './peb-menu.js';
 import { applyBuilding, buildingRequest, buildingsOf, requestBuilding } from './peb-building.js';
@@ -29,6 +29,10 @@ export function mountDesign({ model, edit, print, select, colorize, download }) 
   if (document.querySelector('[data-m3-act="design"]')) return;
   const btn = pebMenuItem('design', 'Design…', 'Check and size every member of a building (NOT FOR ISSUE until the unverified items are confirmed)', () => {});
   let res = null, resBuilding = null, busy = false, colours = false;
+  // browser check 2026-11-29: the last run of each building, with the state it checked (buildingKey); the 3D colours of
+  // every building checked; all of a building's colours grey once it is edited (DESIGN_STALE), back on undo to that state
+  const runs = new Map();
+  let cmap = null, unwatch = null, staleWas = '', loads = 0;   // loads: models opened so far (a run started before File › New / Open is dropped)
   const sort = { key: 'ratio', dir: -1 };
   const ticked = new Set();
 
@@ -56,6 +60,8 @@ export function mountDesign({ model, edit, print, select, colorize, download }) 
   const calcAll = h('button', { type: 'button', class: 'btn-line btn-sm-dc', 'data-m3-d-calc-all': true, text: 'Calc sheets (all)', disabled: true });
   const banner = h('div', { 'data-m3-d-banner': true, style: 'color:#b00020;font-weight:600;margin:.25rem 0', text: BANNER });
   const note = h('div', { class: 'dc-note', 'data-m3-d-note': true, style: 'min-height:1.2em' });
+  const staleNote = h('div', { 'data-m3-d-stale': true, style: 'color:#b00020;font-weight:600;margin:.25rem 0', text: DESIGN_STALE });
+  staleNote.hidden = true;
   const legend = h('div', { 'data-m3-d-legend': true, style: 'display:flex;gap:.8rem;flex-wrap:wrap;font-size:.85em;margin:.3rem 0' },
     ...RATIO_BANDS.map((b) => h('span', { style: 'display:inline-flex;gap:.3rem;align-items:center' }, h('span', { style: `display:inline-block;width:.9em;height:.9em;background:${b.color};border:1px solid #555` }), h('span', { text: b.label }))));
   const summary = h('div', { 'data-m3-d-summary': true, style: 'font-size:.85em' });
@@ -67,7 +73,7 @@ export function mountDesign({ model, edit, print, select, colorize, download }) 
   const close = h('button', { type: 'button', class: 'dc-x', 'aria-label': 'Close' });
   close.innerHTML = '<i class="bi bi-x-lg" aria-hidden="true"></i>';
   const H3 = (t) => h('h3', { class: 'dc-h', style: 'font-size:.95em;margin:.5rem 0 .2rem', text: t });
-  const body = h('div', { style: 'padding:.5rem 1rem;max-height:82vh;overflow:auto;width:min(1200px,94vw)' }, banner, settingsBox,
+  const body = h('div', { style: 'padding:.5rem 1rem;max-height:82vh;overflow:auto;width:min(1200px,94vw)' }, banner, staleNote, settingsBox,
     h('div', { style: 'display:flex;gap:.5rem;flex-wrap:wrap;align-items:center' }, check, size, saveSet, colBtn, calcSel, calcAll), note, legend,
     H3('Summary'), summary, proposal, H3('Results'), h('div', { style: 'display:flex;gap:.5rem;align-items:center;margin:.2rem 0' }, filter, codeSel, bandSel), table);
   const dlg = h('dialog', { class: 'dc-dialog', 'data-m3-design': true, 'aria-labelledby': 'm3-d-h' },
@@ -77,8 +83,12 @@ export function mountDesign({ model, edit, print, select, colorize, download }) 
 
   const settings = () => ({ code_basis: f.code_basis.value, governing: f.governing.value, target: f.target.value, sway: f.sway.value, rafter_Lr: f.rafter_Lr.value,
     purlin: f.purlin.value, uplift_method: f.uplift_method.value, stability: f.stability.value });
+  // browser check 2026-11-29: the choices made in the dialog this session (Codes: AISC only…) survive close / reopen;
+  // "Keep as project settings" puts them in the model (saved with the file, as before) and File › New / Open drops them
+  let chosen = null;
+  for (const e of Object.values(f)) for (const ev of ['input', 'change']) e.addEventListener(ev, () => { chosen = settings(); });
   function fillSettings() {
-    const s = { ...DESIGN_DEFAULTS, ...(model().state.m3design || {}) };
+    const s = { ...DESIGN_DEFAULTS, ...(model().state.m3design || {}), ...(chosen || {}) };
     for (const [k, e] of Object.entries(f)) e.value = String(s[k] ?? '');
   }
   function fillBuildings() {
@@ -155,7 +165,7 @@ export function mountDesign({ model, edit, print, select, colorize, download }) 
         h('td', { text: r.strict_ratio == null ? '' : fmt(r.strict_ratio) }), h('td', { text: r.governing || '' }), h('td', { text: r.clause || '' }), h('td', { text: r.combo || '' }),
         h('td', { text: r.x == null ? '' : String(r.x) }), h('td', { text: r.code }), h('td', { title: (r.flags || []).join('\n'), text: r.verified ? 'yes' : 'NO' }));
       tr.addEventListener('click', () => {
-        const ids = memberIdsOf(model().state, resBuilding, [r.id]);
+        const ids = memberIdsOf(model().state, resBuilding, [r.id], runs.get(resBuilding)?.names);
         if (ids.length) select?.(ids.map((id) => ({ kind: 'member', id })));
         note.textContent = ids.length ? `${r.id} selected in the model.` : `${r.id} is not in the model (changed since the run?).`;
       });
@@ -164,13 +174,27 @@ export function mountDesign({ model, edit, print, select, colorize, download }) 
     table.replaceChildren(h('table', { class: 'table table-sm' }, h('thead', {}, head), tb), rows.length > 2000 ? h('div', { text: `${rows.length - 2000} more — filter to see them` }) : '');
   }
   function drawAll() {
-    drawSummary(); drawProposal(); drawTable();
+    drawSummary(); drawProposal(); drawTable(); showStale();
     for (const b of [colBtn, calcSel, calcAll]) b.disabled = !res;
   }
   function setColours(on) {
     colours = !!on && !!res;
-    colorize?.(colours ? colorMap(model().state, res, resBuilding) : null);
+    unwatch?.(); unwatch = null;
+    cmap = colours ? liveColorMap(model().state, [...runs.values()], model) : null;
+    colorize?.(cmap);
+    showStale();
+    if (cmap) {
+      // a change of which buildings are out of date redraws the whole view (parts not touched by the edit keep their
+      // instances in a partial redraw, so they would keep their old colours); runs after detailcraft's own refresh
+      unwatch = model().on(() => { const now = cmap.stale().join(','); if (now !== staleWas) { colorize?.(cmap); showStale(); if (now) print?.(DESIGN_STALE + ' (' + now + ').'); } });
+    }
     colBtn.textContent = colours ? '3D colours: on' : '3D colours';
+  }
+  function showStale() {
+    const out = runs.size ? (cmap || liveColorMap(model().state, [...runs.values()], model)).stale() : [];
+    staleWas = out.join(',');
+    staleNote.hidden = !out.length;
+    staleNote.textContent = out.length ? `${DESIGN_STALE} (${out.join(', ')}).` : DESIGN_STALE;
   }
   colBtn.addEventListener('click', () => setColours(!colours));
   for (const e of [filter, codeSel, bandSel]) e.addEventListener('input', drawTable);
@@ -179,6 +203,7 @@ export function mountDesign({ model, edit, print, select, colorize, download }) 
     if (busy) return;
     let body;
     try { body = designRequest(model().state, { building: bld.value || null, settings: settings(), action }); } catch (err) { note.textContent = err.message; return; }
+    const runId = bld.value || buildingsOf(model().state)[0]?.id, keyAt = buildingKey(model().state, runId), namesAt = namesOf(model().state, runId), loadAt = loads;   // the state this run checks
     busy = true; check.disabled = true; size.disabled = true;
     const t0 = Date.now();
     note.textContent = action === 'size' ? 'Sizing (several minutes: every frame line is re-analysed until the sizes repeat)…' : 'Checking (a minute or two)…';
@@ -189,7 +214,8 @@ export function mountDesign({ model, edit, print, select, colorize, download }) 
         const st = await pollDesign(job);
         if (st.status === 'running') { note.textContent = `${st.progress} (${Math.round((Date.now() - t0) / 1000)} s)`; continue; }
         if (st.status === 'error') throw new Error('Engine: ' + st.error);
-        res = st.result; resBuilding = bld.value || buildingsOf(model().state)[0]?.id;
+        if (loadAt !== loads) { note.textContent = 'A different model was opened while Design ran: its result was dropped.'; return; }
+        res = st.result; resBuilding = runId; runs.set(runId, { result: res, buildingId: runId, key: keyAt, names: namesAt });
         break;
       }
       ticked.clear();
@@ -206,7 +232,7 @@ export function mountDesign({ model, edit, print, select, colorize, download }) 
     let s;
     try { s = cleanSettings(settings()); } catch (err) { note.textContent = err.message; return; }
     const flat = { code_basis: s.code_basis, governing: s.governing, target: s.target, ...s.limits, uplift_method: s.uplift_method, stability: s.stability };
-    if (edit('Design settings', (tx) => { tx.s.m3design = flat; })) note.textContent = 'Kept in the model as the project\'s design settings.';
+    if (edit('Design settings', (tx) => { tx.s.m3design = flat; })) { chosen = null; note.textContent = 'Kept in the model as the project\'s design settings.'; }
   });
   const sheets = (keys) => {
     if (!res) return;
@@ -220,6 +246,6 @@ export function mountDesign({ model, edit, print, select, colorize, download }) 
   calcSel.addEventListener('click', () => { if (!ticked.size) { note.textContent = 'Tick the rows to print first (or use "all").'; return; } sheets([...ticked]); });
   calcAll.addEventListener('click', () => sheets(Object.keys(res?.calc || {})));
   btn.addEventListener('click', () => { fillBuildings(); fillSettings(); note.textContent = res ? 'Results of the last run (not stored in the model).' : 'Check a building, or size its members.'; dlg.showModal(); });
-  onModelLoaded(() => { res = null; ticked.clear(); drawAll(); setColours(false); if (dlg.open) dlg.close(); });
+  onModelLoaded(() => { loads++; chosen = null; res = null; runs.clear(); ticked.clear(); drawAll(); setColours(false); if (dlg.open) dlg.close(); });
   return { button: btn, dialog: dlg };
 }

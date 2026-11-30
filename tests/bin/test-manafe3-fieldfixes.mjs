@@ -125,7 +125,7 @@ const spec = { ...B.BUILDING_DEFAULTS };
       if (!same) bad++;
       if (p.type === 'column') cols++;
     }
-    ok(bad === 0 && b1.parts.length === 648 && cols === 10 + 6 + 2, `${label}: all 648 parts (10 frame-column webs, 6 wind-column webs, 2 jambs) keep roll, centre and holes`, { bad, cols });
+    ok(bad === 0 && b1.parts.length === 708 && cols === 10 + 6 + 2, `${label}: all 708 parts (10 frame-column webs, 6 wind-column webs, 2 jambs) keep roll, centre and holes`, { bad, cols });
   }
   // a mirror: the image of a lipped C (CFC) is the channel turned over about u — v flips, as a hot-rolled C (was: kept, wrong)
   const m = make(), b0 = build(m.state);
@@ -212,17 +212,17 @@ const spec = { ...B.BUILDING_DEFAULTS };
   ok(r1.id === 'B1' && r2.id === 'B2' && B.buildingsOf(m.state).map((b) => b.name).join() === 'STORE,F&S-2', 'two buildings, each with id and name', B.buildingsOf(m.state));
   const ids2 = B.membersOfBuilding(m.state, 'B2').map((x) => x.id).join();
   const r1b = m.change('edit B1', (tx) => B.applyBuilding(tx, RES, { ...spec, name: 'STORE', eave_height: 6000 }, { id: 'B1' }));
-  ok(r1b.replaced === 566 && B.membersOfBuilding(m.state, 'B2').map((x) => x.id).join() === ids2 && B.membersOfBuilding(m.state, 'B1').length === 566, '"Edit building" regenerates only that building', r1b);
+  ok(r1b.replaced === 626 && B.membersOfBuilding(m.state, 'B2').map((x) => x.id).join() === ids2 && B.membersOfBuilding(m.state, 'B1').length === 626, '"Edit building" regenerates only that building', r1b);
   const back = readModel(m.toJSON());
   ok(back.state.m3buildings.length === 2 && back.state.m3buildings[1].spec.origin_x === 40000, 'saved and opened: both buildings and their placement');
   const rm = m.change('del', (tx) => B.removeBuilding(tx, 'B2'));
-  ok(rm.removed === 566 && B.buildingsOf(m.state).length === 1 && B.membersOfBuilding(m.state, 'B1').length === 566, 'delete one building, the other stays');
+  ok(rm.removed === 626 && B.buildingsOf(m.state).length === 1 && B.membersOfBuilding(m.state, 'B1').length === 626, 'delete one building, the other stays');
   // an older file: one m3building and gen 'peb' members → building B1, edited in place, its members re-tagged
   const old = new Model(emptyState('old'));
   old.change('legacy', (tx) => { B.applyBuilding(tx, RES, spec); tx.s.m3building = tx.s.m3buildings[0].spec; delete tx.s.m3buildings; for (const x of tx.s.members) x.gen = 'peb'; });
-  ok(B.buildingsOf(old.state)[0].id === 'B1' && B.membersOfBuilding(old.state, 'B1').length === 566, 'an older model reads as building B1');
+  ok(B.buildingsOf(old.state)[0].id === 'B1' && B.membersOfBuilding(old.state, 'B1').length === 626, 'an older model reads as building B1');
   const rl = old.change('edit', (tx) => B.applyBuilding(tx, RES, spec));
-  ok(rl.id === 'B1' && rl.replaced === 566 && old.state.members.every((x) => x.gen === 'peb:B1') && !old.state.m3building, 'edited in place, members re-tagged peb:B1', rl);
+  ok(rl.id === 'B1' && rl.replaced === 626 && old.state.members.every((x) => x.gen === 'peb:B1') && !old.state.m3building, 'edited in place, members re-tagged peb:B1', rl);
 }
 
 // ---- 9. pad footings under the PEB columns; footings with no column -------------------------------------------------------
@@ -286,20 +286,27 @@ const spec = { ...B.BUILDING_DEFAULTS };
   const r0 = clashCheck(m.state, build(m.state), { tol: 1 });
   // building 1 had 327, all false or generated: 20 were a tapered web's bounding box against its own sloping flange; 47 more
   // were that box reaching past the web's real edge (knee 20, ridge 5, wind-column tops 4 and cap plates 8, eave struts 4,
-  // flange braces at haunches 6) — a shaped plate is now checked on its true strip at each station (field fix 11)
-  ok(r0.clashes.length === 260 && !r0.clashes.some((c) => c.a.id === c.b.id), 'no clash between plates of one built-up segment: 327 − 20 − 47 = 260 (splices between segments still listed)', r0.clashes.length);
+  // flange braces at haunches 6) — a shaped plate is now checked on its true strip at each station (field fix 11). → 260.
+  // Fixture regenerated 2026-11-24 (user-approved; the engine's flange braces and roof-brace eave nodes since 2026-11-05):
+  // 260 + 144 = 404 — flange brace × rafter 66 → 128 (+62), × flange brace 12 → 26 (+14), × purlin 24 → 28 (+4),
+  // × wind column 0 → 56 (+56), × ridge purlin 0 → 12 (+12), cap plate × flange brace 0 → 4 (+4, open item 18),
+  // rafter × roof brace 24 → 32 (+8), column × roof brace 16 → 0 (−16: the eave node moved off the column)
+  // (4 more ridge-brace overlaps exist but fall between the sample points: open item 19)
+  ok(r0.clashes.length === 404 && !r0.clashes.some((c) => c.a.id === c.b.id), 'no clash between plates of one built-up segment: 404 (splices between segments still listed)', r0.clashes.length);
   const all = G.groupClashes(m.state, r0.clashes);
   const fb = all.groups.find((g) => g.key === 'flange_brace×rafter');
-  ok(fb && fb.clashes.length === 66 && fb.generatedJoint && fb.label === 'flange brace × rafter', 'grouped by type: flange brace × rafter, 66, a generated joint', fb && [fb.label, fb.clashes.length]);
+  ok(fb && fb.clashes.length === 128 && fb.generatedJoint && fb.label === 'flange brace × rafter', 'grouped by type: flange brace × rafter, 128, a generated joint', fb && [fb.label, fb.clashes.length]);
   const hid = G.groupClashes(m.state, r0.clashes, { hideGenerated: true });
-  ok(hid.hidden === 260 && hid.shown === 0 && hid.groups.length === 0, 'filter on: every generated connection point hidden', hid);
+  // hidden 400 / shown 4: the 4 cap plate × wind-column-top brace clashes stay shown (a real fit-up clash, open item 18)
+  ok(hid.hidden === 400 && hid.shown === 4 && hid.groups.length === 1 && hid.groups[0].key === 'cap_plate×flange_brace' && !hid.groups[0].generatedJoint, 'filter on: every generated connection point hidden, the 4 cap-plate clashes shown', [hid.hidden, hid.shown, hid.groups.map((g) => g.key)]);
+  ok(!all.groups.find((g) => g.key === 'flange_brace×ridge_purlin') || all.groups.find((g) => g.key === 'flange_brace×ridge_purlin').generatedJoint, 'ridge flange brace × ridge purlin is a generated joint (user 2026-11-24)');
   // a real clash: my own beam through column F2-CA at 3 m, and a beam the PEB generator did not join (purlin role) through a wind column
   const ca = m.state.members.find((x) => x.name === 'F2-CA');
   m.change('mine', (tx) => tx.addMember({ type: 'beam', profile: 'IPE300', material: 'S355', start: [6000, -2000, 3000], end: [6000, 3000, 3000] }));
   const r1 = clashCheck(m.state, build(m.state), { tol: 1 });
   const g1 = G.groupClashes(m.state, r1.clashes, { hideGenerated: true });
   ok(g1.shown >= 1 && g1.groups.every((g) => !g.generatedJoint) && g1.groups.some((g) => g.clashes.some((c) => c.a.id === ca.id || c.b.id === ca.id)), 'filter on: my beam into the column is still shown', g1.groups.map((g) => [g.label, g.clashes.length]));
-  ok(g1.hidden === 260, 'the generated ones stay hidden', g1.hidden);
+  ok(g1.hidden === 400, 'the generated ones stay hidden', g1.hidden);
   // a generated pair that is NOT a known joint shows (e.g. a girt into a rafter would be a real fault)
   ok(!G.clashKind({ members: [{ id: 'a', gen: 'peb:B1', m3role: 'girt' }, { id: 'b', gen: 'peb:B1', m3role: 'rafter' }] }, { a: { kind: 'member', id: 'a' }, b: { kind: 'member', id: 'b' } }).generatedJoint, 'girt × rafter is not a generated joint: shown');
 }
@@ -351,7 +358,7 @@ const spec = { ...B.BUILDING_DEFAULTS };
   allowed = ['read', 'edit', 'export'];
   ok(d.list().length === 8, 'with edit and export: 8 Manafe3 tools', d.list().map((t) => t.name));
   let x = await call('peb_building_set', { name: 'STORE', origin_x: 1000, footings: true, base_plates: true });
-  ok(!x.r.isError && x.v.id === 'B1' && x.v.members === 370 && x.v.footings.added === 16 && x.v.basePlates.added === 16 && model.undoStack.length === 1 && model.undoStack[0].label === 'Assistant: add PEB building', 'peb_building_set: one undo step with footings and base plates', x.text.slice(0, 300));
+  ok(!x.r.isError && x.v.id === 'B1' && x.v.members === 430 && x.v.footings.added === 16 && x.v.basePlates.added === 16 && model.undoStack.length === 1 && model.undoStack[0].label === 'Assistant: add PEB building', 'peb_building_set: one undo step with footings and base plates', x.text.slice(0, 300));
   x = await call('peb_buildings');
   ok(x.v.buildings.length === 1 && x.v.buildings[0].name === 'STORE' && x.v.buildings[0].spec.origin_x === '1000', 'peb_buildings lists it with its placement', x.v);
   x = await call('members_add', { members: [{ type: 'beam', profile: 'IPE300', start: [0, -5000, 3000], end: [6000, -5000, 3000] }, { type: 'column', profile: 'HEB200', start: [0, -5000, 0], end: [0, -5000, 3000] }] });
@@ -360,7 +367,7 @@ const spec = { ...B.BUILDING_DEFAULTS };
   const before = col.start.slice();
   x = await call('members_transform', { building: 'B1', op: 'rotate', degrees: 90, center: [0, 0] });
   const col2 = model.state.members.find((m) => m.id === col.id);
-  ok(x.v.members === 566 && x.v.footings === 16 && Math.abs(col2.start[0] + before[1]) < 1e-6 && Math.abs(col2.start[1] - before[0]) < 1e-6 && model.undoStack.length === 3, 'members_transform: the building rotated 90° — 370 members + 196 cleats and its 16 pads — one step', x.v);
+  ok(x.v.members === 626 && x.v.footings === 16 && Math.abs(col2.start[0] + before[1]) < 1e-6 && Math.abs(col2.start[1] - before[0]) < 1e-6 && model.undoStack.length === 3, 'members_transform: the building rotated 90° — 430 members + 196 cleats and its 16 pads — one step', x.v);
   x = await call('members_delete', { expect: 0 });
   ok(x.r.isError || /at least one filter/.test(x.text), 'members_delete refuses without a filter');
   x = await call('members_delete', { profile: 'IPE300', expect: -1 });

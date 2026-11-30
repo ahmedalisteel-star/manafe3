@@ -1,4 +1,4 @@
-# Manafe3 engine. Copyright (c) 2026 Ahmed Ali. All rights reserved.
+# Manafe3 engine. Copyright 2026 Ahmed Ali. Licensed under the Apache License, Version 2.0 (see LICENSE).
 """Phase 4 step 9: the Design… runner (engine/design/design_run.py) and its API job.
 
     settings    the governing code must be the code basis (or both), target 0.5 … 1.0, limits checked, unknown modes refused

@@ -54,6 +54,40 @@ IFC meshes in a worker).
 (`node tools/manafe3-rebrand.mjs`), delete the platform folders again, full tests (engine all + app), the user's manual
 check in the browser, then into `main`; (3) the engine test speed-up (roadmap "Small task"); (4) step 7.
 **User decision 2026-11-24 (later) — order:** item 17b → merge 0.11 (as above) → test speed-up → step 7.
+**DetailCraft 0.11 merge (2026-11-24, branch `upstream-merge-011`, NOT in main until the user's browser check):** tag
+`detailcraft-v0.11.0` merged; 305 help / language files from upstream and re-branded (`--check`: 0 left); README ours; the
+5 platform READMEs deleted again; `devshell/index.html` upstream's + our app-bar mark (`render.php` auto-merged, read: upstream
+lines only). Code conflicts as planned in the report: `build.js` (built-up members keep a version and skip the profile table
+after it; their plates kept under it; the built-up base plate a cached generator result whose key carries the column's
+version; `plateWeight` / concrete in the `fresh` block), `clash.js` (a shaped plate never takes 0.11's box fast path or
+cached rectangle points), `model.js` (`Model.replace` takes an id block in the same undo step), `detailcraft.js` (hooks on
+0.11's `ST.*`; built-up editor → `member-props-ui.js`; bar naming → `report-panel-ui.js`; the concrete m³ summary stays in
+`detailcraft.js`, where 0.11 keeps `modelSummary`). Found in the auto-merged `view3d.js`: 0.11's partial `updateParts` used
+upstream's material rule (a coloured / built-up part redrawn after an edit lost its Design… colour) and `setColors` took the
+partial path (no recolour) — fixed (`partMatKey`, `setColors` → whole rebuild). New fixture
+`fixtures/manafe3/building1-apex-result.json` (the engine's result for `building1-apex.json`); new test
+`tests/bin/test-manafe3-merge011.mjs` (38: cache = uncached after every edit, base plate follows its column +50 mm by hand,
+negative control with the column version held back; Model.replace id block; colours after a partial redraw with a
+negative control; SPL clash corner point / plates with a negative control; apex pieces 134.781 kg + CJP kink flange;
+17b: 16 kink braces, kink → brace 971.97 mm by hand on the app plates). Each fix reverted in the test mirror makes the
+test fail (checked). Rebrand note: the new "Save for an older version" button reads "Manafe3 0.10 and older" (the
+rebrand's rule; it means DetailCraft 0.10 files). Tests on the branch: engine 310 passed (full, by file, 2 562 s); app 19 of
+19 (upstream 12 997); `tools/manafe3-smoke.mjs`: no page error (Design… Check 100 s, drawings, shop, IFC / NC, toolbox /
+docked). Manual browser check: the user (list in the session), then into `main`.
+Merge follow-up (user 2026-11-24, same branch): (1) base plate stale-after-column-edit DEFERRED to step 7 (requirement
+under "Step 7 — decisions"); (2) the apex web plate hand calc (outline, shoelace, 2 861 589.6 mm², 9 161.382 × 312.354 ×
+6 × 7.85e-6 = 134.781 kg) in the test header, asserted to 0.01 kg; (3) upstream's `tests/tools/detailcraft-test/
+test-perf-11.mjs` (paths made local; reference = `main`'s app, models = building 1 / building 1 apex with base plates)
+found a real merge bug: 0.11's mark fingerprint lacked a shaped plate's outline (cut flanges of other shapes shared a mark,
+p4 "PL8x150 cut" 4 → 8) — fixed in `marks.js`; perf-11 8 passed / 25 failed → 33 / 0 (build + marks 31 → 14 ms with the
+cache); (4) large ids: worst case (last tag) after Building… + 1 member m9007199250549409 = 2^53 − 4 191 583; ids survive
+save / open, the design request (no app ids), the colour map / selection (engine names → app ids), the per-line gauges
+(engine line ids), part marks (= the small-id model renamed) and IFC GUIDs (unique, stable); (5)
+`engine/tests/test_app_fixtures.py`: the apex result fixture re-made by the engine and compared by SHA-256 of canonical
+JSON (negative control: 17b off hashes differently). Side finding: the older app fixture `building1.json` (370 members,
+2026-11-05) is NOT what today's engine makes from its basic inputs (424) — left as is (its app tests check it by hand);
+(6) "Save for 0.10" → "Older file format (before 0.11)" (+ its title, command and message; `EXCEPTIONS` in
+`tools/manafe3-rebrand.mjs`, checked on upstream's original files). App test 38 → 52; app 19 of 19; engine +2 tests.
 **DetailCraft 0.10 merge (2026-11-18, branch `upstream-merge`, NOT in main until the user approves):** tag
 `detailcraft-v0.10.0` merged; 506 help / language files taken from upstream and re-branded (`tools/manafe3-rebrand.mjs`,
 now also `app/addons/**/lang/*.json`; 51 per-language whats-new.md removed as upstream removed them); upstream's
@@ -675,6 +709,12 @@ still create parts, marked NOT FOR ISSUE.
   only when exactly ONE thing is selected (`sel`; with two or more, `multi`, it is null → sheet 1). To do in 7f: open on
   the first selected part's sheet when several are selected (and reproduce the user's case first — a girt line is
   several pieces, or a table selection).
+- **Base plate after a column edit (user 2026-11-24, 0.11 merge review; step 7, NOT now — no model format change now):**
+  each base plate stores the column version it was checked against (saved in the file); a changed column makes its base
+  plate and anchor checks NOT EVALUATED, adds a Problems tab entry, and notes on the anchor bolt plan "anchor rods moved
+  N mm". Negative control: an unchanged column keeps its result. Do not resize the plate automatically (ask first).
+  Today the app's base plates are placeholders ("NOT designed"); on a built-up column the plate already re-centres with the
+  column (0.11 build cache keyed by the column's version, `test-manafe3-merge011.mjs`).
 - **Order:** open item 7 fix, then 7a (engine part specs), 7b (converter), 7c (hooks: built-up holes, attach, slot, NOT FOR
   ISSUE), 7d (clash closure: the flange-brace points and the geometry warnings), 7e (tests, building 1), 7f (shop.js).
 
@@ -1943,6 +1983,21 @@ manafe3.py starts both (stdlib only; runs `uv sync` on first use)
    kink → brace 972.0 mm. Test `test_apex_haunch.py::test_kink_flange_braces_17b` (position, count; negative controls:
    apex OFF and the switch off give none). Old → new: `docs/reports/item17.md` "17b" (`tools/item17-compare.py OUT 17b`).
 
+18. **Wind-column-top flange brace vs the cap plate — a real fit-up clash, decision at step 7** (user 2026-11-24): the
+   end-frame rafter flange brace at the purlin nearest each wind-column top (step 5d, `wc_top_flange_braces`; RA5 / RB5
+   on building 1) has its low end on the rafter bottom flange INSIDE the footprint of the wind-column cap plate (PL10x190,
+   356 long, under the rafter flange): 57 mm from the column centre line, at the flange underside where the cap bears. In
+   the model the L50x5 dips 4.9 mm into the cap at WF1, WF3, WL1, WL3 (clash "cap plate × flange brace", kept SHOWN with
+   the generated-joint filter on: not a generated joint). The brace clip (step 7) would land on the same patch of flange.
+   Recommended for step 7: shift the brace's low end along the rafter, clear of the 356 mm cap plus a clearance (value TO
+   CONFIRM). The user decides at step 7.
+19. **clashCheck misses thin overlaps — fix in step 7d (clash closure)** (user 2026-11-24): a clash is a SAMPLE point of one
+   part more than tol (1 mm) inside the other. A point of a 2 mm sheet can never be more than 1 mm inside it, so a 2 mm
+   purlin crossed by a 5 mm angle leg is found only when one of the purlin's samples (≤ 40 stations over its reach, plus
+   section points) happens to land inside the leg: overlaps thinner than about 2 × tol depend on the grid alignment.
+   Building 1: all 16 ridge flange braces overlap the ridge purlin by the same 2.49–2.87 mm (dense grid), 12 are found,
+   the 4 at the end frames (P334, P363 on side A and their B twins) are not. Fix in 7d, with a test: a 2 mm sheet crossing
+   a 5 mm leg at 45° in BOTH grid alignments (the one found today and the one missed) must give a clash in each.
 12. **Unverified basis of the 5c failures** (user 2026-11-16): the flange-brace web bearing on the 2 mm purlins / girts (34
    points) and the first-purlin cleats CL7 / CL9 / CL62 / CL64 depend on the unverified AISI J3.3 (item 9.2) and on the slip
    judgement (App. 6 commentary); the default bolt count at the first purlin is decided after the user verifies J3.3.

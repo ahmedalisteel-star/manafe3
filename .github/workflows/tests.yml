@@ -1,4 +1,4 @@
-# Manafe3 tests on GitHub Actions (free for public repositories). Copyright 2026 Ahmed Ali. Apache-2.0 (see LICENSE).
+# Manafe3 tests on GitHub Actions (free for public repositories). Copyright 2026 Ahmed Ali. Licensed under the Apache License, Version 2.0 (see LICENSE).
 #   every push and pull request: the engine's fast tests (pytest -m "not slow") and Manafe3's own app tests
 #   main (and by hand): the full engine suite (whole buildings, minutes) and the whole app suite (DetailCraft's + Manafe3's)
 # The Python packages come from uv.lock (bimsteelauto and ecp205-lrfd are public git dependencies: no login needed).
