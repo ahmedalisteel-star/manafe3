@@ -2032,7 +2032,7 @@ manafe3.py starts both (stdlib only; runs `uv sync` on first use)
 - **Sizer:** why it leaves purlins at 1.22 against the 0.9 target [D5; 1.222 with through_fastened: 5A].
 - **Speed:** reuse the AISC solve for the strut forces in `cfs_checks._column_Pr` (~148 s of 339 s) [D5; 5B]; an identical-forces test is required [D5].
 - **325 mm end overhangs:** deflection fails at 2 L / 150, purlin 1.165 (5.05 > 4.33 mm), eave strut 1.127 [D5; mm values 5A].
-- **Drift wind basis: ASD 0.6W or a 10-year wind** [the question and "10-year": user's message 2026-11-30; no other source found, nothing verified]. Today the sway check takes every ASD combination that contains wind [`engine/design/serviceability.py`, `frame_serviceability`]; the ASD wind factor is 0.6 [`engine/analysis/frame_loads.py` line 15, "ASD 0.6D + 0.6W"]. The user decides the basis.
+- **Drift wind basis: ASD 0.6W or a 10-year wind** [the question and "10-year": user's message 2026-11-30; no other source found, nothing verified]. Today the sway check takes every ASD combination that contains wind [`engine/design/serviceability.py`, `frame_serviceability`]; the ASD wind factor is 0.6 [`engine/analysis/frame_loads.py` line 15, "ASD 0.6D + 0.6W"]. 10-year option = AISC Design Guide 3 serviceability wind, from the user's reviewer's memory, VERIFIED False [user's message 2026-11-30]. The user decides the basis.
 
 **Known limits, left as they are:**
 - "Model changed since this check" stays after an undo (user 2026-11-29). This is the Clashes tab: it compares the model's version with the check's [`app/clash-ui.js`, `clash.stale`]. The Design banner is separate and does clear on undo [UI smoke 2026-11-30, `staleUndo: false`].
