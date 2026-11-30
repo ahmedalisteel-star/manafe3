@@ -37,7 +37,10 @@ AS DONE by the user (2026-11-17, "Step 5d — review 1"; open items 13 and 14 st
 "Open items" 7). Open item 15 DONE (2026-11-18, committed; purlins and eave struts accepted, NOT FOR ISSUE until the R table is
 confirmed). DetailCraft 0.10 MERGED (2026-11-19). Open item 16 DONE (2026-11-23, committed; values
 approved by the user, "Open items" 16, `docs/reports/item16.md`). **NEXT (user decision 2026-11-24): open item 17 (apex
-haunch; DONE 2026-11-24, approved, `d13ec662`) → **item 17b** (kink flange braces; DONE 2026-11-24, approved by the user) → merge DetailCraft 0.11 → engine test speed-up (roadmap "Small task") → step 7 (7a–7f).**
+haunch; DONE 2026-11-24, approved, `d13ec662`) → **item 17b** (kink flange braces; DONE 2026-11-24, approved by the user) → merge DetailCraft 0.11 (**DONE 2026-11-30**, `0077e3be`) → **field-test step 4(a) (NEXT, below)** → engine test speed-up (roadmap "Small task") → step 7 (7a–7f).**
+**DetailCraft 0.11 MERGED into main 2026-11-30** (user; `0077e3be`, no fast-forward, `upstream-merge-011` at `8f3d02bb`; the branch is kept until the user says to delete it). The merged tree is identical to the branch's (`git rev-parse <commit>^{tree}`: both `678248f5`). Results: "Tests (0.11 in main, 2026-11-30)" below. The user's browser check in Microsoft Edge PASSED: a large real-project IFC opens quickly, edits take about 3 s [user's message 2026-11-30]; the Chrome "Opening…" hang is open item 21.
+**Before every upstream or long-branch merge into main: `docs/pre-merge-checklist.md`** (uncached engine run, UI smoke with the app and engine running, full app suite, re-brand). Until `test-speedup` is merged, main's normal full engine run is the uncached run.
+**NEXT — field-test step 4(a), on main as its own step** (approved with additions, user 2026-11-29). Read FIRST, on ENG04-PC (outside the repo, not on the laptop): `D:\Manafe3-pending\field-test-TEST-WH-30x45\DECISIONS-2026-11-29.md` (the decisions; they go into this file when 4(a) starts, its decision 2), with `REPORT.md` and the failing test `test-manafe3-assemblies.mjs` beside it. The stop rule applies to mark / BOM / fixture changes. 4(b) is parked until Phase 6.
 **DetailCraft 0.11.0 (tag `detailcraft-v0.11.0`, 23 Nov 2026) — REPORT ONLY, not merged (2026-11-24):**
 `docs/reports/detailcraft-0.11.md`. Dry-run merge (`git merge-tree`, no files written): 305 help / language conflicts +
 11 others — README (ours), 5 platform READMEs (delete again), `devshell/index.html` (upstream's + our mark), `build.js`
@@ -54,7 +57,7 @@ IFC meshes in a worker).
 (`node tools/manafe3-rebrand.mjs`), delete the platform folders again, full tests (engine all + app), the user's manual
 check in the browser, then into `main`; (3) the engine test speed-up (roadmap "Small task"); (4) step 7.
 **User decision 2026-11-24 (later) — order:** item 17b → merge 0.11 (as above) → test speed-up → step 7.
-**DetailCraft 0.11 merge (2026-11-24, branch `upstream-merge-011`, NOT in main until the user's browser check):** tag
+**DetailCraft 0.11 merge (record of 2026-11-24, branch `upstream-merge-011`; in main since 2026-11-30, above):** tag
 `detailcraft-v0.11.0` merged; 305 help / language files from upstream and re-branded (`--check`: 0 left); README ours; the
 5 platform READMEs deleted again; `devshell/index.html` upstream's + our app-bar mark (`render.php` auto-merged, read: upstream
 lines only). Code conflicts as planned in the report: `build.js` (built-up members keep a version and skip the profile table
@@ -88,6 +91,7 @@ JSON (negative control: 17b off hashes differently). Side finding: the older app
 2026-11-05) is NOT what today's engine makes from its basic inputs (424) — left as is (its app tests check it by hand);
 (6) "Save for 0.10" → "Older file format (before 0.11)" (+ its title, command and message; `EXCEPTIONS` in
 `tools/manafe3-rebrand.mjs`, checked on upstream's original files). App test 38 → 52; app 19 of 19; engine +2 tests.
+After that, on the same branch: `building1.json` regenerated, so the side finding in (5) is settled; members 370 → 430, parts 648 → 708, replaced / per building 566 → 626, saved model 567 → 627, clashes 260 → 404, flange brace × rafter 66 → 128, hide-generated hidden / shown 260 / 0 → 400 / 4 [commit message of `6d3c7b0a`, user-approved 2026-11-24]. The merge `aad723da..0077e3be` changes no other expected value in our existing tests; after `6d3c7b0a` the only lines it removes from them are two old licence headers, and in the engine's own code only a header changed [git diff, 2026-11-30]. Browser-check fixes and later: `8f07ce07`, `a99002b1`, `31654a90`, `847808c4`; licence headers `ba7bfff5`; request-drift test `8f3d02bb`.
 **DetailCraft 0.10 merge (2026-11-18, branch `upstream-merge`, NOT in main until the user approves):** tag
 `detailcraft-v0.10.0` merged; 506 help / language files taken from upstream and re-branded (`tools/manafe3-rebrand.mjs`,
 now also `app/addons/**/lang/*.json`; 51 per-language whats-new.md removed as upstream removed them); upstream's
@@ -2001,6 +2005,38 @@ manafe3.py starts both (stdlib only; runs `uv sync` on first use)
 12. **Unverified basis of the 5c failures** (user 2026-11-16): the flange-brace web bearing on the 2 mm purlins / girts (34
    points) and the first-purlin cleats CL7 / CL9 / CL62 / CL64 depend on the unverified AISI J3.3 (item 9.2) and on the slip
    judgement (App. 6 commentary); the default bolt count at the first purlin is decided after the user verifies J3.3.
+20. **Flange brace ends — geometry defect, fix at step 7 (brace clip / end detail)** (user 2026-11-29). Source of every number in this item unless marked: [`D:\Manafe3-pending\open-item-20-flange-brace-ends.md`, measured 2026-11-29 on the app's part solids; report only, no fix].
+   - **Defect:** `INTO_SECONDARY` = 50 mm (`engine/peb/bracing.py`, also used by `engine/peb/endwall.py`) ends every L50x5 brace on the purlin / girt WEB CENTRE LINE, 50 mm past its bearing face. The brace buries the 2 mm web in its leg and pierces the bottom flange. No bolt hole is modelled at either end (decision 5c gives 1 M12 per end): the joint is a point only, not connected.
+   - **Required at step 7:** the leg bears on ONE web face (set by the Z / C orientation); the brace clear of the bottom flange; an M12 hole in the brace leg and a matching one in the purlin / girt web; the other end bolted to the rafter / column flange, with its hole; the cut length to the real end; the holes in NC, the BOM and the drawings.
+   - **Count:** every brace overlaps; none has a gap or merely touches. The depth is how far the purlin / girt metal sits inside the brace (a 5 mm leg allows 2.5 mm at most, more at the angle's root):
+
+     | Brace kind | building1 (apex off) | building1-apex | web in brace | flange in brace |
+     |---|---|---|---|---|
+     | rafter to purlin | 48 of 48 | 48 of 48 | 2.47 mm | 2.47–2.87 mm |
+     | ridge | 16 of 16 | 16 of 16 | 2.47 mm | 2.47–2.87 mm |
+     | kink (17b) | — | 16 of 16 | 2.47 mm | 2.47–2.87 mm |
+     | wind-column top (5d) | 4 of 4 | 4 of 4 | 2.47 mm | 2.47–2.87 mm |
+     | column to girt | 32 of 32 | 32 of 32 | 2.37 mm | 2.77 mm |
+     | wind column to gable girt | 28 of 28 | 36 of 36 | 2.37 mm | 2.37–2.77 mm |
+     | **all** | **128 of 128** | **152 of 152** | | |
+
+   - Item 19 is the DETECTION side of the same overlap: the 16 ridge braces show as 0 or 16 clashes depending on the apex web (432 vs 448 clashes in total; these 16 are a generated-joint group) with the same geometry. Fixing item 20 removes this overlap; item 19 still needs its own fix in 7d.
+21. **Recent files / Import IFC can sit on "Opening…" forever when the browser's permission prompt never appears** (user 2026-11-30). **Needed: a timeout and a clear message, never a silent hang.**
+   - **Seen:** in the user's normal Chrome profile, with Claude in Chrome attached, both hang. In Microsoft Edge the same file opens quickly. A clean Chrome profile did not start from PowerShell, so a clean Chrome was not compared by hand [user's message 2026-11-30].
+   - **Likely cause, NOT confirmed** (no console output was captured): the attached extension or a stored file permission [user's message 2026-11-30].
+   - **Code:** upstream's `app/host.js`. Recent files awaits `queryPermission` / `requestPermission` (lines 324–326) while the row shows `shell.recent.opening` (line 1891); Import IFC uses `showOpenFilePicker` (line 450), which is a different step, so its hang may have another cause. [code read at `0077e3be`; the merge's changes to `host.js` do not touch these lines: git diff `aad723da..0077e3be`]
+   - **Not the IFC reader:** headless Chrome with the file given to the app's file input (no picker, no stored handle) imported a 4.42 MB real-project IFC in 0.7 s on `8f3d02bb` and 0.9 s on `aad723da`, with no console error [session measurement 2026-11-30, scratch script not kept]. It does not test the picker or Recent files.
+
+**Engine open items from the field test — do NOT fix yet** (user 2026-11-29, the last one 2026-11-30). Sources: [D5] = `DECISIONS-2026-11-29.md` item 5; [5A] / [5B] / [5C] = `REPORT.md` section 5, both in the field-test folder named under "Next task". The [5A] ratios use an ASSUMED wind (V 45 m/s, exposure C; REPORT's introduction).
+- **Blank roof panel:** it silently applies the strict uplift rule to 466 members [D5; 5C row 23]. Proposal: a required input with through-fastened pre-selected; the R table stays VERIFIED False until the user confirms it [D5].
+- **Sizer:** why it leaves purlins at 1.22 against the 0.9 target [D5; 1.222 with through_fastened: 5A].
+- **Speed:** reuse the AISC solve for the strut forces in `cfs_checks._column_Pr` (~148 s of 339 s) [D5; 5B]; an identical-forces test is required [D5].
+- **325 mm end overhangs:** deflection fails at 2 L / 150, purlin 1.165 (5.05 > 4.33 mm), eave strut 1.127 [D5; mm values 5A].
+- **Drift wind basis: ASD 0.6W or a 10-year wind** [the question and "10-year": user's message 2026-11-30; no other source found, nothing verified]. Today the sway check takes every ASD combination that contains wind [`engine/design/serviceability.py`, `frame_serviceability`]; the ASD wind factor is 0.6 [`engine/analysis/frame_loads.py` line 15, "ASD 0.6D + 0.6W"]. The user decides the basis.
+
+**Known limits, left as they are:**
+- "Model changed since this check" stays after an undo (user 2026-11-29). This is the Clashes tab: it compares the model's version with the check's [`app/clash-ui.js`, `clash.stale`]. The Design banner is separate and does clear on undo [UI smoke 2026-11-30, `staleUndo: false`].
+- File > New > Discard keeps the autosave, so "Recover your work?" offers the discarded model after a reload, as unmodified upstream 0.11 does [both run in headless Chrome, 2026-11-29 session; the cause was not looked for].
 
 (Settled 2026-11-05: private peb files stay private; `packaging` merged into bimsteelauto `main`. 2026-11-10: the repo is
 public and all of it Apache-2.0.)
@@ -2034,6 +2070,13 @@ public and all of it Apache-2.0.)
   - **crane support**: runway girders, brackets, crane loads in the analysis (the Phase 4 serviceability "crane hook").
 - **After Phase 6 (user 2026-11-18, roadmap only):** model export to glTF / GLB for VR / AR viewing, then a WebXR
   "View in VR" button.
+
+## Tests (0.11 in main, 2026-11-30)
+
+All run on main at `0077e3be`, ENG04-PC, one after the other [the runs' own output, 2026-11-30]:
+- **Engine: 315 passed** (44 files, largest peak 331 MiB in `test_building_analysis.py`, 2308 s) — `uv run python tools/run-tests-by-file.py`, slow tests included. Main has no analysis cache, so this is the uncached run. 310 → 315 since the last main run: `test_app_fixtures.py` (+2 in `de902ef2`, +2 in `6d3c7b0a`, +1 in `8f3d02bb`).
+- **App: 22 of 22 test files passed** (upstream 12 997 passed, 0 failed) — `npm test`. Checks needing web-ifc / OCCT or a `python3` command are skipped on this PC, as the runner's notes say.
+- **UI smoke: passed (exit 0)** — `node tools/manafe3-ui-smoke.mjs` with the app and engine running: 636 members; Clashes (432), ticked (4 of 432); Design… Check in 98 s; the nine layouts without a file disabled.
 
 ## Tests (after the Phase 3 answers, 2026-11-08)
 
