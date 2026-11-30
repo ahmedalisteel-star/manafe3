@@ -41,16 +41,16 @@ haunch; DONE 2026-11-24, approved, `d13ec662`) → **item 17b** (kink flange bra
 **DetailCraft 0.11 MERGED into main 2026-11-30** (user; `0077e3be`, no fast-forward, `upstream-merge-011` at `8f3d02bb`; the branch is kept until the user says to delete it). The merged tree is identical to the branch's (`git rev-parse <commit>^{tree}`: both `678248f5`). Results: "Tests (0.11 in main, 2026-11-30)" below. The user's browser check in Microsoft Edge PASSED: a large real-project IFC opens quickly, edits take about 3 s [user's message 2026-11-30]; the Chrome "Opening…" hang is open item 21.
 **Before every upstream or long-branch merge into main: `docs/pre-merge-checklist.md`** (uncached engine run, UI smoke with the app and engine running, full app suite, re-brand). Until `test-speedup` is merged, main's normal full engine run is the uncached run.
 **NEXT — FAST TRACK to fabrication drawings** (user 2026-11-30), on branch `fast-track` from main, BEFORE the test speed-up, the rest of step 8 and step 9. Goal: drawings that show columns, rafters and all their connection parts.
-**Order: item 13(a) → F1 → item 14 → F2 → F3.** 13(a) and 14 are stop-rule steps of their own. The user approves after EVERY step, and every value that would change is reported old → new BEFORE any expected value is edited.
+**Order (user 2026-11-30, after the 13(a) report): F1 (NOW) → item 14 → F2 → F3 → item 13 option B.** The earlier order started with 13(a); that step is closed without a geometry change (open item 13). Items 14 and 13 B are stop-rule steps of their own. The user approves after EVERY step, and every value that would change is reported old → new BEFORE any expected value is edited.
 - **Detailing only: no new connection design checks.** A part the engine does not size takes a detailing-rule size and reads NOT DESIGNED on the drawings, BOM, NC and IFC. An engine-sized part keeps its real status (DESIGNED / FAILS / NOT EVALUATED). Drawings stay NOT FOR ISSUE. Reuse DetailCraft.
 - **F1** = field-test 4(a), below. **F2** = step 7 core, geometry only: knee / ridge / splice end plates, base plates, stiffeners, cap plates, the wind-column top clip PL10x150 + 2 × M16, holes, bolts with washers, weld rows, all attached to their member's assembly; items 18, 19 and 20. Parts: F2a part list, F2b parts and outputs, F2c items 18 / 20, F2d item 19, the gap test and closing every clash and gap on building1, building1-apex and TEST-WH-30x45. **F3** = built-up assembly sheets for columns and rafters (upstream `assemblySheet` extended; 7f in `shop.js`).
-- **Rough size (Claude's estimate, not a commitment):** F1 2–3, F2 7–10, F3 5–7 sessions; 13(a) and 14 not estimated.
-- **Not in hand: the user's A1–A12 / B1–B9 decisions** (on the laptop). The user sends them before F2; 13(a) and F1 do not wait for them.
+- **Rough size (Claude's estimate, not a commitment):** F1 2–3, F2 7–10, F3 5–7 sessions; 14 and 13 B not estimated.
+- **Not in hand: the user's A1–A12 / B1–B9 decisions** (on the laptop). The user sends them before F2; F1 does not wait for them.
 - **Decisions (user 2026-11-30):**
   - N1: one new engine file, `engine/connections/parts.py`, is allowed (it converts results only); no new app module.
   - N2: Autopilot stays off PEB members.
   - N3: "zero" = no overlap over 1 mm with nothing hidden and no exceptions list, and no gap over 1 mm where faces should touch; deliberate clearances are listed. Item 19 is fixed first.
-  - N4: item 13(a) first, as its own stop-rule step. N5: item 14 before F2, as its own stop-rule step (default end wall post-and-beam, decided 2026-11-26).
+  - N4: item 13(a) first, as its own stop-rule step; SUPERSEDED the same day (open item 13: the rod stays, option B after the fast track; until then the item 13 note below goes on drawings, BOM and Problems). N5: item 14 before F2, as its own stop-rule step (default end wall post-and-beam, decided 2026-11-26).
   - N6: flange brace, frame end: a clip welded to the inner flange + 1 × M12, no flange hole. Clip PL8x60x100 S355, 5 mm fillet both sides, 1 hole 14 mm, NOT DESIGNED. Size from the user's reviewer's memory, VERIFIED False. For the frame end this replaces item 20's "bolted to the rafter / column flange".
   - N7 (item 18): the brace's low end moves along the rafter, 25 mm clear of the cap plate and its weld.
   - N8: model the engine's wind-column slots with plate washers, flagged "beyond AISC long slot, item 14 open".
@@ -61,7 +61,7 @@ haunch; DONE 2026-11-24, approved, `d13ec662`) → **item 17b** (kink flange bra
   - N13: without pedestal data, the engine's steel base plate and rods; the concrete checks stay NOT EVALUATED, and the anchor plan says so.
   - Step 7 decisions 1–7 ("Step 7 — decisions"): kept as updated here. In decision 4 the clip is modelled, its J2.4 / J3.10 / J4.3 checks are deferred, so it stays NOT DESIGNED; decision 6 also covers NOT DESIGNED, and "For fabrication" stays blocked. Decision 8: one basic "Make connection parts" action with one undo step comes now; the rest of step 8 stays deferred.
   - 4(b) 1–12 (no longer parked; now F3): 1 one shipping piece per sheet; 2 A3, or A2 for long pieces, no broken views on tapered pieces (split view with match lines); 3 web elevation, both flanges at true length, both ends, sections at stiffeners and splices; 4 running dimensions from the base plate underside (column) or the lower end-plate face (rafter), web depth at both ends and every kink; 5 every attached part in true position with its mark; 6 end-plate and base-plate hole groups dimensioned in detail views, a hole table for the rest; 7 weld symbols from the weld rows + a general note for repeated welds; 8 part list with real cut size, thickness, grade, quantity, weight and status + single-part sheets for shaped webs and flanges; 9 one mark for identical pieces, separate marks for opposite hands; 10 forced NOT FOR ISSUE, which a revision cannot remove; 11 weight and centre of gravity from the model, paint / tolerances / weld inspection from job data only, else blank; 12 extend `assemblySheet`, at most a small outline helper.
-- **Open, for the user (do not assume):** (i) 13(a)'s lower rod detail. A rod in the haunch web needs an approved distance (the 100 mm in the report is Claude's assumption); a rod into the column top needs a NEW 5d check, which "no new checks" excludes. (ii) Item 14's 2026-11-26 decision wants the post tops and the end-rafter eave transfer CHECKED in 5d, which also conflicts with "no new checks": the user decides before item 14 starts.
+- **Open, for the user (do not assume):** Item 14's 2026-11-26 decision wants the post tops and the end-rafter eave transfer CHECKED in 5d, which also conflicts with "no new checks": the user decides before item 14 starts.
 - **Deferred:** the test speed-up, the rest of step 8, step 9, all new connection checks, item 8 (pedestal), the shear-lug breakout, the items 9 / 12 reviews, the engine open items from the field test, and step 7's record of the column version behind each base plate (except N11's out-of-date flag).
 **F1 — field-test step 4(a), now on `fast-track`** (approved with additions, user 2026-11-29). Read FIRST, on ENG04-PC (outside the repo, not on the laptop): `D:\Manafe3-pending\field-test-TEST-WH-30x45\DECISIONS-2026-11-29.md` (the decisions; they go into this file when 4(a) starts, its decision 2), with `REPORT.md` and the failing test `test-manafe3-assemblies.mjs` beside it. The stop rule applies to mark / BOM / fixture changes. 4(b) is now F3 (above).
 **DetailCraft 0.11.0 (tag `detailcraft-v0.11.0`, 23 Nov 2026) — REPORT ONLY, not merged (2026-11-24):**
@@ -1869,7 +1869,33 @@ manafe3.py starts both (stdlib only; runs `uv sync` on first use)
      68 → 78 (34 FAILS (AISI) + 4 FAILS + 40 PARTIAL; braces 116 → 132); cleats 174 DESIGNED / 22 FAIL (unchanged), weld
      6 mm (capped), J2.2b over-max 22. Base uplift (test_welds): F1 / F5-BA −35.526 → −35.509, F2 / F4-BA −44.341 →
      −44.309 kN (the braces' dead load; the old values asserted with the setting off). Sizes unchanged (test_sizing).
-13. **DECIDED (user 2026-11-26): option (a)**, the lowest roof-brace node moves to the eave strut line. NEXT on `fast-track` (user 2026-11-30). Report and decision: `docs/reports/items-13-14.md` on branch `test-speedup` (not in main; its notes 2 and 5 apply). Original item — **Braced-bay lowest roof-brace node** (user 2026-11-17, step 5d): at the interior braced-bay frames 2 and 4 (side A)
+13. **DECIDED (user 2026-11-30): option B after the fast track, one approved exception to no-new-checks.** B = the rod into the
+   column top, with the eave strut as its strut, and its own detail and check. It is NOT designed and NOT measured yet: it gets
+   its own plan and old → new list first, and it may not pass.
+   - **Now (option C): no geometry change.** The lowest roof-rod node stays at the first purlin past the knee, and the eave
+     checks keep showing FAILS at frames 2 and 4 (table below). The 150 mm strut rule (`brace_axial.NODE_TOL`) stays as it is:
+     no change to RA1 / RB1 or their cleats.
+   - **Note until B is done**, for every rafter with a lowest roof-rod hole, on drawings, BOM and Problems: "roof rod position
+     open (item 13) - holes may move". Not built yet.
+   - **Option A (haunch web at 100 mm) REJECTED (user 2026-11-30):** the pass only holds at the tuned 100 mm, and no purlin
+     lines up with the new node, so that node would have no strut. The report's 100 mm point is not on the eave strut line
+     (597 mm up the roof from it on building 1). This replaces the 2026-11-26 choice of "(a)" as that report modelled it; the
+     aim, the node at the eave strut line, is now option B.
+   - **Measured 2026-11-30** [session measurement on ENG04-PC, engine code of `eb7e3332` with the lowest node moved in a
+     scratch copy (since removed; scripts not in the repo); fixtures `building1-sized.json` and `building1-apex.json`]. The
+     worst 5d "top flange alone" U at frames 2 / 4 (side A governs; limit 1.0) against the distance past the column's inner face:
+
+     | | Today, 688.5 mm | 50 | 100 | 150 | 200 |
+     |---|---|---|---|---|---|
+     | Building 1 | **1.066 FAILS** | **1.002 FAILS** | 0.984 | **1.005 FAILS** | **1.022 FAILS** |
+     | Building 1 apex | **1.042 FAILS** | 0.980 | 0.961 | 0.982 | 0.999 |
+
+     Today's eave nodes: building 1, 4 DESIGNED / 4 FAILS (side B 1.008); apex, 6 / 2 (side B 0.985 passes). Today's values
+     reproduce the 2026-11-26 report. At each moved distance the 150 mm rule also took RA1 / RB1 off the strut list, and 8 of
+     their cleats went from PL12 to PL8; at 100 mm, 4 of those 8 (CL7, CL9, CL62, CL64) failed at U 1.1563 in step 5c. These are the results
+     of the engine's own checks, not an independent verification, and none of them is for option B.
+   - Earlier report and decision: `docs/reports/items-13-14.md` on branch `test-speedup` (not in main; its notes 2 and 5
+     apply). Original item — **Braced-bay lowest roof-brace node** (user 2026-11-17, step 5d): at the interior braced-bay frames 2 and 4 (side A)
    the eave transfer fails the top flange alone (U 1.047); options: move the roof brace's lowest node to the eave strut, or
    add an eave-panel brace — the user's decision later (report only until then). With open item 7 (2026-11-17): side A
    1.0662 and side B 1.0074 (was 0.9887) — both sides added by the user.
