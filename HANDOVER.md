@@ -2126,7 +2126,8 @@ All run on main at `0077e3be`, ENG04-PC, one after the other [the runs' own outp
 ## Last session
 
 <!-- LAST-SESSION:START (written by end-work.ps1) -->
-- When: 2026-11-24 12:44 on ENG04-PC
-- Did: Items 17 and 17b: apex haunch, kink flange braces
-- Tests: engine engine: 310 passed (43 files, largest peak 323 MiB in test_building_analysis.py, 2480 s) | app 18 of 18 test files passed
+- When: 2026-11-30 14:28 on ENG04-PC
+- Did: DetailCraft 0.11 merged into main; HANDOVER open items 20 and 21
+- Tests: engine engine: 315 passed (44 files, largest peak 332 MiB in test_building_analysis.py, 2420 s) | app 22 of 22 test files passed
+- Next: Field-test step 4(a) on main
 <!-- LAST-SESSION:END -->
