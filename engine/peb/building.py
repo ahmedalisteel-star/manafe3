@@ -17,7 +17,7 @@ from .bracing import BracingInput, flange_braces, sag_rods, x_bracing
 from .builtup_frame import BuiltUpSizes, builtup_frame_members, default_sizes
 from .endwall import check_section, end_wall, endwall_braces, wind_column_braces
 from .openings import apply_openings
-from .secondary import HOLE, RoofSide, SecondaryInput, Sections, Wall, cf_dims, gauge, secondary_lines, secondary_members
+from .secondary import HOLE, RoofSide, SecondaryInput, Sections, Wall, cf_dims, gauge, plate_t, secondary_lines, secondary_members
 
 SPAN_REFS = ("outside", "centreline", "grid")
 ROLE_TYPE = {"column": "column", "rafter": "beam", "wind_column": "column", "end_rafter": "beam", "jamb": "column", "cap_plate": "plate"}
@@ -197,6 +197,8 @@ def peb_building(b: BuildingInput) -> dict:
         m["gen"] = "peb"
         m.setdefault("material", "S350GD" if "profile" in m and m["profile"][:1] in "CZ" and "section" not in m else z.grade)
 
+    set_cleat_hosts(cleats, members, len(frames), b.span)
+
     labels = list(string.ascii_uppercase)
     return {
         "units": {"length": "mm"}, "section": "builtup", "designed": False,
@@ -223,6 +225,7 @@ def peb_building(b: BuildingInput) -> dict:
 #: compression + bending under the roof-X strut force; user 2026-11-23: PL12 with a 10 mm fillet both sides — PL10's 8 mm
 #: weld failed at the design-side sizes; recheck after AISI J3.3 is verified)
 STRUT_CLEAT = "PL12x100"
+GABLE_CLEAT = "PL8x100"
 
 
 def strut_purlin_cleats(lines: dict, roof_braces: list[dict], braced: list[int], slope: float) -> dict:
@@ -241,6 +244,81 @@ def strut_purlin_cleats(lines: dict, roof_braces: list[dict], braced: list[int],
     return out
 
 
+#: how far a cleat's foot may be from its host's flange and still touch it (the fast track's 1 mm gap rule, N3)
+FOOT_TOL = 1.0
+
+
+def foot_on_flange(cleat: dict, host: dict) -> bool:
+    """Is the WHOLE foot of the cleat (width × thickness) on the outer face of the host's straight ("top") flange?
+
+    Every host's line lies on that face, in its middle. The flange is bf wide along X (columns, rafters, end rafters) or
+    along Y (wind columns) and runs from end to end of the line; a wind column's top is cut to the roof slope across its
+    flanges (cut_end_u). Nothing else counts as steel here: a foot over the open space beside a column's web has no host."""
+    segs = host["section"]["segments"]
+    if any(g["straight"] != "top" for g in segs):
+        return False
+    a, e = host["start"], host["end"]
+    L = math.dist(a, e)
+    ax = [(e[i] - a[i]) / L for i in range(3)]
+    k = 1 if host["role"] == "wind_column" else 0                        # the flange width's axis
+    out = [0.0, 0.0, 0.0]                                                # square to the flange: line × width axis
+    out[(k + 1) % 3], out[(k + 2) % 3] = ax[(k + 2) % 3], -ax[(k + 1) % 3]
+    # dz/dy of a wind column's cut top: its u axis is +Y at rotation 180 (first end), −Y at rotation 0 (last end)
+    rise = host["section"].get("cut_end_u", 0.0) * (1.0 if host["rotation"] == 180.0 else -1.0)
+    up = [(cleat["end"][i] - cleat["start"][i]) / math.dist(cleat["start"], cleat["end"]) for i in range(3)]
+    w = cleat["width_dir"]
+    n = [up[1] * w[2] - up[2] * w[1], up[2] * w[0] - up[0] * w[2], up[0] * w[1] - up[1] * w[0]]   # its thickness direction
+    tc, width = plate_t(cleat["profile"]), float(cleat["profile"].split("x")[1])
+    for sw in (-0.5, 0.5):
+        for st in (-0.5, 0.5):
+            d = [cleat["start"][i] + sw * width * w[i] + st * tc * n[i] - a[i] for i in range(3)]
+            s = sum(d[i] * ax[i] for i in range(3))
+            if abs(sum(d[i] * out[i] for i in range(3))) > FOOT_TOL or not (-FOOT_TOL <= s <= L + rise * d[k] + FOOT_TOL):
+                return False
+            run, seg = 0.0, segs[-1]
+            for g in segs:
+                run += g["length"]
+                if s <= run:
+                    seg = g
+                    break
+            if abs(d[k]) > seg["bf_top"] / 2 + FOOT_TOL:
+                return False
+    return True
+
+
+def set_cleat_hosts(cleats: list[dict], members: list[dict], n_frames: int, span: float) -> None:
+    """host_id on every cleat (fast track F1, user 2026-11-29 / 2026-12-01): the member it is welded to, from how the
+    building is set out (never the nearest member), or None. The member must exist AND its steel must be at the cleat's
+    foot (foot_on_flange). Never guessed: no steel → None.
+
+    frame lines            the frame's rafter (purlins) or column (girts, eave struts) on the line's side
+    end-rafter end walls   purlins: the end rafter; side girts: the corner post; eave struts: none until open item 14
+    gable girts            the wind column on that line; at a main-frame wall's corners, the frame column"""
+    ids = {m["id"]: m for m in members}
+    posts = {tag: sorted((m for m in members if m["role"] == "wind_column" and m["id"].startswith("W" + tag)), key=lambda m: m["start"][1])
+             for tag in "FL"}
+    for c in cleats:
+        hid = None
+        if c["frame"] is None:                                           # a gable girt (line G<end><z>)
+            tag = c["line"][1]
+            hid = next((m["id"] for m in posts[tag] if abs(m["start"][1] - c["x"]) < FOOT_TOL), None)
+            if hid is None:
+                hid = f"F{1 if tag == 'F' else n_frames}-C{'A' if c['x'] < span / 2 else 'B'}"
+        else:
+            what, side = c["host"].split()
+            hid = f"F{c['frame'] + 1}-{'C' if what == 'column' else 'R'}{side}"
+            if hid not in ids:                                           # an end-rafter end wall: no main frame on this line
+                tag = "F" if c["frame"] == 0 else "L"
+                if what == "rafter":
+                    hid = f"E{tag}R{side}"
+                elif c["line"].startswith("G") and posts[tag]:
+                    hid = posts[tag][0 if side == "A" else -1]["id"]
+                else:
+                    hid = None
+        host = ids.get(hid)
+        c["host_id"] = hid if host is not None and foot_on_flange(c, host) else None
+
+
 def gable_cleats(girts: list[dict], end: str, supports: list[float], bolt: str) -> list[dict]:
     """Cleats for the gable girts on the wind columns (user, 2026-11-05), after openings: one per girt row per support that a
     girt piece of that row actually spans. Same rule as the side-girt cleats (secondary.py): PL8 x (depth - 20) x 100 beside
@@ -257,7 +335,7 @@ def gable_cleats(girts: list[dict], end: str, supports: list[float], bolt: str) 
         a = math.radians(ps[0]["rotation"])
         u = (-math.cos(a), 0.0, math.sin(a))       # a gable girt runs +Y: geom.js frame() u0 = (-1, 0, 0), v0 = Z
         v = (math.sin(a), 0.0, math.cos(a))
-        off = d["t"] / 2 + 4.0
+        off = (d["t"] + plate_t(GABLE_CLEAT)) / 2
         x0 = ps[0]["start"][0]
         for y in supports:
             if not any(min(p["start"][1], p["end"][1]) < y < max(p["start"][1], p["end"][1]) for p in ps):
@@ -265,7 +343,7 @@ def gable_cleats(girts: list[dict], end: str, supports: list[float], bolt: str) 
             st = [x0 + off * u[0], y, zr + off * u[2]]
             out.append({"start": [round(c, 3) for c in st], "end": [round(st[0] + h * v[0], 3), round(y, 3), round(st[2] + h * v[2], 3)],
                         "width_dir": [0.0, 1.0, 0.0], "line": f"{tag}{zr:g}", "frame": None, "x": round(y, 3), "base": [x0, round(y, 3), zr],
-                        "rotation": ps[0]["rotation"], "profile": "PL8x100", "height": h, "side": "up",
+                        "rotation": ps[0]["rotation"], "profile": GABLE_CLEAT, "height": h, "side": "up",
                         "holes": [{"along": 0.0, "up": round(d["H"] / 2 + sy * g / 2, 3), "d": HOLE[bolt]} for sy in (-1, 1)],
                         "host": "wind column " + end})
     return out

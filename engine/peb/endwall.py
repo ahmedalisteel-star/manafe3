@@ -98,7 +98,7 @@ def end_wall(kind: str, end: str, span: float, eave: float, slope: float, x_fram
         # cap plate: PL10, the column + 20 mm all round, lying on the roof slope over the column, its mid-plane 5 mm above the top
         ny, nz = -rise / c, 1.0 / c                      # roof normal (y, z)
         xa, xb = x_face + out_dir * CAP_EDGE, x_face - out_dir * (wd + CAP_EDGE)
-        members.append(dict(id=f"W{end[0].upper()}{k + 1}-CAP", role="cap_plate", profile=f"PL{CAP_T:g}x{WC['bf'] + 2 * CAP_EDGE:g}",
+        members.append(dict(id=f"W{end[0].upper()}{k + 1}-CAP", role="cap_plate", host_id=f"W{end[0].upper()}{k + 1}", profile=f"PL{CAP_T:g}x{WC['bf'] + 2 * CAP_EDGE:g}",
                             start=[_r(xa), _r(y + ny * CAP_T / 2), _r(top + nz * CAP_T / 2)], end=[_r(xb), _r(y + ny * CAP_T / 2), _r(top + nz * CAP_T / 2)],
                             width_dir=[0.0, _r(1.0 / c), _r(rise / c)], rotation=0.0, position="middle", material=WC["grade"], designed=False))
     if kind == "rafter":

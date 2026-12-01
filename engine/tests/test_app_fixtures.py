@@ -12,6 +12,9 @@ door (A 7000 4000 0 4000), BUILDING1_REQUEST below (= app/manafe3/peb-building.j
 2026-11-24 (user-approved; 370 → 430 members): read by test-manafe3-building, -design, -fieldfixes, -merge,
 -secondary-out and -merge011. Write it again with: the request below through TestClient, json.dumps(compact).
 
+Both files were written again 2026-12-01 for fast track F1, build step 1 (user-approved): host_id on every cleat and cap
+plate, and the 24 PL12 strut cleats 2 mm further up the slope (start, end). No other key and no app value changed.
+
 The hash is SHA-256 of canonical JSON (keys sorted, no spaces): the file's own layout does not matter, every value does.
 Negative controls: the apex building with the kink flange braces off (17b), and building 1 without its door (424
 members), hash differently.
