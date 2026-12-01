@@ -1,0 +1,317 @@
+# Fast track F1 (field-test step 4(a)): plan, old → new, decisions (2026-12-01)
+
+NOT FOR ISSUE. No F1 code exists yet: this is the approved plan, and the work starts from it. `fast-track` had no code
+change when the values below were measured (commit `252478b8`, ENG04-PC).
+
+**Order (user 2026-12-01):** F1 → DetailCraft 0.12.1 merge (report-only first) → item 14 → F2 → F3. Item 13 option B stays
+after the fast track. The fast-track rules and decisions (N1–N13, detailing only, no new connection checks) are in
+HANDOVER, "NEXT — FAST TRACK". The 2026-11-29 decisions are in
+`D:\Manafe3-pending\field-test-TEST-WH-30x45\DECISIONS-2026-11-29.md` (outside the repo, ENG04-PC only). They still apply,
+except where a 2026-11-30 or 2026-12-01 decision replaces them. They go into HANDOVER in F1 (their decision 2).
+
+## START HERE (next session)
+
+1. Read HANDOVER, then this file.
+2. **First job: MEASURE option B (decision 1). Do not build it.** Work in a scratch worktree and leave `fast-track`
+   unchanged. Report old → new, then **wait for the user's answer**. See "Option B: what to measure".
+3. Only then start the F1 code, in small steps with tests after each one. Commit each green step.
+4. **Stop rule:** report any changed value that the user has not approved (old → new) before editing an expected value.
+   See "What is approved" for what is already approved.
+5. Remove scratch worktrees links first. `.cc-test` holds links, and deleting through one can reach real folders. Delete
+   each link with `[IO.Directory]::Delete`, then run `git worktree remove`. `devshell/vendor` had 125 files before and
+   after the last clean-up.
+
+## User decisions (2026-12-01)
+
+1. **Floating gable-girt cleats: option B, measure first.** The top gable girt row must land on its wind column with
+   clearance below the rafter; a row that falls in the rafter zone is lowered or dropped. Report old → new (girt rows,
+   cleats, weights, clashes) before building it. **If B turns out large, fall back to option A:** PL8x100x302, NOT
+   DESIGNED, check NOT EVALUATED.
+2. **Field-test test: changed as recommended.** The host check becomes "the cleat's foot touches the steel it is attached
+   to", worked out from geometry and independently of `host_id`, instead of "the nearest centreline". The flange-brace
+   count goes from 68 to 128.
+3. **The 24 strut cleats become PL12 and move 2 mm, together.**
+4. **The IFC fix is part of F1.** The plate-to-member link in IFC must use the standard IfcRelAggregates /
+   IfcElementAssembly relation, so other programs read it. Add a round-trip test with a negative control, and a
+   MANAFE3-CHANGES row (upstream files).
+5. **The 4 eave-strut cleats on post-and-beam end walls: no host until item 14.** They stay loose, are listed in Problems
+   and read NOT EVALUATED.
+6. **The assembly mark changes are accepted**, because the marks split where the attached plates differ.
+7. **The item 13 note is part of F1** ("roof rod position open (item 13) - holes may move"):
+   - It covers the 8 rafters on frames 1, 2, 4 and 5 of each fixture building.
+   - It goes in one Problems entry per rafter, on the first GA sheet, and in a notes section below the BOM and in its CSV.
+     The BOM columns stay the same.
+   - It goes on the assembly mark, not the web part mark: web mark b2 also covers frame 3, which has no roof rods.
+   - Other Problems entries: one for all the missing clips, and one per building for unlinked cleats.
+   - All of these stay out of the geometry-error list (`built.problems`) that existing tests check.
+8. **Open item 22** (HANDOVER), "a cleat with no supporting steel can read DESIGNED", is fixed in F1: **no host → NOT
+   EVALUATED, never DESIGNED.**
+
+Also decided earlier for F1 (2026-11-29):
+- `host_id` comes from the engine only; the browser never guesses a host.
+- A cleat or cap plate with no link (an old file) → a Problems entry "cleat not linked to host".
+- The missing wind-column top clip PL10x150 + 2 × M16 → a NOT MODELLED Problems entry.
+- The app uses the engine's cleat profile, not a fixed PL8x100.
+- A NOT DRAWN list on the sheet index or the first GA sheet, and in Problems.
+- Attach hook only: the weld rows stay in step 7 (now F2).
+
+## What is approved, and what is not
+
+| Change | Status |
+|---|---|
+| Attach the plates, PL12 + 2 mm, the IFC fix, the item 13 note, `host_id` | Approved |
+| The common tables below (stage s3): marks, weights, PL12 positions | Accepted (decisions 3 and 6), as long as option B does not change them |
+| Anything option B changes: girt rows, cleats, weights, marks, hashes, design results | **NOT approved: measure, report, wait** |
+| The option A tables (stage s4) | Fallback only, if the user confirms A after the option B report |
+| Final fixture hashes | Not known: they depend on the final fields and on decision 1. Report them |
+| Any other expected value | Not approved: report it first |
+
+## Findings
+
+Measured in the scratch copy unless marked.
+1. **Floating cleats that pass (item 22).** On building 1 at default sizes, the gable row at z 6250 is 86.2 mm above its
+   quarter-span wind columns (6163.8), in front of the end-frame rafter's web. CL171, 173, 194 and 196 read DESIGNED at
+   U 0.141. Extended to 302 mm (option A), the same check still says DESIGNED (0.301), and that is not a real check of the
+   longer cleat. Loads: `building1-sized.json`; `building_cleats`, before the flange-brace forces.
+   - At TEST-WH-30x45's dimensions with default sizes (its real inputs are not in hand), 4 cleats float as well.
+   - `building1-sized` and `building1-apex` have none. Their column top is 6268.4, **only 18.4 mm above the row**, so
+     option B's clearance may change these two as well.
+2. **PL12 drawn as PL8.** The engine makes 24 strut cleats PL12x100 (lines RA1, RA5, RA10, RB1, RB5 and RB10 at frames 1,
+   2, 4 and 5). `cleatMember` in `peb-building.js` draws all 196 as PL8x100. The engine also places every cleat as if it
+   were 8 mm thick: 5 mm from the web centre of a 2 mm purlin. A PL12 there cuts 2 mm into the purlin web: 36 more clashes
+   on each fixture building. With the offset at web t / 2 + cleat t / 2, the counts return to today's.
+3. **IFC import drops attached plates.** The export writes them: each assembly is an IfcElementAssembly, with its parts in
+   an IfcRelAggregates. `ifc-import.js` (`m3Parts`) treats every part in a built-up assembly as that member's own web or
+   flange and skips it. Building 1 loses 202 plates (708 → 506 parts), 404 holes (2088 → 1684) and 270 kg
+   (21,427.97 → 21,157.93). These are stage s4 (option A) values.
+4. **Post-and-beam end walls.** There is no main-frame column at such an end wall. The scratch version first looked for
+   `F1-CA` there and caused 17 false test failures and errors. With hosts on the posts and end rafters, every `host_id`
+   exists. At the end walls, the 4 eave-strut cleats are at z 6000, 423.7 mm above the corner posts (5576.3). The nearest
+   member is the end rafter, but it is NOT confirmed that there is steel there to weld to (decision 5: no host).
+5. **The checks choose their own host.** `joints.py` (`_host`) takes the nearest member. Except for floating or
+   post-and-beam cleats, it agrees with `host_id` on all 5 buildings tried. For option A's 4 cleats it still picks the wind
+   column, and for the 4 post-and-beam eave-strut cleats it picks the end rafter.
+
+## Old → new
+
+Stages: **s0** today; **s1** plates attached; **s2** + PL12 (no move); **s3** + the 2 mm move; **s4** + option A's long
+cleats. "Building 1" is `fixtures/manafe3/building1.json`; "apex" is `building1-apex-result.json`. Weights are from the
+app's parts. Assembly weights are in kg per assembly.
+
+### Totals
+
+| | B1 s0 | B1 s1 | B1 s2 | **B1 s3** | B1 s4 (A only) | Apex s0 | Apex s1 | Apex s2 | **Apex s3 = s4** |
+|---|---|---|---|---|---|---|---|---|---|
+| Parts | 708 | 708 | 708 | **708** | 708 | 736 | 736 | 736 | **736** |
+| Part marks | 51 | 51 | 52 | **52** | 53 | 49 | 49 | 50 | **50** |
+| Assembly marks | 43 | 47 | 49 | **49** | 53 | 40 | 44 | 46 | **46** |
+| Assemblies | 636 | 434 | 434 | **434** | 434 | 654 | 452 | 452 | **452** |
+| Built-up marks (NOT DRAWN) | 6 | 13 | 15 | **15** | 19 | 6 | 13 | 15 | **15** |
+| Loose cleats + cap plates | 202 | 0 | 0 | **0** | 0 | 202 | 0 | 0 | **0** |
+| Total kg | 21,411.342 | 21,411.342 | 21,424.907 | **21,424.907** | 21,427.971 | 16,956.239 | 16,956.239 | 16,969.804 | **16,969.804** |
+| Clashes, total / shown | 404 / 4 | 404 / 4 | 440 / 40 | **404 / 4** | 404 / 4 | 524 / 14 | 524 / 14 | 560 / 50 | **524 / 14** |
+
+- **s3 is the common part:** it does not depend on decision 1. It attaches all 202 plates, so on building 1 the 4
+  floating cleats hang on their wind columns. That is a measuring stage, not a solution.
+- The clash groups are the same in s0 and s4. Shown: building 1 has 4 × cap plate × flange brace (item 18). Apex has
+  12 × cap plate × flange brace and 2 × cap plate × gable girt. F1 neither adds nor fixes any of them.
+
+### Part marks
+
+| | s0 | **s3 (common)** | s4 (option A only) |
+|---|---|---|---|
+| B1 PL8x100x180 | p1 ×6, p2 ×190 | p1 ×6, p2 ×166 | p2 ×6, p3 ×162 |
+| B1 PL12x100x180 (1.130 → 1.696 kg each) | — | p7 ×24 | p8 ×24 |
+| B1 PL8x100x302 (1.897 kg each) | — | — | p1 ×4 |
+| B1 other plates, unchanged | p3–p6; p7–p12 | p3–p6; p8–p13 | p4–p7; p9–p14 |
+| Apex PL8x100x180 | p1 ×6, p2 ×190 | p1 ×6, p2 ×166 | as s3 |
+| Apex PL12x100x180 | — | p14 ×24 | as s3 |
+
+In s4, old p4 and p5 (cut wind-column flanges) have the same listed sizes. Their new numbers, p5 and p6, are worked out
+from the order.
+
+### Assembly marks, building 1
+
+| s0 | **s3 (common)** | s4 (option A only) |
+|---|---|---|
+| C1 ×2 (223.0) WF2, WL2 | C1 WF2, C2 WL2 (234.0 each) | the same |
+| C2 ×2 (203.2) WF1, WL3 | C3 WF1, C5 WL3 (214.2 each, 9 parts) | 213.1 each, 8 parts |
+| C3 ×2 (203.2) WF3, WL1 | C4 WF3, C6 WL1 (214.2 each, 9 parts) | 213.1 each, 8 parts |
+| C4 ×10 (493.1) columns | C7 ×6 frames 2–4 (498.7); C8 F1-CB, C9 F1-CA, C10 F5-CA, C11 F5-CB (503.2 each) | the same |
+| C5 ×2 jambs | C12 ×2 | the same |
+| B1 ×10 (581.0) rafter piece s2 | B1 ×2 frame 3 (590.0); B2 ×8 frames 1, 2, 4, 5 (591.1) | B1 F1-RB, B2 F1-RA, B3 F5-RA, B4 F5-RB (593.0 each); B5 ×2 frame 3 (590.0); B6 ×4 frames 2, 4 (591.1) |
+| B2 ×10 (207.2) rafter piece s1 | **B3 ×8 frames 1, 2, 4, 5 (210.0)**; B4 ×2 frame 3 (209.5) | B7 ×8 (210.0); B8 ×2 (209.5) |
+| B3–B23 (eave struts, header, purlins, girts) | B5–B25 (numbers change, pieces do not) | B9–B29 |
+| P1 ×6, P2 ×190 (cleats), P3 ×6 (cap plates) | gone (attached) | gone |
+
+### Assembly marks, apex (s4 = s3)
+
+| s0 | **s3 (common)** |
+|---|---|
+| C1 ×2 (221.5) | C1 WF2, C2 WL2 (232.4 each) |
+| C2 ×2 (206.7) | C3 WF1, C5 WL3 (217.6 each) |
+| C3 ×2 (206.7) | C4 WF3, C6 WL1 (217.6 each) |
+| C4 ×10 (299.1) | C7 ×6 frames 2–4 (304.7); C8 F1-CB, C9 F1-CA, C10 F5-CA, C11 F5-CB (309.3 each) |
+| B1 ×10 (421.9) piece s2 | B1 ×8 frames 1, 2, 4, 5 (432.0); B2 ×2 frame 3 (430.9) |
+| B2 ×10 (120.4) piece s1 | **B3 ×8 frames 1, 2, 4, 5 (123.2)**; B4 ×2 frame 3 (122.7) |
+| B3–B20 | B5–B22 (numbers change, pieces do not) |
+| P1 ×6, P2 ×190, P3 ×6 | gone (attached) |
+
+**Item 13 note:** it goes on the assembly mark of the rafter's s1 piece at frames 1, 2, 4 and 5. In s3 that mark is **B3
+on both buildings**; in s4 building 1 it is B7, the number in the plan the user answered. Find it from the rafter, never
+from a fixed mark number, because option B may renumber the marks.
+
+### Fixtures
+
+- **Both:** `host_id` on 196 cleats and 6 cap plates. The 24 PL12 cleats change `start` and `end` (2 mm). Example, CL6:
+  start y / z 1185.074 / 6118.508 → 1187.064 / 6118.707; end 1167.162 / 6297.614 → 1169.152 / 6297.813. No other key
+  changes.
+- **Option A only, `building1.json`:** CL171, 173, 194 and 196:
+  - start and base x: −125 → −3 (first end), 24125 → 24003 (last end);
+  - height (the cleat's length) 180 → 302, and hole `up` 45 / 155 → 167 / 277, so the holes do not move in space;
+  - the host label changes from wind column to rafter A / B, with `host_id` F1-RA, F1-RB, F5-RA and F5-RB.
+- **Hashes (`test_app_fixtures`), old:** `building1.json` `7a20a069…`, apex `8dbde6f4…`. The scratch s4 engine gave
+  `49f017af…` and `a11f4b5d…`. **They are not the final values.** The apex hash changes again if the final fields differ
+  or option B moves its row.
+
+### Other expected values
+
+- **`test_joints`, cleat host roles:** rafter 100 → 104 and wind column 30 → 26, for **option A only**. The counts were
+  measured separately; the test has not been run with the checks on `host_id`. Option B's counts are not known.
+- **Cleat check, default-size building 1 (item 22):** today 196 DESIGNED. Under option A it should become 192 DESIGNED +
+  4 NOT EVALUATED; this status change is not built. Option B: to be measured.
+- **Field-test test:** flange braces 68 → 128 (the old number fails today too).
+- **App tests:** no expected value changed in stage s4 (with the IFC trial).
+
+## Test results so far (scratch copy, stage s4)
+
+- **Engine:** all 44 files have a result, and only the 2 hash tests in `test_app_fixtures.py` fail. This was NOT one full
+  run:
+  - The first batch ran 39 files. 10 had failures or errors, and 29 passed.
+  - After the post-and-beam fix, those 10 and the 5 files not yet run were run one at a time.
+  - The 29 files that passed were not rerun after that fix.
+  - The checks did not use `host_id` yet.
+- **App:** 22 of 22 files passed with nothing skipped (upstream's main test: 12,997). This does not include the field-test
+  test, and it includes the IFC trial. three.js must be in the copy's `devshell/vendor`, or the 3D checks are skipped
+  without failing. `devshell/test.mjs --only` needs an exact file name; a partial name runs nothing.
+- **Field-test test (before its changes):** 10 failures today → 5. Two are the NOT DRAWN checks (not built), two are the
+  nearest-centreline rule (decision 2, option A's cleats) and one is the old brace count.
+- **IFC trial (building 1, s4):** 708 of 708 parts, 202 of 202 host links, and 53 assemblies made up the same way. Both
+  IFC test files passed unchanged. **It is not the approved design** (see the IFC section below).
+- **Not built:** the Problems entries, NOT DRAWN, the item 13 note, the NOT EVALUATED status, reading the link back from a
+  saved file, copying and deleting, the build-cache key, and the checks on `host_id`.
+- **Not run:** option B; marks and clashes on post-and-beam walls or TEST-WH-30x45; the UI smoke test; a full engine run
+  of the final code.
+
+## Option B: what to measure (first job, no build)
+
+**The rule (user):** the top gable girt row lands on its wind column with clearance below the rafter; a row that falls in
+the rafter zone is lowered or dropped.
+
+**Where:** `gable_girts` in `engine/peb/endwall.py` (rows, `top_gap`, `reach`, supports) and `gable_cleats` in
+`engine/peb/building.py`. A gable row's height is one value for the whole end wall, while the columns have different tops.
+On building 1 at default sizes the row at z 6250 is above the quarter-span columns (6163.8) but below the ridge column
+(6763.8).
+
+**For the user to decide; do not assume:**
+- **The clearance.** No value was given. Propose one, with its source or VERIFIED False. Measure it from the whole cleat
+  (its thickness, the 5 mm offset and the weld), not from the girt line.
+- **Lower or drop.** Give both results where both are possible, with when each would apply.
+- **What "large" means** for falling back to A. No limit was given: report the numbers with a recommendation, and let the
+  user choose.
+
+**Watch for:**
+- **A longer row.** Above the eave, a row ends where the roof comes down to it (`reach`). By that formula, a row at about
+  z 6110 on building 1 would run from y 4100 to 19900, not 5500 to 18500. The girt would then overhang its end columns
+  (y 6000 and 18000) by about 1900 mm, not 500 mm. This is arithmetic only, not a run, and 6110 is only an example.
+- **A dropped row** leaves the sheeting above the last row with no girt: report that height at the ridge. It also
+  changes the wind columns' girt loads and their flange braces (`wind_column_braces` counts down from the top row).
+- **`building1-sized` and `building1-apex`** clear their columns by only 18.4 mm at the row (cleat thickness and offset
+  not included). A clearance may move their row too, and then design values change.
+- **Post-and-beam end walls.** At default sizes the same row sits above the quarter posts (WF2, WF4, WL2 and WL4).
+  Item 14 will change these walls.
+
+**Report old → new:**
+- for building 1 (`building1.json`), `building1-sized`, `building1-apex`, the post-and-beam variant, and TEST-WH-30x45's
+  dimensions (measured locally, inputs never in git);
+- the girt rows (height, end to end, overhang past the last column, unsupported sheeting), and the girts, laps and holes;
+- the cleats (number, host, position), the flange braces, part and assembly marks, weights, and clashes (nothing hidden);
+- the girt, wind-column and cleat checks, every engine and app expected value that changes, and the fixtures. Wrap the
+  asserts in the failing tests so that each one is recorded and the test carries on, because a normal test stops at its
+  first failure;
+- a control run with today's geometry, which must show no changes;
+- a clear recommendation: B, or the fallback to A.
+
+## F1 plan (after the option B answer): about 3–4 sessions (Claude's estimate, before the option B work)
+
+1. **Engine.**
+   - **`host_id` on every cleat and cap plate, set by construction:** frame lines → `F{n}-C{side}` / `F{n}-R{side}`; end
+     walls → the wind column, or the corner column at a frame wall. At a post-and-beam wall: the end rafter for purlins,
+     the corner post for side girts where the post reaches them, the post for gable girts, and no host for the end
+     eave-strut cleats (decision 5).
+   - A host must exist AND have steel at the cleat's foot; otherwise there is no host.
+   - The cleat offset is web t / 2 + cleat t / 2 (C sections: B / 2 + cleat t / 2).
+   - The floating cleats follow decision 1.
+   - Files: `engine/peb/secondary.py`, `building.py`, `endwall.py`, plus `engine/api.py` if a response model needs it.
+2. **Checks (item 22).** `engine/connections/joints.py` takes the host from `host_id`, never the nearest member. In
+   `cleats.py`, no host → NOT EVALUATED with the reason, and option A's long cleat (if used) → NOT EVALUATED. Check the
+   other users of a cleat's host too (`stability_braces.py`, `welds.py`).
+3. **App.**
+   - `app/manafe3/peb-building.js`: the engine's cleat profile, and engine id → member id for the link (`m3weldTo`).
+   - `app/model.js`: keep the link through add, save and open.
+   - `app/build.js`: attach to the web of the piece that covers the plate's foot, with the host's version in the 0.11
+     cache key.
+   - `app/clipboard.js`: link a copied cleat to the copied host, or clear the link when the host was not copied.
+   - If the host is deleted, the cleat is unlinked and listed in Problems.
+   - Check rotate, mirror, undo and Edit building too.
+4. **IFC:** `app/ifc.js`, `app/ifc-import.js` (next section).
+5. **Reporting:** NOT DRAWN, the Problems entries and the item 13 note. Files: `app/drawings.js`, `app/drawings-ui.js`,
+   `app/report-panel-ui.js`, `app/detailcraft.js`; `app/marks.js` and `app/export-ui.js` for the BOM notes and CSV.
+6. **Records:** the approved fixtures and expected values, the 2026-11-29 decisions in HANDOVER, and open item 22 closed.
+   Each changed upstream file gets a MANAFE3-CHANGES row and a "Manafe3 (changed file …)" comment.
+
+### IFC (decision 4)
+
+- **The link must be the standard one:** the plate and its member's parts are in the same IfcElementAssembly through
+  IfcRelAggregates. The export already writes this. A custom property must NOT be the link.
+- **The trial did not do this:** it stored the host's id in a custom property set, `Manafe3_Welded`. It shows only that
+  the plates and links can come back. Do not copy its link.
+- **Import:** take the host from the relation: the assembly that contains the plate, then the member it rebuilds (the
+  `Manafe3_BuiltUp` set on that assembly).
+- **Still to design:** how the import tells an attached plate from the member's own web and flanges, which it must not
+  import twice. A marker may classify a part, but it must not carry the link. Files exported before F1 must import as
+  they do today: their built-up assemblies can also hold attached plates, such as a base plate.
+- **Tests:**
+  - **Round trip on building 1 and apex:** parts, weight, holes, the host of every plate, and the make-up of the
+    assemblies. Also run it at post-and-beam walls, where some cleats are loose.
+  - **Read the relation directly:** follow the IfcRelAggregates in the exported file without any Manafe3 property. Each
+    attached plate must be in its host's assembly.
+  - **Negative control:** take the plates out of the relation (a scratch copy of the export) → the test must fail.
+  - **An old file:** one exported before F1 imports as it does today.
+- A MANAFE3-CHANGES row for `app/ifc.js` and for `app/ifc-import.js`.
+
+### Tests
+
+- **Hand checks:** one cleat of each host type; the 2 mm move (position and both hole lines); the weights (24 × 0.565 kg =
+  13.56 kg for PL12, plus option A's or B's own change); frame and post-and-beam end walls; and the top gable row by
+  decision 1.
+- **The field-test test:** goes into `tests/bin/test-manafe3-assemblies.mjs` with decision 2's changes. Braces and rods
+  must stay loose.
+- **App behaviour:** undo, save and open, an old file ("cleat not linked to host"), a copy with and without the host,
+  deleting the host, cached = uncached after moving a host, and the Problems, NOT DRAWN and item 13 text.
+- **Negative controls; each must make a test fail:** a wrong host; PL12 without the 2 mm move; a floating cleat that reads
+  DESIGNED; the host's version missing from the cache key; and IFC plates left out of the relation.
+- **At the end:** the full engine suite as one run (`uv run python tools/run-tests-by-file.py`), the full app suite
+  (`npm test`), and the UI smoke test with the app and engine running. Report the totals.
+
+## Where the evidence is
+
+Outside the repo, on ENG04-PC: `D:\Manafe3-pending\fast-track-f1\` holds the scratch prototype (`f1-prototype.patch`,
+**not for merging as it is**), the measuring scripts, the results for each stage (JSON, and `f1diff.txt` with every mark
+change) and the test logs. The patch applies to `252478b8`. Its changes are switched on by environment variables:
+`F1_HOST`, `F1_OFF`, `F1_TOP` (option A), `F1_ATTACH` and `F1_PROF`. Its IFC part has no switch. It was never meant as F1
+code: it uses the custom IFC link, gives the 4 post-and-beam eave-strut cleats a host (against decision 5), keeps
+nearest-member hosts in the checks, and ignores the build cache.
+
+Every number here is this software's own output, measured on 2026-11-30 / 2026-12-01. None is an independent check. The
+VERIFIED flags do not change.
