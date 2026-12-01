@@ -13,7 +13,8 @@ except where a 2026-11-30 or 2026-12-01 decision replaces them. They go into HAN
 
 1. Read HANDOVER, then this file.
 2. **Option B was measured and rejected; the user chose option A (2026-12-01).** See "Option B result".
-3. **No code until the user approves the F1 build steps for option A.** Only then start the F1 code, in small steps with
+3. **Build steps 1–7 are approved. No code until the user approves the s4 values (Q1) and has seen the Q2 lengths**
+   ("Build steps: the user's answers"). Only then start the F1 code, in small steps with
    tests after each one. Commit each green step.
 4. **Stop rule:** report any changed value that the user has not approved (old → new) before editing an expected value.
    See "What is approved" for what is already approved.
@@ -64,7 +65,7 @@ Also decided earlier for F1 (2026-11-29):
 | Attach the plates, PL12 + 2 mm, the IFC fix, the item 13 note, `host_id` | Approved |
 | The common tables below (stage s3): marks, weights, PL12 positions | Accepted (decisions 3 and 6); option B is not used, so it does not change them |
 | Anything option B changes: girt rows, cleats, weights, marks, hashes, design results | **Rejected, not used** (user 2026-12-01) |
-| The option A tables (stage s4) | Option A is chosen (user 2026-12-01). The user still has to confirm the s4 values, together with the build steps, before any expected value is edited |
+| The option A tables (stage s4) | Option A is chosen (user 2026-12-01). The user has NOT approved the s4 values yet (Q1), and no expected value is edited before that |
 | Final fixture hashes | Not known: they depend on the final fields. Report them |
 | Any other expected value | Not approved: report it first |
 
@@ -328,7 +329,80 @@ On building 1 at default sizes the row at z 6250 is above the quarter-span colum
 - a control run with today's geometry, which must show no changes;
 - a clear recommendation: B, or the fallback to A.
 
-## F1 plan (option A; the build steps still need the user's approval): about 3–4 sessions (Claude's estimate, before the option B work)
+## Build steps: the user's answers (2026-12-01)
+
+Steps 1–7, as sent to the user, are approved: 1 engine hosts and PL12; 2 the long cleats; 3 the checks; 4 the app's
+attached plates; 5 IFC; 6 drawings, BOM and Problems; 7 fixtures, records and the full tests. Details are in "F1 plan".
+- **Q1, the s4 values: NOT APPROVED YET.** The user asked for the breakdown below first.
+- **Q2:** the long-cleat rule applies to main-frame end walls where the foot meets the rafter web. The length is worked out
+  from the geometry. **Longer than 302 mm → no host, NOT EVALUATED, and a Problems entry "long cleat needs a detail".**
+  Report the TEST-WH-30x45 lengths before building (below).
+- **Q3:** the 4 floating gable cleats on post-and-beam walls keep their standard length until item 14: no host, loose,
+  listed in Problems, NOT EVALUATED.
+- **Q4:** the long cleats get `designed: false` and `note`.
+- **Q5:** F1 also adds an NC comment and an IFC property saying NOT DESIGNED. `app/nc1.js` is in the F1 scope. The property
+  is never the link.
+- **Q6:** GF5 / GL5 keep their U. Add a note, with the row names from the model, that the result depends on unchecked
+  supports and that the load into the rafter web is NOT EVALUATED.
+- **Q7:** before step 5, check whether the IFC schema we export can mark attached plates with a standard IfcPlate
+  PredefinedType. (The user recalls WEB_PLATE, FLANGE_PLATE and STIFFENER_PLATE in IFC 4.3: from memory, VERIFIED False.)
+  Use it if possible; otherwise use a marker that only identifies the plates. Report which before step 5.
+- **Q8:** the 4 tight last-end cleats on apex and sized (2 per building) stay DESIGNED. F1 adds a Problems entry:
+  "cap-plate weld may not fit (4.35 mm < 5 mm), see item 24".
+
+**Q1 (a), weight of building 1** (one plate = 7.85e-6 kg/mm³ × its size):
+
+| Change | Arithmetic | kg |
+|---|---|---|
+| Today (s0) | | 21,411.342 |
+| Attaching the plates; the 2 mm move | no plate changes size | 0 |
+| 24 strut cleats, PL8 → PL12 (decision 3) | 24 × 4 × 100 × 180 × 7.85e-6 | +13.565 |
+| 4 long cleats, 180 → 302 mm | 4 × 8 × 100 × 122 × 7.85e-6 | +3.065 |
+| **s4** | +16.629 in total | **21,427.971** |
+
+No other profile or weight changes in the app's lists from s0 to s4.
+
+**Q1 (b), assembly marks: 43 − 3 + 13 = 53.** Three go: P1, P2 and P3 (202 loose cleats and cap plates, now attached).
+Splits add 13:
+
+| Old | New marks in s4 | Added |
+|---|---|---|
+| C1 | C1 WF2; C2 WL2 | +1 |
+| C2 | C3 WF1; C5 WL3 | +1 |
+| C3 | C4 WF3; C6 WL1 | +1 |
+| C4 | C7 ×6 (frames 2–4); C8 F1-CB; C9 F1-CA; C10 F5-CA; C11 F5-CB | +4 |
+| B1 (s2 pieces) | B1 F1-RB; B2 F1-RA; B3 F5-RA; B4 F5-RB; B5 ×2 (frame 3); B6 ×4 (frames 2, 4) | +5 |
+| B2 (s1 pieces) | B7 ×8 (frames 1, 2, 4, 5); B8 ×2 (frame 3) | +1 |
+
+- **7 of the 13 come from a 10 mm offset between the two end walls.** The cleats are 5 mm below the girt row at the first
+  wall and 5 mm above it at the last, so pieces that a 180° plan turn would match get different marks (C1/C2, C3/C5,
+  C4/C6, C8/C10, C9/C11, B1/B3, B2/B4). Test: the real marking code on a scratch copy of the app prototype, with the
+  last wall's gable cleats moved down 10 mm, gives **46 marks**. Control: moving both walls' cleats gives 53. This is only
+  a test, not a possible fix: the moved cleats no longer fit their girts.
+- **The other 6:** gable cleats on the end columns, left and right hand (+2); long cleats on the end-frame rafters, left
+  and right hand (+2); frame 3 has PL8 cleats where frames 1, 2, 4 and 5 have PL12 (B1 and B2, +2).
+- **Part marks: 51 + 2 = 53** (PL12x100x180 and PL8x100x302). By prefix: b 23, br 12, c 4, p 14.
+- **The two 53s are a coincidence:** the assemblies are 19 built-up + 34 other marks, and the 34 do not change in number.
+
+**Q2 lengths** (H = girt depth, bf = the frame's flange width, tw = the rafter web where the cleat meets it):
+L = (H − 20) + bf / 2 − tw / 2.
+
+| Case (default frame sizes) | Cleats | Z200 | Z225 | Z250 |
+|---|---|---|---|---|
+| Building 1 | CL171, 173, 194, 196 | 302 | **327** | **352** |
+| TEST-WH-30x45 dimensions | CL303, 304, 341, 342 | 302 | **327** | **352** |
+
+- With Z200, all 8 feet are on the flat of the rafter web (tw 6, piece 2), between the flanges. The length is exactly
+  180 + 122 = 302, so it is not over the limit. TEST-WH-30x45's real inputs are not in hand; they could change this.
+- **The limit is close.** From the engine's default sizes, at building 1's eave, slope and bays with Z200 girts: spans of
+  24 and 30 m give 302. Spans of 36, 42, 48 and 60 m have a 300 mm flange and give 326–327: no host. Spans of 12, 18 and
+  20 m have no floating gable cleats. On the default frame, Z225 (the profile the sizer picks, item 25) gives 327: after
+  Size, if the frame keeps its 250 mm flange and its cleats still float, they get no host.
+
+All of these lengths are this software's own geometry. **Evidence:** `D:\Manafe3-pending\fast-track-f1\q1-marks\` for the
+marks test, and the stage results (`f1out-s0…s4-b1.json`) for the weights. The length scripts were not kept.
+
+## F1 plan (option A; build steps 1–7 approved, with the answers above): about 3–4 sessions (Claude's estimate, not a commitment)
 
 1. **Engine.**
    - **`host_id` on every cleat and cap plate, set by construction:** frame lines → `F{n}-C{side}` / `F{n}-R{side}`; end
