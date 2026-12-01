@@ -198,6 +198,7 @@ def peb_building(b: BuildingInput) -> dict:
         m.setdefault("material", "S350GD" if "profile" in m and m["profile"][:1] in "CZ" and "section" not in m else z.grade)
 
     set_cleat_hosts(cleats, members, len(frames), b.span)
+    lengthen_gable_cleats(cleats, members, len(frames), b.span)
 
     labels = list(string.ascii_uppercase)
     return {
@@ -317,6 +318,84 @@ def set_cleat_hosts(cleats: list[dict], members: list[dict], n_frames: int, span
                     hid = None
         host = ids.get(hid)
         c["host_id"] = hid if host is not None and foot_on_flange(c, host) else None
+
+
+#: the longest gable-girt cleat that may reach the rafter web (user 2026-12-01: the 302 mm cap stays); a longer one gets
+#: no host ("long cleat needs a detail", the real detail is F2 work)
+LONG_CLEAT_MAX = 302.0
+
+
+def web_t_at_foot(cleat: dict, rafter: dict) -> float | None:
+    """The thickness of the main-frame rafter's web behind the WHOLE foot of a gable cleat (width × thickness), or None
+    when any corner of the foot is not on it. In the rafter's own axes: the web lies between the flanges, tf_top to
+    tf_top + hw below the top flange face (the member's line), between the rafter's plumb ends (y); one thickness."""
+    segs = rafter["section"]["segments"]
+    if any(g["straight"] != "top" for g in segs):
+        return None
+    a, e = rafter["start"], rafter["end"]
+    L = math.dist(a, e)
+    ay, az = (e[1] - a[1]) / L, (e[2] - a[2]) / L
+    ny, nz = (-az, ay) if ay > 0 else (az, -ay)                          # square to the line, upwards
+    tc, width = plate_t(cleat["profile"]), float(cleat["profile"].split("x")[1])
+    found = set()
+    for sw in (-0.5, 0.5):
+        for st in (-0.5, 0.5):
+            y, z = cleat["start"][1] + sw * width, cleat["start"][2] + st * tc
+            if not (min(a[1], e[1]) <= y <= max(a[1], e[1])):
+                return None
+            s = (y - a[1]) * ay + (z - a[2]) * az
+            below = -((y - a[1]) * ny + (z - a[2]) * nz)
+            run, seg = 0.0, segs[-1]
+            for g in segs:
+                if s <= run + g["length"]:
+                    seg = g
+                    break
+                run += g["length"]
+            else:
+                run -= seg["length"]
+            f = max(0.0, min(1.0, (s - run) / seg["length"]))
+            hw = seg["hw_start"] + (seg["hw_end"] - seg["hw_start"]) * f
+            if not (seg["tf_top"] <= below <= seg["tf_top"] + hw):
+                return None
+            found.add(seg["tw"])
+    return found.pop() if len(found) == 1 else None
+
+
+def lengthen_gable_cleats(cleats: list[dict], members: list[dict], n_frames: int, span: float) -> None:
+    """Option A (fast track F1, user 2026-12-01): a gable-girt cleat above its wind column's top is lengthened back to the
+    rafter's web, only at a main-frame end wall, only where a wind column stands on its line (never at a corner), and only
+    when the whole foot lands on the web. Its length follows from the geometry. The outer end and the holes do not move in
+    space. It is NOT DESIGNED: `designed` False and `note`. Over LONG_CLEAT_MAX the cleat is left as it is, with no host
+    and a note. Call after set_cleat_hosts()."""
+    ids = {m["id"]: m for m in members}
+    made = []
+    for c in cleats:
+        if c["frame"] is not None or c["host_id"] is not None:
+            continue
+        tag = c["line"][1]
+        if not any(m["role"] == "wind_column" and m["id"][1] == tag and abs(m["start"][1] - c["x"]) < FOOT_TOL for m in members):
+            continue
+        rafter = ids.get(f"F{1 if tag == 'F' else n_frames}-R{'A' if c['x'] <= span / 2 else 'B'}")
+        tw = web_t_at_foot(c, rafter) if rafter is not None else None
+        if tw is None:
+            continue
+        foot = rafter["start"][0] + (-1.0 if tag == "F" else 1.0) * tw / 2
+        ext = abs(c["start"][0] - foot)
+        length = _r(c["height"] + ext)
+        if length > LONG_CLEAT_MAX:
+            c["note"] = f"Long cleat needs a detail: {length:g} mm to the rafter web is over the {LONG_CLEAT_MAX:g} mm limit."
+            continue
+        c["start"] = [_r(foot), c["start"][1], c["start"][2]]
+        c["base"] = [_r(foot), c["base"][1], c["base"][2]]
+        c["holes"] = [{**h, "up": _r(h["up"] + ext)} for h in c["holes"]]
+        c["height"], c["host"], c["host_id"] = length, "rafter " + rafter["side"], rafter["id"]
+        made.append((c, next(m["id"].split("-")[0] for m in members if m["role"] == "gable_girt"
+                             and m["id"].startswith("G" + tag) and m["z"] == c["base"][2])))
+    rows = list(dict.fromkeys(row for _, row in made))                   # the girt rows on these cleats, e.g. GF5, GL5
+    for c, _ in made:
+        c["designed"] = False
+        c["note"] = (f"Long gable-girt cleat {c['profile']}x{c['height']:g}: flexible, NOT DESIGNED; check NOT EVALUATED. "
+                     f"{'/'.join(rows)} result depends on these unchecked supports; load into the rafter web NOT EVALUATED.")
 
 
 def gable_cleats(girts: list[dict], end: str, supports: list[float], bolt: str) -> list[dict]:

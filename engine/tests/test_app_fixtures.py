@@ -14,6 +14,9 @@ door (A 7000 4000 0 4000), BUILDING1_REQUEST below (= app/manafe3/peb-building.j
 
 Both files were written again 2026-12-01 for fast track F1, build step 1 (user-approved): host_id on every cleat and cap
 plate, and the 24 PL12 strut cleats 2 mm further up the slope (start, end). No other key and no app value changed.
+building1.json was written once more for build step 2 (user-approved 2026-12-01): only the 4 long gable-girt cleats
+(302 mm, on the rafter web, designed false + note) differ. App values: part marks 51 -> 52, assembly marks 43 -> 44,
+21,411.342 -> 21,414.407 kg (interim: the app attaches the plates in step 4). The apex result did not change.
 
 The hash is SHA-256 of canonical JSON (keys sorted, no spaces): the file's own layout does not matter, every value does.
 Negative controls: the apex building with the kink flange braces off (17b), and building 1 without its door (424
