@@ -13,9 +13,10 @@ except where a 2026-11-30 or 2026-12-01 decision replaces them. They go into HAN
 
 1. Read HANDOVER, then this file.
 2. **Option B was measured and rejected; the user chose option A (2026-12-01).** See "Option B result".
-3. **Build steps 1–7, the s4 values (Q1) and the Q2 lengths are approved** ("Build steps: the user's answers"). **Stop
-   for the user's approval after each build step.** Write the F1 code, in small steps with
-   tests after each one. Commit each green step.
+3. **Build steps 1–7 and the Q2 lengths are approved** ("Build steps: the user's answers"). **Build step 1 is done
+   (`00c73e10`). The old s4 approval is VOID. Step 2 waits for the user to approve the new values** ("s4 re-measured with the
+   foot rule"). Write the F1 code in small steps with tests after each one, commit each green step, and stop for the user's
+   approval after each build step.
 4. **Stop rule:** report any changed value that the user has not approved (old → new) before editing an expected value.
    See "What is approved" for what is already approved.
 5. Remove scratch worktrees links first. `.cc-test` holds links, and deleting through one can reach real folders. Delete
@@ -63,10 +64,13 @@ Also decided earlier for F1 (2026-11-29):
 | Change | Status |
 |---|---|
 | Attach the plates, PL12 + 2 mm, the IFC fix, the item 13 note, `host_id` | Approved |
-| The common tables below (stage s3): marks, weights, PL12 positions | Accepted (decisions 3 and 6); option B is not used, so it does not change them |
+| The common tables below (stage s3): weights, part marks, PL12 positions | Accepted (decision 3); still valid |
+| The s3 tables: assembly marks, assemblies, loose cleats and what is attached | **No longer valid:** they count cleats with no steel at the foot as attached. Use the re-measured values below |
 | Anything option B changes: girt rows, cleats, weights, marks, hashes, design results | **Rejected, not used** (user 2026-12-01) |
-| The option A tables (stage s4) | Option A is chosen (user 2026-12-01). The s4 values are **approved** (Q1, user 2026-12-01). Any different result goes back to the user first |
-| Final fixture hashes | Not known: they depend on the final fields. Report them |
+| The option A tables (stage s4) | **APPROVAL VOID (user 2026-12-01):** 26 of the attached cleats have no steel at the foot. Kept as a record only |
+| The re-measured s4 values ("s4 re-measured with the foot rule") | **NOT approved yet: step 2 waits for the user** |
+| Build step 1: both app fixtures | **Approved and committed** (`00c73e10`). Hashes: building1 `1ea65d4a…`, apex result `ccf118d1…` |
+| Final fixture hashes | building1's changes again in step 2. Report it |
 | Any other expected value | Not approved: report it first |
 
 ## Findings
@@ -96,6 +100,9 @@ Measured in the scratch copy unless marked.
    column, and for the 4 post-and-beam eave-strut cleats it picks the end rafter.
 
 ## Old → new
+
+**These tables (stages s1–s4) were measured before the foot rule.** Their weights and part marks still hold. Their assembly
+marks, assemblies, attached cleats, cleat hosts and cleat check counts do not. Use "s4 re-measured with the foot rule".
 
 Stages: **s0** today; **s1** plates attached; **s2** + PL12 (no move); **s3** + the 2 mm move; **s4** + option A's long
 cleats. "Building 1" is `fixtures/manafe3/building1.json`; "apex" is `building1-apex-result.json`. Weights are from the
@@ -333,8 +340,9 @@ On building 1 at default sizes the row at z 6250 is above the quarter-span colum
 
 Steps 1–7, as sent to the user, are approved: 1 engine hosts and PL12; 2 the long cleats; 3 the checks; 4 the app's
 attached plates; 5 IFC; 6 drawings, BOM and Problems; 7 fixtures, records and the full tests. Details are in "F1 plan".
-- **Q1, the s4 values: APPROVED** (user 2026-12-01, after the breakdown below). The final fixture hashes are still to be
-  reported for approval.
+- **Q1, the s4 values: the approval is VOID** (user 2026-12-01). They counted 26 cleats with no steel at the foot as attached.
+  The breakdown below is kept as a record: its weights and part marks still hold, but its assembly marks do not. The new
+  values are in the next section and are not approved yet.
 - **Q2:** the long-cleat rule applies to main-frame end walls where the foot meets the rafter web. The length is worked out
   from the geometry. **Longer than 302 mm → no host, NOT EVALUATED, and a Problems entry "long cleat needs a detail".**
   **The lengths below are approved and the 302 mm cap stays** (user 2026-12-01). **Build step 2, by design:** 300 mm frame
@@ -405,13 +413,71 @@ L = (H − 20) + bf / 2 − tw / 2.
 All of these lengths are this software's own geometry. **Evidence:** `D:\Manafe3-pending\fast-track-f1\q1-marks\` for the
 marks test, and the stage results (`f1out-s0…s4-b1.json`) for the weights. The length scripts were not kept.
 
+## s4 re-measured with the foot rule (2026-12-01) — NOT APPROVED YET
+
+**User decision (2026-12-01):** a cleat with no steel at its whole foot gets no host, stays loose, is listed in Problems and
+reads NOT EVALUATED. The only exception is the 4 long cleats on building1: they get a host, but still read NOT EVALUATED.
+"Old s4" below is the void version. **Sized was never in the old approval:** its old column was measured now, with the old
+hosts.
+
+| Old s4 → new s4 | building1 | building1-apex | building1-sized |
+|---|---|---|---|
+| Cleat hosts: rafter / column / wind column / none | 104 / 66 / 26 / 0 → **104 / 40 / 26 / 26** | 100 / 66 / 30 / 0 → **100 / 40 / 30 / 26** | 100 / 66 / 30 / 0 → **100 / 40 / 30 / 26** |
+| Cleats attached / loose | 196 / 0 → **170 / 26** | 196 / 0 → **170 / 26** | 196 / 0 → **170 / 26** |
+| Cap plates attached | 6 → 6 | 6 → 6 | 6 → 6 |
+| NOT EVALUATED cleats | 4 → **30** (26 + 4 long) | 0 → **26** | 0 → **26** |
+| DESIGNED, before the brace forces | 192 → **166** | 196 → **170** | 196 → **170** |
+| DESIGNED / FAILS, with the brace forces | 192 / 0 → **166 / 0** | 186 / 10 → **160 / 10** | 186 / 10 → **160 / 10** |
+| Part marks | 53 → 53 | 50 → 50 | 48 → 48 |
+| Assembly marks (built-up / others) | 53 (19 / 34) → **51** (15 / 36) | 46 (15 / 31) → **44** (11 / 33) | 45 (15 / 30) → **43** (11 / 32) |
+| Assemblies | 434 → **460** | 452 → **478** | 436 → **462** |
+| Total, kg | 21,427.971 → 21,427.971 | 16,969.804 → 16,969.804 | 16,883.671 → 16,883.671 |
+| Clashes, total (shown) | 404 (4) → 404 (4) | 524 (14) → 524 (14) | 480 (14) → 480 (14) |
+
+The old NOT EVALUATED and DESIGNED counts are what option A was expected to give; they were never run.
+
+**Why the assembly marks change (old s4 → new s4):**
+- **−4:** C7–C11 become one mark, **C7 × 10**. The corner gable cleats, which made the four end columns differ, are loose now.
+  On building1 a column weighs 497.6 kg with 7 parts (its eave-strut cleat is loose too); on apex and sized, 303.6 kg.
+- **+2:** P1 × 6 (interior-frame eave-strut cleats, 4 holes) and P2 × 20 (4 end eave-strut + 16 corner cleats, 2 holes) are
+  listed again as loose pieces. P3, the cap plates, stays gone.
+- **No other mark's make-up changes**, and the wind-column and rafter marks keep their numbers. Building1 from today:
+  43 − 1 (P3) + 9 (splits: C1–C3 +3, B1 +5, B2 +1) = 51.
+- Open item 26's test now gives 51 → 46 (apex 44 → 41, sized 43 → 40).
+
+**Checks.** The engine's own cleat checks were run in memory with every cleat's host taken from `host_id`, as build step 3
+will do (V 45 m/s, exposure C, through-fastened roof). A long cleat gets no host in the check. Against today's
+nearest-member checks, only the 30 / 26 / 26 cleats change: DESIGNED → NOT EVALUATED, with no U. No other cleat's status, U or
+weld size changes (PL8 5 mm, or 6 mm with brace forces; PL12 10 mm), and neither do the flange-brace records or the
+sag-rod and ridge-tie counts.
+
+**Controls:**
+- With the void s4's hosts, the same scripts reproduce the old totals for building1 and apex, and the recorded built-up marks.
+- Without using `host_id` for the distance, each attached foot was measured against the solids of the assembly it is in:
+  **26 were in the air under the old hosts (on each building), and none are under the new ones.** None is in the wrong
+  assembly.
+
+**Limits:** the geometry is the committed step 1 engine plus a scratch version of the long cleats. The marks, weights and
+clashes come from the app prototype, not the final step 4 code. Step 2 and step 3 must give the same values, or the
+differences come back to the user. Post-and-beam walls and TEST-WH-30x45's dimensions were counted for feet only; their s4
+values were not measured. The UI smoke test was not run. All numbers are this software's own output. **Evidence:**
+`D:\Manafe3-pending\fast-track-f1\s4-foot-rule\`.
+
+**Build step 1 record (`00c73e10`):** the engine sets `host_id` (foot rule), and the 24 PL12 cleats move 2 mm. Before the
+fixtures were updated, the full engine suite (slow tests included) gave 319 passed and 2 failed, both fixture hashes. After
+the update, all 11 tests in the fixture and host test files pass, but the full engine suite was not run again. The app suite
+passes on the new fixtures (22 of 22 files; upstream 12,997). None of the 28 app values compared per fixture (marks,
+weights, lists, clashes) changed. Only the two hashes changed: building1 `7a20a069…` → `1ea65d4a…`, apex result `8dbde6f4…` →
+`ccf118d1…`.
+
 ## F1 plan (option A; build steps 1–7 approved, with the answers above): about 3–4 sessions (Claude's estimate, not a commitment)
 
 1. **Engine.**
    - **`host_id` on every cleat and cap plate, set by construction:** frame lines → `F{n}-C{side}` / `F{n}-R{side}`; end
      walls → the wind column, or the corner column at a frame wall. At a post-and-beam wall: the end rafter for purlins,
      the corner post for side girts where the post reaches them, the post for gable girts, and no host for the end
-     eave-strut cleats (decision 5).
+     eave-strut cleats (decision 5). **These are only candidates:** with the foot rule, every eave-strut cleat, the corner gable
+     cleats at frame walls and the post-and-beam end side girts have no host (HANDOVER items 22 and 28).
    - A host must exist AND have steel at the cleat's foot; otherwise there is no host.
    - The cleat offset is web t / 2 + cleat t / 2 (C sections: B / 2 + cleat t / 2).
    - The floating cleats follow decision 1.

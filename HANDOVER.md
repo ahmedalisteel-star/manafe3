@@ -41,7 +41,7 @@ haunch; DONE 2026-11-24, approved, `d13ec662`) → **item 17b** (kink flange bra
 **DetailCraft 0.11 MERGED into main 2026-11-30** (user; `0077e3be`, no fast-forward, `upstream-merge-011` at `8f3d02bb`; the branch is kept until the user says to delete it). The merged tree is identical to the branch's (`git rev-parse <commit>^{tree}`: both `678248f5`). Results: "Tests (0.11 in main, 2026-11-30)" below. The user's browser check in Microsoft Edge PASSED: a large real-project IFC opens quickly, edits take about 3 s [user's message 2026-11-30]; the Chrome "Opening…" hang is open item 21.
 **Before every upstream or long-branch merge into main: `docs/pre-merge-checklist.md`** (uncached engine run, UI smoke with the app and engine running, full app suite, re-brand). Until `test-speedup` is merged, main's normal full engine run is the uncached run.
 **NEXT — FAST TRACK to fabrication drawings** (user 2026-11-30), on branch `fast-track` from main, BEFORE the test speed-up, the rest of step 8 and step 9. Goal: drawings that show columns, rafters and all their connection parts.
-**Order (user decision 2026-12-01): F1 (NOW) → DetailCraft 0.12.1 merge (REPORT ONLY first) → item 14 → F2 → F3.** Item 13 option B stays after the fast track (user 2026-11-30). **F1 plan, old → new tables and decisions: `docs/reports/fast-track-f1.md` on branch `fast-track`; read it before any F1 code.** Option B for the top gable girt row was measured and rejected under the "large" rule; **option A chosen (user 2026-12-01)**. The F1 build steps 1–7, the s4 values (Q1) and the Q2 lengths with the 302 mm cap are approved (user 2026-12-01; report, "Build steps: the user's answers"). **The user approves after each build step before the next one starts.** Before any merge into main: `docs/pre-merge-checklist.md`. The earlier order started with 13(a); that step is closed without a geometry change (open item 13). Items 14 and 13 B are stop-rule steps of their own. The user approves after EVERY step, and every value that would change is reported old → new BEFORE any expected value is edited.
+**Order (user decision 2026-12-01): F1 (NOW) → DetailCraft 0.12.1 merge (REPORT ONLY first) → item 14 → F2 → F3.** Item 13 option B stays after the fast track (user 2026-11-30). **F1 plan, old → new tables and decisions: `docs/reports/fast-track-f1.md` on branch `fast-track`; read it before any F1 code.** Option B for the top gable girt row was measured and rejected under the "large" rule; **option A chosen (user 2026-12-01)**. The F1 build steps 1–7 and the Q2 lengths with the 302 mm cap are approved (user 2026-12-01; report, "Build steps: the user's answers"). **Build step 1 is done (`00c73e10`). The old s4 approval is VOID; the new values in the report ("s4 re-measured with the foot rule") wait for the user's approval, and step 2 does not start before it.** The user approves after each build step. Before any merge into main: `docs/pre-merge-checklist.md`. The earlier order started with 13(a); that step is closed without a geometry change (open item 13). Items 14 and 13 B are stop-rule steps of their own. The user approves after EVERY step, and every value that would change is reported old → new BEFORE any expected value is edited.
 - **Detailing only: no new connection design checks.** A part the engine does not size takes a detailing-rule size and reads NOT DESIGNED on the drawings, BOM, NC and IFC. An engine-sized part keeps its real status (DESIGNED / FAILS / NOT EVALUATED). Drawings stay NOT FOR ISSUE. Reuse DetailCraft.
 - **F1** = field-test 4(a), below. **F2** = step 7 core, geometry only: knee / ridge / splice end plates, base plates, stiffeners, cap plates, the wind-column top clip PL10x150 + 2 × M16, holes, bolts with washers, weld rows, all attached to their member's assembly; items 18, 19 and 20. Parts: F2a part list, F2b parts and outputs, F2c items 18 / 20, F2d item 19, the gap test and closing every clash and gap on building1, building1-apex and TEST-WH-30x45. **F3** = built-up assembly sheets for columns and rafters (upstream `assemblySheet` extended; 7f in `shop.js`).
 - **Rough size (Claude's estimate, not a commitment):** F1 3–4 (as in `docs/reports/fast-track-f1.md`), F2 7–10, F3 5–7 sessions; 14 and 13 B not estimated.
@@ -2079,11 +2079,22 @@ manafe3.py starts both (stdlib only; runs `uv sync` on first use)
    never DESIGNED.**
    - **Cause:** `joints.py` takes the NEAREST primary member within `HOST_TOL` (1000 mm) as a cleat's host, and the cleat
      check (`cleats.py`) does not test whether there is steel under the cleat's foot.
-   - **Seen on building 1 at default sizes:** the gable girt row at z 6250 is 86.2 mm above its quarter-span wind columns
+   - **Real counts (corrected 2026-12-01; the first count, 4, covered only the top gable row):** cleats with no steel at the
+     whole foot: **building1 30** of 196 (10 eave-strut, 16 corner gable, 4 top gable row), **apex and sized 26** of 196 each
+     (10 eave-strut, 16 corner gable), **TEST-WH-30x45's dimensions at default sizes 42** of 342 (14 eave-strut, 24 corner gable,
+     4 top row), **post-and-beam 30** of 196 (10 eave-strut, 16 end side girts, 4 top row). Today's checks read all 30 on
+     building1 and all 26 on apex and sized as DESIGNED (eave struts up to U 0.65); the other two were not run through the
+     checks. Details and gaps: item 28. The engine's coordinates and the app's solids agree on every cleat; both start from the
+     engine's positions. Evidence: `D:\Manafe3-pending\fast-track-f1\step1\`.
+   - **Rule (user 2026-12-01):** no steel at the whole foot → no host, loose, listed in Problems, NOT EVALUATED. This covers
+     eave struts, corner gable girts, the top gable row, post-and-beam end side girts and wide-span first purlins. The only
+     exception is a top-row cleat that becomes a long cleat (option A, below): it gets a host and still reads NOT EVALUATED.
+     Build step 1 sets `host_id` this way; the checks use it from build step 3.
+   - **First seen on building 1 at default sizes:** the gable girt row at z 6250 is 86.2 mm above its quarter-span wind columns
      (top 6163.8). CL171, CL173, CL194 and CL196 hang free, yet read DESIGNED at U 0.141 (`building_cleats`, before the
      flange-brace forces, with the loads of `building1-sized.json`) [session measurement 2026-12-01, engine code of
      `252478b8`]. The field test found the same 4 floating cleats on building 1 and 4 on TEST-WH-30x45 (its `REPORT.md`,
-     section 2). `building1-sized` and `building1-apex` have none at this row (column top 6268.4).
+     section 2). `building1-sized` and `building1-apex` have none **at this row** (column top 6268.4).
    - **Post-and-beam end walls:** the 4 end eave-strut cleats are at z 6000, 423.7 mm above the corner posts (top 5576.3)
      [same session, default sizes]. They get no host until item 14: loose, listed in Problems, NOT EVALUATED (user
      2026-12-01).
@@ -2130,17 +2141,43 @@ manafe3.py starts both (stdlib only; runs `uv sync` on first use)
 26. **End-wall girt orientation: the two end walls do not repeat — no fix in F1, solve together with item 24 in F2** (user
    2026-12-01). Shop practice wants the end-wall members to repeat.
    - **Cause:** the gable cleats are 5 mm below the girt row at the first end wall and 5 mm above it at the last. This adds
-     **7 assembly marks** on building 1. With the last wall's cleats moved down 10 mm, the real marking code gives 46 marks
-     instead of 53. This is only a test: the moved cleats no longer fit their girts. Control: moving both walls' cleats
-     still gives 53. [session measurement 2026-12-01, option A (s4) prototype, evidence in
+     **7 assembly marks** on building 1 in the void s4 values. With the last wall's cleats moved down 10 mm, the real marking
+     code gives 46 marks instead of 53. This is only a test: the moved cleats no longer fit their girts. Control: moving both
+     walls' cleats still gives 53. [session measurement 2026-12-01, option A (s4) prototype, evidence in
      `D:\Manafe3-pending\fast-track-f1\q1-marks\`]
+   - **With the foot rule:** the offset adds **5 marks** (51 → 46 in the same test; apex 44 → 41, sized 43 → 40). The corner
+     cleats are now loose, so the end columns no longer split. The 46 is the same number for a different set of marks. Once
+     item 28 attaches the corner cleats, the offset can split the end columns again. [session measurement 2026-12-01,
+     evidence in `D:\Manafe3-pending\fast-track-f1\s4-foot-rule\`]
    - **F2:** one layout at both end walls that also clears the cap plate and its weld (item 24). **Target: 46 marks** (building
-     1 at stage s4, before F2 adds its own parts).
+     1 at stage s4, before F2 adds its own parts). Measure the target again with item 28's details.
 27. **Frame 3 strut-line cleats are PL8, at frames 1, 2, 4 and 5 they are PL12 — not in F1, the user decides later** (user
    2026-12-01). F1 decision 3 stays as approved.
    - **Cause:** frame 3 is not at a braced bay, so its 6 cleats on lines RA1, RA5, RA10, RB1, RB5 and RB10 stay PL8. This
      splits the old rafter marks B1 and B2 (**+2 marks** on building 1).
    - **Option:** PL12 at frame 3 too. Arithmetic, not a run: 6 × 0.565 = 3.39 kg more, and it should remove those 2 marks.
+28. **Cleats with no steel at the foot: real details — F2, no fix in F1** (user 2026-12-01). Until then, item 22's rule applies.
+   Counts: building1 / apex and sized (each) / TEST-WH dimensions / post-and-beam. Gaps are from the foot to the nearest
+   built-up plate. **Every candidate detail is a proposal, VERIFIED False.**
+   - **Eave-strut cleats: 10 / 10 / 14 / 10, gap 36 mm.** Candidate: the cleat on the inboard / up-slope side, so its foot lands
+     on the column top or the rafter flange. *Note:* on the inside of the C's web, the cleat's inboard face is still 22 mm
+     outside the column. The column has no top plate, and the rafter's flange starts past the column, so the strut must move
+     or the column needs a plate.
+   - **Corner gable-girt cleats: 16 / 16 / 24 / 0, gap 63–121 mm (apex and sized 40–97).** Candidate: a cleat welded to the
+     column web, or a plate across the flange tips. *Note:* a cleat to the web is 301 mm long on building1 and TEST-WH's
+     dimensions (277 on apex and sized). Like the 302 mm cleats, it is flexible and needs a design.
+   - **Top gable row cleats: 4 / 0 / 4 / 4, gap 54–74 mm.** On main-frame walls, option A's 302 mm cleats (build step 2) give
+     them a host, but they are not designed. On post-and-beam walls they stay loose until item 14. The real detail is still
+     needed (items 22 and 24).
+   - **Post-and-beam end side-girt cleats: – / – / – / 16, gap 84–122 mm** (the foot is at y 0, and the corner post's flange
+     starts at y 50). No candidate detail yet; decide it with item 14.
+   - **Wide-span first-purlin cleats (RA1 / RB1): 10 per building** at spans of 36, 42, 48 and 60 m (4 bays, default sizes; none
+     at 24 or 30 m). The purlin is over the column's top, before the rafter starts. Only the middle of the foot touches steel,
+     the 8 mm edge of the column web; the foot's edges are 24 mm (36 m span) or 46 mm (the others) from steel. The foot starts
+     44 mm (36 m) to 789 mm (60 m) before the rafter. Candidate: move the first purlin onto the rafter flange. This changes
+     the purlin spacing, so it is **a stop-rule step**.
+   - Counts and gaps are this software's own geometry at default sizes (apex and sized: their fixture sizes), not an
+     independent check. Evidence: `D:\Manafe3-pending\fast-track-f1\step1\` and `D:\Manafe3-pending\fast-track-f1\s4-foot-rule\`.
 
 **Engine open items from the field test — do NOT fix yet** (user 2026-11-29, the last one 2026-11-30). Sources: [D5] = `DECISIONS-2026-11-29.md` item 5; [5A] / [5B] / [5C] = `REPORT.md` section 5, both in the field-test folder named under "Next task". The [5A] ratios use an ASSUMED wind (V 45 m/s, exposure C; REPORT's introduction).
 - **Blank roof panel:** it silently applies the strict uplift rule to 466 members [D5; 5C row 23]. Proposal: a required input with through-fastened pre-selected; the R table stays VERIFIED False until the user confirms it [D5].
