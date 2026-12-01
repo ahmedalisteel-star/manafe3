@@ -12,9 +12,9 @@ except where a 2026-11-30 or 2026-12-01 decision replaces them. They go into HAN
 ## START HERE (next session)
 
 1. Read HANDOVER, then this file.
-2. **First job: MEASURE option B (decision 1). Do not build it.** Work in a scratch worktree and leave `fast-track`
-   unchanged. Report old → new, then **wait for the user's answer**. See "Option B: what to measure".
-3. Only then start the F1 code, in small steps with tests after each one. Commit each green step.
+2. **Option B was measured and rejected; the user chose option A (2026-12-01).** See "Option B result".
+3. **No code until the user approves the F1 build steps for option A.** Only then start the F1 code, in small steps with
+   tests after each one. Commit each green step.
 4. **Stop rule:** report any changed value that the user has not approved (old → new) before editing an expected value.
    See "What is approved" for what is already approved.
 5. Remove scratch worktrees links first. `.cc-test` holds links, and deleting through one can reach real folders. Delete
@@ -26,7 +26,9 @@ except where a 2026-11-30 or 2026-12-01 decision replaces them. They go into HAN
 1. **Floating gable-girt cleats: option B, measure first.** The top gable girt row must land on its wind column with
    clearance below the rafter; a row that falls in the rafter zone is lowered or dropped. Report old → new (girt rows,
    cleats, weights, clashes) before building it. **If B turns out large, fall back to option A:** PL8x100x302, NOT
-   DESIGNED, check NOT EVALUATED.
+   DESIGNED, check NOT EVALUATED. **RESULT (user 2026-12-01): option A**, by this rule. The 4 floating cleats on
+   building 1 become PL8x100x302, NOT DESIGNED, check NOT EVALUATED, and the drawing notes say that the long cleat is
+   flexible and not designed. The 25 mm girt clearance is NOT adopted: it is a proposal only.
 2. **Field-test test: changed as recommended.** The host check becomes "the cleat's foot touches the steel it is attached
    to", worked out from geometry and independently of `host_id`, instead of "the nearest centreline". The flange-brace
    count goes from 68 to 128.
@@ -60,10 +62,10 @@ Also decided earlier for F1 (2026-11-29):
 | Change | Status |
 |---|---|
 | Attach the plates, PL12 + 2 mm, the IFC fix, the item 13 note, `host_id` | Approved |
-| The common tables below (stage s3): marks, weights, PL12 positions | Accepted (decisions 3 and 6), as long as option B does not change them |
-| Anything option B changes: girt rows, cleats, weights, marks, hashes, design results | **NOT approved: measure, report, wait** |
-| The option A tables (stage s4) | Fallback only, if the user confirms A after the option B report |
-| Final fixture hashes | Not known: they depend on the final fields and on decision 1. Report them |
+| The common tables below (stage s3): marks, weights, PL12 positions | Accepted (decisions 3 and 6); option B is not used, so it does not change them |
+| Anything option B changes: girt rows, cleats, weights, marks, hashes, design results | **Rejected, not used** (user 2026-12-01) |
+| The option A tables (stage s4) | Option A is chosen (user 2026-12-01). The user still has to confirm the s4 values, together with the build steps, before any expected value is edited |
+| Final fixture hashes | Not known: they depend on the final fields. Report them |
 | Any other expected value | Not approved: report it first |
 
 ## Findings
@@ -159,7 +161,7 @@ from the order.
 
 **Item 13 note:** it goes on the assembly mark of the rafter's s1 piece at frames 1, 2, 4 and 5. In s3 that mark is **B3
 on both buildings**; in s4 building 1 it is B7, the number in the plan the user answered. Find it from the rafter, never
-from a fixed mark number, because option B may renumber the marks.
+from a fixed mark number, because the marks can be renumbered.
 
 ### Fixtures
 
@@ -171,8 +173,7 @@ from a fixed mark number, because option B may renumber the marks.
   - height (the cleat's length) 180 → 302, and hole `up` 45 / 155 → 167 / 277, so the holes do not move in space;
   - the host label changes from wind column to rafter A / B, with `host_id` F1-RA, F1-RB, F5-RA and F5-RB.
 - **Hashes (`test_app_fixtures`), old:** `building1.json` `7a20a069…`, apex `8dbde6f4…`. The scratch s4 engine gave
-  `49f017af…` and `a11f4b5d…`. **They are not the final values.** The apex hash changes again if the final fields differ
-  or option B moves its row.
+  `49f017af…` and `a11f4b5d…`. **They are not the final values.** The apex hash changes again if the final fields differ.
 
 ### Other expected values
 
@@ -200,10 +201,95 @@ from a fixed mark number, because option B may renumber the marks.
   IFC test files passed unchanged. **It is not the approved design** (see the IFC section below).
 - **Not built:** the Problems entries, NOT DRAWN, the item 13 note, the NOT EVALUATED status, reading the link back from a
   saved file, copying and deleting, the build-cache key, and the checks on `host_id`.
-- **Not run:** option B; marks and clashes on post-and-beam walls or TEST-WH-30x45; the UI smoke test; a full engine run
+- **Not run at stage s4:** marks and clashes on post-and-beam walls or TEST-WH-30x45 (option B was measured later, below); the UI smoke test; a full engine run
   of the final code.
 
-## Option B: what to measure (first job, no build)
+## Option B result (measured 2026-12-01): REJECTED, option A chosen
+
+**User decision (2026-12-01): option A**, by the "large" fallback rule. Nothing from option B is built.
+
+**Rule used (user):** "large" = any member size change, or any U moving more than 0.05, or girts outside the gables
+affected. Then option A.
+
+**Why it was rejected.** Lowering and dropping the row both break the rule on all three cases:
+
+| Limit | Lower | Drop |
+|---|---|---|
+| A U moves more than 0.05 | Yes: GF5 / GL5 on all three; cleats too on building 1 | Yes: cleats with brace forces, on all three |
+| A member size changes | Yes: the sizer's girt goes from Z225x65x20x1.5 to Z200x65x20x1.5, on all three | Yes, the same |
+| Girts outside the gables are affected | Yes, through the sizer: one profile serves the gable and side-wall girts (HANDOVER open item 25) | Yes, the same |
+
+In Check, nothing outside the gables changes: no geometry, cleat or U. Only automatic `P…` ids move (208–224 members,
+where the number of flange braces changes). No item present both before and after changes status. The wind columns stay
+at 300x6 / 150x8.
+
+**Old → lower / drop.** The weights are from the app's parts.
+
+| | building1 | building1-apex | building1-sized |
+|---|---|---|---|
+| Top row z, mm | 6250 → 6060 / 5000 | 6250 → 6165 / 5000 | as apex |
+| Overhang past the quarter column, mm | 500 → 2400 / row removed | 500 → 1350 / row removed | as apex |
+| Sheeting above the top row at the ridge, mm | 950 → 1140 / 2200 | 950 → 1035 / 2200 | as apex |
+| Gable girt pieces; holes | 36 → 36 / 32; 352 → 352 / 320 | the same | the same |
+| Cleats, total (gable) | 196 (46) → 196 (46) / 190 (40) | the same | the same |
+| Floating cleats | 4 → 0 / 0 | 0 → 0 / 0 | 0 → 0 / 0 |
+| Wind-column flange braces | 28 → 36 / 24 | 36 → 36 / 24 | 36 → 36 / 24 |
+| Gable girts, kg | 1413.0 → 1455.5 / 1253.9 | 1413.2 → 1432.2 / 1254.1 | as apex |
+| Total, kg | 21,411.3 → 21,469.2 / 21,237.8 | 16,956.2 → 16,975.3 / 16,767.4 | 16,870.1 → 16,889.2 / 16,681.3 |
+| Part / assembly marks | 51/43 → 51/43 / 49/41 | 49/40 → 49/40 / 47/38 | 47/39 → 47/39 / 45/37 |
+| Clashes, total (shown) | 404 (4) → 424 (4) / 394 (4) | 524 (14) → 506 (4) / 476 (4) | 480 (14) → 462 (4) / 432 (4) |
+| GF5 / GL5, U | 0.727 → 0.503 / removed | 0.727 → 0.578 / removed | as apex |
+| GF4 / GL4, U | 0.614 → 0.568 / 0.614 | 0.624 → 0.602 / 0.624 | as apex |
+| Largest wind-column U change | +0.006 / +0.010 | 0 / +0.010 | 0 / +0.015 |
+| Largest cleat U change, with brace forces | 0.108 / 0.087 | 0.047 / 0.086 | 0.047 / 0.090 |
+| Cleats moving more than 0.05, with brace forces | 18 / 8 | 0 / 16 | 0 / 16 |
+| Girt the sizer picks (Z…x65x20x1.5) | 225 → 200 / 200 | the same | the same |
+
+**Conditions:** V 45 m/s, exposure C and a through-fastened roof for every case. Building 1's own request has no roof
+type, so this one was added for the design runs. The lower row uses the proposed 25 mm, rounded down to 5 mm. A row less
+than 300 mm above the next one (the engine's minimum girt spacing) would be dropped, but none of the three is.
+
+**The lower U values do not show that option B is safer.** They come partly from the longer overhang and partly from how
+the check counts the sheeting width (HANDOVER open item 23). *Correction:* the first option B report said that lowering
+the row raises the real load at the ridge. That assumed the sheeting has no support at the rafter. If it is fixed to the
+end-wall rafter (the usual PEB practice, from the user; VERIFIED False), the true width at the ridge is (7200 − 5000) / 2 =
+1100 mm for any height of the top row above the 5000 row. With the row dropped, row 4 would carry 1725 mm at the ridge
+against the 1250 mm counted.
+
+**The 25 mm clearance: a proposal only, NOT ADOPTED, VERIFIED False.** It copied N7, which is for flange braces. The trial
+rule was: row z ≤ column top − 12.5 − 25 − 64. The 64 mm is the girt's inner flange (65 − 2/2, from the web centre); it
+points up at the first end wall and down at the last. With the clearance measured from the cleat alone (with an assumed
+6 mm cleat weld), the rows would be at 6110 and 6215, and all three cases would have 2 cap plate × gable girt clashes.
+
+**Where the 12.5 mm comes from.** The cap plate slopes with the roof, and so does the column's cut top:
+- The plate's underside meets the column-top point on the column's centreline. At a quarter column it falls 0.1 mm per mm
+  across the flange (which runs along Y), towards the eave.
+- On the eave side, at the tip of the 150 mm flange, the underside is 0.1 × 75 = **7.5 mm** below the column-top point. An
+  assumed 5 mm fillet there ends at about 7.5 + 5 = **12.5 mm**. The small effect of the slope on the fillet leg is ignored.
+- The plate's own lowest edge (190 mm wide) is 9.5 mm below the column-top point.
+- A flat plate needs only the 5 mm weld. That is the ridge column, where the slope is 0: 5 mm is right there and on any
+  column's centreline. The gable girt crosses the full flange width, so at a quarter column it meets the low tip.
+- **The cap weld is neither modelled nor sized.** Its 5 mm leg and its place on the flange's outer face are my assumptions
+  (VERIFIED False). With no weld, the limit is 9.5 mm.
+- On apex and sized (column top 6268.354), the zero-clearance limit is 6268.354 − 12.5 − 64 = **6191.9** with that weld and
+  6268.354 − 9.5 − 64 = **6194.9** without it. The row is at 6250, so it conflicts either way (HANDOVER open item 24).
+
+**What was checked, and what was not:**
+- **Control:** with the switch off, the geometry is identical to the real engine on all 5 cases (these three,
+  post-and-beam, and TEST-WH-30x45's dimensions at default sizes). Those last two had geometry, weights and clashes only,
+  with no design runs. Lowering or dropping leaves them no floating gable cleats.
+- **Sizing:** only the cold-formed and end-wall steps, from each case's current frames. The full Size action was not run.
+  No frame U changed in Check.
+- **Tests:** in the fast engine set, 8 tests fail if the row is lowered and 13 if it is dropped. These are failing tests,
+  not a full list of changed values. The slow engine tests and the app tests were not run on either option, and the
+  asserts were not wrapped to record every changed value.
+- All of these numbers are this software's own output, not an independent check. NOT FOR ISSUE.
+
+**Evidence** (outside the repo, ENG04-PC): `D:\Manafe3-pending\fast-track-f1\option-b\` has the scratch patch
+(`option-b-scratch.patch`, not for merging), the scripts, `design-old-new.txt` and `results\`. The scratch worktree is
+removed.
+
+## Option B: what to measure (done; kept as the brief, result above)
 
 **The rule (user):** the top gable girt row lands on its wind column with clearance below the rafter; a row that falls in
 the rafter zone is lowered or dropped.
@@ -242,7 +328,7 @@ On building 1 at default sizes the row at z 6250 is above the quarter-span colum
 - a control run with today's geometry, which must show no changes;
 - a clear recommendation: B, or the fallback to A.
 
-## F1 plan (after the option B answer): about 3–4 sessions (Claude's estimate, before the option B work)
+## F1 plan (option A; the build steps still need the user's approval): about 3–4 sessions (Claude's estimate, before the option B work)
 
 1. **Engine.**
    - **`host_id` on every cleat and cap plate, set by construction:** frame lines → `F{n}-C{side}` / `F{n}-R{side}`; end

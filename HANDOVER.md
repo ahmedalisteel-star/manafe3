@@ -41,7 +41,7 @@ haunch; DONE 2026-11-24, approved, `d13ec662`) → **item 17b** (kink flange bra
 **DetailCraft 0.11 MERGED into main 2026-11-30** (user; `0077e3be`, no fast-forward, `upstream-merge-011` at `8f3d02bb`; the branch is kept until the user says to delete it). The merged tree is identical to the branch's (`git rev-parse <commit>^{tree}`: both `678248f5`). Results: "Tests (0.11 in main, 2026-11-30)" below. The user's browser check in Microsoft Edge PASSED: a large real-project IFC opens quickly, edits take about 3 s [user's message 2026-11-30]; the Chrome "Opening…" hang is open item 21.
 **Before every upstream or long-branch merge into main: `docs/pre-merge-checklist.md`** (uncached engine run, UI smoke with the app and engine running, full app suite, re-brand). Until `test-speedup` is merged, main's normal full engine run is the uncached run.
 **NEXT — FAST TRACK to fabrication drawings** (user 2026-11-30), on branch `fast-track` from main, BEFORE the test speed-up, the rest of step 8 and step 9. Goal: drawings that show columns, rafters and all their connection parts.
-**Order (user decision 2026-12-01): F1 (NOW) → DetailCraft 0.12.1 merge (REPORT ONLY first) → item 14 → F2 → F3.** Item 13 option B stays after the fast track (user 2026-11-30). **F1 plan, old → new tables and decisions: `docs/reports/fast-track-f1.md` on branch `fast-track`; read it before any F1 code.** F1 starts with a measurement of option B for the top gable girt row, reported before it is built. Before any merge into main: `docs/pre-merge-checklist.md`. The earlier order started with 13(a); that step is closed without a geometry change (open item 13). Items 14 and 13 B are stop-rule steps of their own. The user approves after EVERY step, and every value that would change is reported old → new BEFORE any expected value is edited.
+**Order (user decision 2026-12-01): F1 (NOW) → DetailCraft 0.12.1 merge (REPORT ONLY first) → item 14 → F2 → F3.** Item 13 option B stays after the fast track (user 2026-11-30). **F1 plan, old → new tables and decisions: `docs/reports/fast-track-f1.md` on branch `fast-track`; read it before any F1 code.** Option B for the top gable girt row was measured and rejected under the "large" rule; **option A chosen (user 2026-12-01)**. The user approves the F1 build steps before any code. Before any merge into main: `docs/pre-merge-checklist.md`. The earlier order started with 13(a); that step is closed without a geometry change (open item 13). Items 14 and 13 B are stop-rule steps of their own. The user approves after EVERY step, and every value that would change is reported old → new BEFORE any expected value is edited.
 - **Detailing only: no new connection design checks.** A part the engine does not size takes a detailing-rule size and reads NOT DESIGNED on the drawings, BOM, NC and IFC. An engine-sized part keeps its real status (DESIGNED / FAILS / NOT EVALUATED). Drawings stay NOT FOR ISSUE. Reuse DetailCraft.
 - **F1** = field-test 4(a), below. **F2** = step 7 core, geometry only: knee / ridge / splice end plates, base plates, stiffeners, cap plates, the wind-column top clip PL10x150 + 2 × M16, holes, bolts with washers, weld rows, all attached to their member's assembly; items 18, 19 and 20. Parts: F2a part list, F2b parts and outputs, F2c items 18 / 20, F2d item 19, the gap test and closing every clash and gap on building1, building1-apex and TEST-WH-30x45. **F3** = built-up assembly sheets for columns and rafters (upstream `assemblySheet` extended; 7f in `shop.js`).
 - **Rough size (Claude's estimate, not a commitment):** F1 2–3, F2 7–10, F3 5–7 sessions; 14 and 13 B not estimated.
@@ -2087,9 +2087,44 @@ manafe3.py starts both (stdlib only; runs `uv sync` on first use)
    - **Post-and-beam end walls:** the 4 end eave-strut cleats are at z 6000, 423.7 mm above the corner posts (top 5576.3)
      [same session, default sizes]. They get no host until item 14: loose, listed in Problems, NOT EVALUATED (user
      2026-12-01).
-   - **Fix (F1):** the checks take their host from the engine's `host_id`, never from the nearest member. The floating
-     cleats are solved by the F1 decision in `docs/reports/fast-track-f1.md`. The numbers above are the engine's own
+   - **Fix (F1):** the checks take their host from the engine's `host_id`, never from the nearest member. **Option A (user
+     2026-12-01)** for the 4 floating cleats on building 1: PL8x100x302, NOT DESIGNED, check NOT EVALUATED, with a drawing
+     note that the long cleat is flexible and not designed (`docs/reports/fast-track-f1.md`). The numbers above are the engine's own
      output, not an independent check of a cleat.
+23. **Top gable girts: the sheeting width the check counts — no fix in F1** (user 2026-12-01). **Proposed only, VERIFIED False.**
+   - **Today** (`cfs_checks.building_lines`): above the top row, the check counts half the spacing to the row below. On
+     building 1 and both fixtures, rows 4 (z 5000) and 5 (z 6250) each get a constant 1250 mm.
+   - **Proposed** (usual PEB practice, from the user): the gable sheeting is fixed to the end-wall rafter. A girt then
+     carries half the distance down to the next row plus half the distance up to the rafter, which varies along the girt.
+   - **Arithmetic for these buildings** (up to the roof line: eave 6000, slope 0.1; not an engine run):
+     - Row 5 needs 775 mm at its ends (y 5500), 800 at the quarter columns and **1100 at the ridge**. All are below 1250,
+       so the check is conservative along the whole row.
+     - The shortfall near the eave is on **row 4**, where it is the top girt (beyond row 5's ends). It needs 1250 mm at
+       y 2500 and 1400 at y 5500, so the check is up to 150 mm (12 %) short between those points, and on the other half
+       (y 18500–21500). At y 0 it needs 1125.
+   - **Not settled:** no rake member or sheeting fixing is modelled. The level where the sheeting is really fixed, which may
+     be above the roof line, would change these widths.
+24. **Top gable row against the wind-column cap plate, on apex and sized — solve in F2 WITHOUT moving the row, no fix in F1**
+   (user 2026-12-01). Lowering the row breaks the stop rule.
+   - **First end wall:** the girt's inner flange points up, from z 6250 to 6314. At the quarter columns the cap plate
+     projects 20 mm past the column face, and the underside of its low edge is at 6258.9, so the flange passes through the
+     plate. This is the 2 × cap plate × gable girt clash shown on each building (N3). The zero-clearance limit is 6191.9
+     with an assumed 5 mm cap weld and 6194.9 with no weld (`docs/reports/fast-track-f1.md`, "Option B result").
+   - **Options (user's examples):** flip the girt so its flange points down at that end wall, or use a local detail. Neither
+     is chosen.
+   - **Flipping alone is not enough:** it gives the last end wall's layout, where the cleat is above the web (z 6255, top
+     face 6259). There the cleat's low corner is only **4.35 mm** below the cap plate, less than the PL8 cleat weld in the
+     engine's results (5 mm, or 6 mm with the brace forces), before any cap weld. The clash check finds no clash there,
+     because welds are not modelled. F2 must therefore fix both end walls [coordinates from the fixtures' engine output;
+     arithmetic, no flipped model was run].
+25. **The sizer uses one girt profile for the gable and side walls, so the top gable row sets the side-wall girts — no fix in
+   F1** (user 2026-12-01). `sizing.size_cold_formed` puts `girt` and `gable_girt` in one role.
+   - On building1, building1-apex and building1-sized, Z200x65x20x1.5 misses the 0.90 target only because of the top gable rows (GF5 / GL5, 0.990). The
+     sizer therefore picks Z225x65x20x1.5 (GF5, 0.848) for the side walls as well.
+   - In the option B trials (top row lowered or dropped), the sizer picks Z200x65x20x1.5. Side-wall girt GA1 then governs at
+     0.896 on building1 and 0.897 on the other two, against 0.90.
+   - These are this software's own numbers (V 45 m/s, exposure C), from the cold-formed sizing step on the current frames,
+     not a full Size run [session measurement 2026-12-01, evidence in `D:\Manafe3-pending\fast-track-f1\option-b\`].
 
 **Engine open items from the field test — do NOT fix yet** (user 2026-11-29, the last one 2026-11-30). Sources: [D5] = `DECISIONS-2026-11-29.md` item 5; [5A] / [5B] / [5C] = `REPORT.md` section 5, both in the field-test folder named under "Next task". The [5A] ratios use an ASSUMED wind (V 45 m/s, exposure C; REPORT's introduction).
 - **Blank roof panel:** it silently applies the strict uplift rule to 466 members [D5; 5C row 23]. Proposal: a required input with through-fastened pre-selected; the R table stays VERIFIED False until the user confirms it [D5].
