@@ -14,9 +14,10 @@ except where a 2026-11-30 or 2026-12-01 decision replaces them. They go into HAN
 1. Read HANDOVER, then this file.
 2. **Option B was measured and rejected; the user chose option A (2026-12-01).** See "Option B result".
 3. **Build steps 1–7 and the Q2 lengths are approved** ("Build steps: the user's answers"). **Build step 1 is done
-   (`00c73e10`). The old s4 approval is VOID. Step 2 waits for the user to approve the new values** ("s4 re-measured with the
-   foot rule"). Write the F1 code in small steps with tests after each one, commit each green step, and stop for the user's
-   approval after each build step.
+   (`00c73e10`). The old s4 approval is VOID; the new values are approved** ("s4 re-measured with the foot rule"). Write the
+   F1 code in small steps with tests after each one, commit each green step, and stop for the user's approval after each
+   build step. **At the end of every step, run the full engine suite, the full app suite and the UI smoke test (user
+   2026-12-01).**
 4. **Stop rule:** report any changed value that the user has not approved (old → new) before editing an expected value.
    See "What is approved" for what is already approved.
 5. Remove scratch worktrees links first. `.cc-test` holds links, and deleting through one can reach real folders. Delete
@@ -68,7 +69,7 @@ Also decided earlier for F1 (2026-11-29):
 | The s3 tables: assembly marks, assemblies, loose cleats and what is attached | **No longer valid:** they count cleats with no steel at the foot as attached. Use the re-measured values below |
 | Anything option B changes: girt rows, cleats, weights, marks, hashes, design results | **Rejected, not used** (user 2026-12-01) |
 | The option A tables (stage s4) | **APPROVAL VOID (user 2026-12-01):** 26 of the attached cleats have no steel at the foot. Kept as a record only |
-| The re-measured s4 values ("s4 re-measured with the foot rule") | **NOT approved yet: step 2 waits for the user** |
+| The re-measured s4 values ("s4 re-measured with the foot rule") | **Approved** (user 2026-12-01). Any different result goes back to the user first |
 | Build step 1: both app fixtures | **Approved and committed** (`00c73e10`). Hashes: building1 `1ea65d4a…`, apex result `ccf118d1…` |
 | Final fixture hashes | building1's changes again in step 2. Report it |
 | Any other expected value | Not approved: report it first |
@@ -342,7 +343,7 @@ Steps 1–7, as sent to the user, are approved: 1 engine hosts and PL12; 2 the l
 attached plates; 5 IFC; 6 drawings, BOM and Problems; 7 fixtures, records and the full tests. Details are in "F1 plan".
 - **Q1, the s4 values: the approval is VOID** (user 2026-12-01). They counted 26 cleats with no steel at the foot as attached.
   The breakdown below is kept as a record: its weights and part marks still hold, but its assembly marks do not. The new
-  values are in the next section and are not approved yet.
+  values are in the next section and are approved (user 2026-12-01).
 - **Q2:** the long-cleat rule applies to main-frame end walls where the foot meets the rafter web. The length is worked out
   from the geometry. **Longer than 302 mm → no host, NOT EVALUATED, and a Problems entry "long cleat needs a detail".**
   **The lengths below are approved and the 302 mm cap stays** (user 2026-12-01). **Build step 2, by design:** 300 mm frame
@@ -360,6 +361,13 @@ attached plates; 5 IFC; 6 drawings, BOM and Problems; 7 fixtures, records and th
   Use it if possible; otherwise use a marker that only identifies the plates. Report which before step 5.
 - **Q8:** the 4 tight last-end cleats on apex and sized (2 per building) stay DESIGNED. F1 adds a Problems entry:
   "cap-plate weld may not fit (4.35 mm < 5 mm), see item 24".
+- **Added to build step 6 (user 2026-12-01): the loose cleats with no host** (P1, P2 and any others) must show on the **BOM,
+  CSV, GA and NC** as **"NOT ATTACHED - needs detail (item 28)"**, so nobody reads them as normal loose shipping parts. **Test:
+  it must fail if a cleat with no host appears in the BOM without that flag.**
+  *To settle in step 6:* loose and attached cleats can share a part mark. On building1, part mark p3 (PL8x100x180, 162
+  pieces) has 20 loose and 142 attached cleats, and an NC file is made per part mark. A flag on the whole mark would also
+  cover attached cleats, and no flag would miss the loose ones. Splitting the mark would change the approved part marks,
+  so it would be a stop-rule change. Bring the options to the user before step 6.
 
 **Q1 (a), weight of building 1** (one plate = 7.85e-6 kg/mm³ × its size):
 
@@ -413,7 +421,7 @@ L = (H − 20) + bf / 2 − tw / 2.
 All of these lengths are this software's own geometry. **Evidence:** `D:\Manafe3-pending\fast-track-f1\q1-marks\` for the
 marks test, and the stage results (`f1out-s0…s4-b1.json`) for the weights. The length scripts were not kept.
 
-## s4 re-measured with the foot rule (2026-12-01) — NOT APPROVED YET
+## s4 re-measured with the foot rule (2026-12-01) — APPROVED (user 2026-12-01)
 
 **User decision (2026-12-01):** a cleat with no steel at its whole foot gets no host, stays loose, is listed in Problems and
 reads NOT EVALUATED. The only exception is the 4 long cleats on building1: they get a host, but still read NOT EVALUATED.
@@ -460,12 +468,15 @@ sag-rod and ridge-tie counts.
 **Limits:** the geometry is the committed step 1 engine plus a scratch version of the long cleats. The marks, weights and
 clashes come from the app prototype, not the final step 4 code. Step 2 and step 3 must give the same values, or the
 differences come back to the user. Post-and-beam walls and TEST-WH-30x45's dimensions were counted for feet only; their s4
-values were not measured. The UI smoke test was not run. All numbers are this software's own output. **Evidence:**
+values were not measured. The UI smoke test was not run on the prototype. All numbers are this software's own output. **Evidence:**
 `D:\Manafe3-pending\fast-track-f1\s4-foot-rule\`.
 
 **Build step 1 record (`00c73e10`):** the engine sets `host_id` (foot rule), and the 24 PL12 cleats move 2 mm. Before the
 fixtures were updated, the full engine suite (slow tests included) gave 319 passed and 2 failed, both fixture hashes. After
-the update, all 11 tests in the fixture and host test files pass, but the full engine suite was not run again. The app suite
+the update, all 11 tests in the fixture and host test files pass, but the full engine suite was not run again (the full run
+at the end of step 2 covers it). **UI smoke test on the step 1 code: passed, exit 0** (run at `38819eb0`, which differs from
+`00c73e10` only in the two docs): 636 members; Clashes 432, or 4 of 432 when ticked; Design… Check in 141 s; no exception and
+no empty panel. The app suite
 passes on the new fixtures (22 of 22 files; upstream 12,997). None of the 28 app values compared per fixture (marks,
 weights, lists, clashes) changed. Only the two hashes changed: building1 `7a20a069…` → `1ea65d4a…`, apex result `8dbde6f4…` →
 `ccf118d1…`.
@@ -495,7 +506,9 @@ weights, lists, clashes) changed. Only the two hashes changed: building1 `7a20a0
    - Check rotate, mirror, undo and Edit building too.
 4. **IFC:** `app/ifc.js`, `app/ifc-import.js` (next section).
 5. **Reporting:** NOT DRAWN, the Problems entries and the item 13 note. Files: `app/drawings.js`, `app/drawings-ui.js`,
-   `app/report-panel-ui.js`, `app/detailcraft.js`; `app/marks.js` and `app/export-ui.js` for the BOM notes and CSV.
+   `app/report-panel-ui.js`, `app/detailcraft.js`; `app/marks.js` and `app/export-ui.js` for the BOM notes and CSV. The
+   cleats with no host are flagged "NOT ATTACHED - needs detail (item 28)" on the BOM, CSV, GA and NC (`app/nc1.js`), with
+   the test described in "Build steps: the user's answers". (This is build step 6.)
 6. **Records:** the approved fixtures and expected values, the 2026-11-29 decisions in HANDOVER, and open item 22 closed.
    Each changed upstream file gets a MANAFE3-CHANGES row and a "Manafe3 (changed file …)" comment.
 
@@ -527,10 +540,11 @@ weights, lists, clashes) changed. Only the two hashes changed: building1 `7a20a0
 - **The field-test test:** goes into `tests/bin/test-manafe3-assemblies.mjs` with decision 2's changes. Braces and rods
   must stay loose.
 - **App behaviour:** undo, save and open, an old file ("cleat not linked to host"), a copy with and without the host,
-  deleting the host, cached = uncached after moving a host, and the Problems, NOT DRAWN and item 13 text.
+  deleting the host, cached = uncached after moving a host, and the Problems, NOT DRAWN, NOT ATTACHED and item 13 text.
 - **Negative controls; each must make a test fail:** a wrong host; PL12 without the 2 mm move; a floating cleat that reads
-  DESIGNED; the host's version missing from the cache key; and IFC plates left out of the relation.
-- **At the end:** the full engine suite as one run (`uv run python tools/run-tests-by-file.py`), the full app suite
+  DESIGNED; the host's version missing from the cache key; IFC plates left out of the relation; and a cleat with no host in
+  the BOM without the NOT ATTACHED flag.
+- **At the end of every build step:** the full engine suite as one run (`uv run python tools/run-tests-by-file.py`), the full app suite
   (`npm test`), and the UI smoke test with the app and engine running. Report the totals.
 
 ## Where the evidence is
