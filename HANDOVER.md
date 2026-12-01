@@ -2133,7 +2133,7 @@ manafe3.py starts both (stdlib only; runs `uv sync` on first use)
      **7 assembly marks** on building 1. With the last wall's cleats moved down 10 mm, the real marking code gives 46 marks
      instead of 53. This is only a test: the moved cleats no longer fit their girts. Control: moving both walls' cleats
      still gives 53. [session measurement 2026-12-01, option A (s4) prototype, evidence in
-     `D:\Manafe3-pendingast-track-f1\q1-marks\`]
+     `D:\Manafe3-pending\fast-track-f1\q1-marks\`]
    - **F2:** one layout at both end walls that also clears the cap plate and its weld (item 24). **Target: 46 marks** (building
      1 at stage s4, before F2 adds its own parts).
 27. **Frame 3 strut-line cleats are PL8, at frames 1, 2, 4 and 5 they are PL12 — not in F1, the user decides later** (user
