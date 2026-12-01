@@ -23,6 +23,10 @@ Manafe3 here (the user's decisions 2026-11-12, HANDOVER "Step 4 decisions"; Clau
                          thinner part, shop_min_leg, demand); one leg per member segment; END ZONES (one depth from a knee /
                          ridge / splice end plate): both sides, developing the web shear 0.9 × 0.6 Fy tw. Shop butt splices
                          of flange and web plates are CJP — stated, not designed.
+                         t_cleat = the thinnest EVALUATED cleat on that member (its host_id; open item 22, user 2026-12-01):
+                         purlin / girt or flange-brace loads but no such cleat → the member is NOT EVALUATED, no U. The load
+                         of a NOT EVALUATED cleat on the member is not in the result: "paths_not_evaluated" (no U), and the
+                         segment at its foot and the member read PARTIAL, not DESIGNED.
     base_weld            uplift and shear on the weld, compression by BEARING (AISC 360-16 J1.4 / M2.6: unmilled base
                          plates up to 50 mm — unverified); a plate over 50 mm → NOT EVALUATED. Strong-axis shear on the web
                          welds, weak-axis shear (bracing reactions) on the flange welds, uplift shared by the whole weld
@@ -70,6 +74,8 @@ VERIFIED = {"shared_base_metal": False, "local_load_spread": False, "one_side_ma
             "base_bearing_M2_6_J1_4": False, "aci_17_11_lug_bearing": False, "dg1_lug": False, "stiffener_clip": False,
             "weak_axis_from_brace": False, "j4_1_transverse_welds": False, "stiffener_corner_load_path": False}
 PARTIAL = "PARTIAL - brace case NOT EVALUATED"
+#: a flange-to-web weld on a member that carries a NOT EVALUATED cleat (an option A long cleat on the rafter web)
+PARTIAL_CLEAT = "PARTIAL - cleat load NOT EVALUATED"
 NOT_EVALUATED = "NOT EVALUATED"
 
 
@@ -81,7 +87,7 @@ class WeldSettings:
     one_side_max_leg: float = 8.0      # single-pass SAW one-sided fillet; both sides above it (user 2026-11-12)
     weld_max_fillet: float = 12.0      # a fillet needing more → CJP
     stiffener_clip: float = 20.0       # corner clip of a stiffener at the flange-to-web weld (Claude's default, TO CONFIRM)
-    cleat_thickness: float | None = None   # None → the model's purlin / girt cleat (PL8): the local-load bearing length
+    cleat_thickness: float | None = None   # None → the member's thinnest evaluated cleat: the local-load bearing length
     end_zone_depths: float = 1.0       # end zone length = this × the member depth at the end plate
     flange_brace_fraction: float = 0.02    # flange-brace force = 2 % of the flange force (Phase 5 plan)
     base_plate_max: float = 50.0       # AISC M2.6: unmilled base plates up to 50 mm bear without milling (TO CONFIRM)
@@ -265,6 +271,50 @@ def _spacing(positions: list[float]) -> float | None:
     p = sorted(set(round(v, 1) for v in positions))
     gaps = [b - a for a, b in zip(p, p[1:]) if b - a > 1.0]
     return max(gaps) if gaps else None
+
+
+def cleat_paths(out: dict, mem: dict, cleats_result: dict | None = None) -> tuple[dict, list[dict]]:
+    """({member id: the thinnest EVALUATED cleat on it, mm}, [every NOT EVALUATED cleat: cleat, line, host, status,
+    missing — no U]). A cleat is NOT EVALUATED when it has no host or is not designed (joints.cleat_unsupported) or, when
+    building_cleats()'s result is given, when its check says so. Its thickness is never used."""
+    from .joints import cleat_unsupported
+    bad = {x["joint"]: x.get("missing", []) for x in (cleats_result or {}).get("cleats", []) if x["status"] == NOT_EVALUATED}
+    t_on: dict[str, float] = {}
+    paths = []
+    for i, c in enumerate(out.get("cleats", [])):
+        cl = f"CL{i + 1}"
+        why = cleat_unsupported(c, mem) or bad.get(cl, [])
+        if why or cl in bad:
+            paths.append({"cleat": cl, "line": c["line"], "host": c.get("host_id"), "status": NOT_EVALUATED, "missing": why})
+            continue
+        try:
+            t = float(c["profile"][2:].split("x")[0]) if c["profile"].startswith("PL") else None
+        except ValueError:
+            t = None
+        if t:
+            t_on[c["host_id"]] = min(t_on.get(c["host_id"], math.inf), t)
+    return t_on, paths
+
+
+def mark_cleat_paths(rec: dict, m: dict, paths: list[dict], cleats: list[dict]) -> dict:
+    """The NOT EVALUATED cleats on this member: their load is not in the weld's result, so the segment at each foot and the
+    member read PARTIAL instead of DESIGNED (FAILS / NOT EVALUATED stay). The paths carry no U. In place."""
+    on = [p for p in paths if p["host"] == m["id"]]
+    if not on:
+        return rec
+    rec["paths_not_evaluated"] = on
+    for p in on:
+        s = _along(m, cleats[int(p["cleat"][2:]) - 1]["base"])
+        run = 0.0
+        for seg, g in zip(rec.get("segments", []), m["section"]["segments"]):
+            run += g["length"]
+            if s <= run + 1e-6:
+                if seg["status"] == "DESIGNED":
+                    seg["status"] = PARTIAL_CLEAT
+                break
+    if rec["status"] == "DESIGNED":
+        rec["status"] = PARTIAL_CLEAT
+    return rec
 
 
 def _member_length(m: dict) -> float:
@@ -544,9 +594,10 @@ def _frame_result(an: dict, x: float) -> tuple[dict | None, str | None]:
 
 def building_welds(joints_result: dict, out: dict, analysis: dict, bases_result: dict | None = None,
                    settings: WeldSettings | None = None, base_settings=None, li=None,
-                   flexible_diaphragm: bool | None = None) -> dict:
+                   flexible_diaphragm: bool | None = None, cleats_result: dict | None = None) -> dict:
     """The step 4 welds over a building: flange-to-web of every frame column and rafter, the column-to-base-plate weld of
-    every base (with the braced-bay brace case), the shear lug where selected and needed."""
+    every base (with the braced-bay brace case), the shear lug where selected and needed. cleats_result =
+    building_cleats(): its NOT EVALUATED cleats are left out too (without it: the cleats with no host or not designed)."""
     from .baseplates import BaseSettings, column_section, design_base     # local: avoid an import cycle
     from .longitudinal import braced_base, building_record
     st = (settings or WeldSettings()).check()
@@ -555,18 +606,21 @@ def building_welds(joints_result: dict, out: dict, analysis: dict, bases_result:
     notes = [BUTT_SPLICE_NOTE]
     slope = float(out["input"]["roof_slope"])
     k_slope = math.sqrt(1.0 + slope * slope)
-    t_cleat = st.cleat_thickness
-    if t_cleat is None:
-        prof = next((c.get("profile", "") for c in out.get("cleats", []) if c.get("profile", "").startswith("PL")), "")
-        try:
-            t_cleat = float(prof[2:].split("x")[0])
-        except ValueError:
-            t_cleat = None
-    if t_cleat is None:
-        notes.append("no purlin / girt cleat in the model: the local loads are NOT EVALUATED (no bearing length)")
+    t_on, ne_paths = cleat_paths(out, mem, cleats_result)      # the evaluated cleats only (open item 22)
     others = out["members"]
     ends = [j for j in joints_result["joints"] if j["type"] in ("knee", "ridge", "rafter_splice")]
     fw_rows = []
+
+    def add_row(m: dict, stations: list, sp, fbs: bool, what: str, rule: str, zones: list) -> None:
+        """One member's row; local loads with no evaluated cleat on the member → NOT EVALUATED, no U."""
+        t = None if m["id"] not in t_on else st.cleat_thickness or t_on[m["id"]]
+        if t is None and (sp or fbs):
+            row = {"member": m["id"], "role": m["role"], "status": NOT_EVALUATED,
+                   "missing": [f"no evaluated cleat on this member: the {what} / flange-brace loads have no bearing length"]}
+        else:
+            local = {"t_cleat": t or 0.0, "spacing": sp, "carried_by": what, "flange_braces": bool(fbs), "rule": rule}
+            row = flange_web_member(m, stations, _plate_grade(m), st, local, zones)
+        fw_rows.append(mark_cleat_paths(row, m, ne_paths, out.get("cleats", [])))
     for m in out["members"]:
         if m.get("role") not in ("column", "rafter") or not m.get("section"):
             continue
@@ -589,18 +643,15 @@ def building_welds(joints_result: dict, out: dict, analysis: dict, bases_result:
             what = "girts"
         fbs = any(o.get("role") == "flange_brace" and o.get("host") == host and abs(o["start"][0] - m["start"][0]) < 1.0
                   for o in others)
-        local = {"t_cleat": t_cleat or 0.0, "spacing": sp if t_cleat else None, "carried_by": what,
-                 "flange_braces": bool(fbs and t_cleat),
-                 "rule": "local loads w x spacing (w = |dV/dx|, same combination) and 2 % of the flange force, spread "
-                         "over lb = t_cleat + 5 k (TO CONFIRM); applied at every station (conservative)"}
+        rule = ("local loads w x spacing (w = |dV/dx|, same combination) and 2 % of the flange force, spread "
+                "over lb = t_cleat + 5 k (TO CONFIRM); applied at every station (conservative)")
         zones = []
         for j in ends:
             for jm in j["members"]:
                 if jm["id"] == m["id"]:
                     zones.append({"joint": j["id"], "at": _along(m, j["point"])})
         zones = [dict(t) for t in {(z["joint"], round(z["at"], 1)): z for z in zones}.values()]
-        stations = _member_stations(fres, mid_src)
-        fw_rows.append(flange_web_member(m, stations, _plate_grade(m), st, local, zones))
+        add_row(m, _member_stations(fres, mid_src), sp, fbs, what, rule, zones)
     # wind columns (the forces of their member check: C&C 1.0 W simple beam, both directions) and end-wall rafters
     efs = {e["end"]: e for e in analysis.get("end_frames", [])}
     wcs = [m for m in out["members"] if m.get("role") == "wind_column" and m.get("section")]
@@ -622,10 +673,8 @@ def building_welds(joints_result: dict, out: dict, analysis: dict, bases_result:
                 continue
             row, inp = inputs[m["id"]]
             stations = [(combo, [(f.station, f.Vy, f.Mz) for f in sts]) for combo, sts in inp.forces.items()]
-            local = {"t_cleat": t_cleat or 0.0, "spacing": _spacing([0.0, *row["girts"]]) if t_cleat else None,
-                     "carried_by": "gable girts", "flange_braces": bool(row["flange_braces"] and t_cleat),
-                     "rule": "as the frame members; forces: the wind column's member check (C&C 1.0 W, simple beam)"}
-            fw_rows.append(flange_web_member(m, stations, _plate_grade(m), st, local, []))
+            add_row(m, stations, _spacing([0.0, *row["girts"]]), bool(row["flange_braces"]), "gable girts",
+                    "as the frame members; forces: the wind column's member check (C&C 1.0 W, simple beam)", [])
     er_joints = [j for j in joints_result["joints"] if j["type"] in ("end_rafter_ridge", "end_rafter_splice")]
     for m in out["members"]:
         if m.get("role") != "end_rafter" or not m.get("section"):
@@ -642,12 +691,10 @@ def building_welds(joints_result: dict, out: dict, analysis: dict, bases_result:
         sp = _spacing(ys)
         fbs = any(o.get("role") == "flange_brace" and str(o.get("host", "")).startswith("end rafter")
                   and abs(o["start"][0] - m["start"][0]) < 1.0 for o in others)
-        local = {"t_cleat": t_cleat or 0.0, "spacing": (sp * k_slope if sp else None) if t_cleat else None,
-                 "carried_by": "purlins", "flange_braces": bool(fbs and t_cleat),
-                 "rule": "as the frame rafters; forces: the end-rafter frame (LRFD rafter stations)"}
         zones = [{"joint": j["id"], "at": _along(m, j["point"])} for j in er_joints
                  if any(jm["id"] == m["id"] for jm in j["members"])]
-        fw_rows.append(flange_web_member(m, stations, _plate_grade(m), st, local, zones))
+        add_row(m, stations, sp * k_slope if sp else None, fbs, "purlins",
+                "as the frame rafters; forces: the end-rafter frame (LRFD rafter stations)", zones)
     # bases
     base_rows = []
     by_joint = {b["joint"]: b for b in (bases_result or {}).get("bases", [])}
@@ -712,7 +759,7 @@ def building_welds(joints_result: dict, out: dict, analysis: dict, bases_result:
         counts["bases"][r["status"]] = counts["bases"].get(r["status"], 0) + 1
     return {"banner": BANNER, "designed": False, "settings": asdict(st), "concrete_fc": bst.fc, "flange_web": fw_rows,
             "longitudinal": building_record(out, analysis, flexible_diaphragm),
-            "bases": base_rows, "counts": counts, "notes": notes,
+            "cleat_paths_not_evaluated": ne_paths, "bases": base_rows, "counts": counts, "notes": notes,
             "open_flags": sorted(f"engine.connections.welds.{k}" for k, v in VERIFIED.items() if not v)}
 
 

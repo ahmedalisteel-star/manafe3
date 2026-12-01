@@ -523,6 +523,19 @@ def building_stability_braces(joints_result: dict, out: dict, analysis: dict, li
         except Exception:                                   # stated per point below, never a silent pass
             wc_inputs = {}
     cleat_of = {(c["line"], round(c["x"])): c for c in out["cleats"]}
+    joint_of = {(c["line"], round(c["x"])): f"CL{i + 1}" for i, c in enumerate(out["cleats"])}
+
+    # the 5a cleats before the flange-brace force. A brace point whose cleat is NOT EVALUATED has no evaluated support: it
+    # reads NOT EVALUATED (no U) and counts as no brace for its group, its neighbours (Lbr, Cd) or the cleats (open item 22)
+    before = building_cleats(joints_result, out, li, cleat_settings, b=b)
+    cleat_ne = {x["joint"]: x.get("missing", []) for x in before["cleats"] if x["status"] == NOT_EVALUATED}
+
+    def support_of(host: dict, p: tuple, b0: dict):
+        """(the purlin / girt the brace goes to, its cleat at this point)."""
+        sec_line = mem.get(b0.get("line")) or next((x for x in out["members"] if x.get("line") == b0.get("line")
+                                                    and x["role"] in ("purlin", "ridge_purlin", "eave_strut", "girt")), None)
+        return sec_line, None if sec_line is None else cleat_of.get(
+            (_line_key(sec_line), round(p[1] if host["role"] == "wind_column" else p[0])))
     # group the flange braces by brace point (host, the frame-side end)
     groups: dict = {}
     for m in out["members"]:
@@ -547,7 +560,10 @@ def building_stability_braces(joints_result: dict, out: dict, analysis: dict, li
         sv = {p: sum((p[i] - host["start"][i]) * a[i] for i in range(3)) for p, _, _ in pts}
         mrows = _moment_rows(host, analysis, wc_inputs)
         mfac = _moment_factors(host, analysis)
-        brace_s = sorted(sv.values())
+        sup = {p: support_of(host, p, ms[0]) for p, ms, _ in pts}
+        no_support = {p: joint_of[(ck["line"], round(ck["x"]))] for p, (_, ck) in sup.items()
+                      if ck is not None and joint_of[(ck["line"], round(ck["x"]))] in cleat_ne}
+        brace_s = sorted(s_ for p, s_ in sv.items() if p not in no_support)
         if host["role"] == "rafter":
             other = next((m_ for m_ in out["members"] if m_.get("role") == "rafter" and m_.get("side") != host.get("side")
                           and abs(m_["start"][0] - host["start"][0]) < 1.0), None)
@@ -561,6 +577,11 @@ def building_stability_braces(joints_result: dict, out: dict, analysis: dict, li
             s = sv[p]
             rec = {"point": list(p), "host": hid, "host_role": host["role"], "s": round(s, 1), "braces": [x["id"] for x in ms],
                    "n": len(ms), "status": NOT_EVALUATED}
+            if p in no_support:
+                cl = no_support[p]
+                points.append({**rec, "missing": [f"its cleat {cl} (the brace's support) is NOT EVALUATED: "
+                                                  + "; ".join(cleat_ne[cl])]})
+                continue
             hs = _host_at(host, list(p))
             if mrows is None or hs is None:
                 points.append({**rec, "missing": ["the host's moments (analysis) or section"]})
@@ -570,9 +591,7 @@ def building_stability_braces(joints_result: dict, out: dict, analysis: dict, li
             mm = re.fullmatch(r"L(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)", b0["profile"])
             Lb_ = b0["length"]
             cos_a = abs(b0["end"][0] - b0["start"][0]) / Lb_ if host["role"] != "wind_column" else abs(b0["end"][1] - b0["start"][1]) / Lb_
-            sec_line = mem.get(b0.get("line")) or next((x for x in out["members"] if x.get("line") == b0.get("line")
-                                                        and x["role"] in ("purlin", "ridge_purlin", "eave_strut", "girt")), None)
-            ck = None if sec_line is None else cleat_of.get((_line_key(sec_line), round(p[1] if host["role"] == "wind_column" else p[0])))
+            sec_line, ck = sup[p]
             missing = []
             if not mm:
                 missing.append(f"flange brace profile {b0['profile']!r} (equal angles L<b>x<t>)")
@@ -714,8 +733,7 @@ def building_stability_braces(joints_result: dict, out: dict, analysis: dict, li
                 target.append({"role": role, "side": side if role == "sag_rod" else "both", "row": round(r, 1), "piece": where,
                                "T": round(T, 3), "combo": combo, "status": status, "fixes": fixes, "checks": checks,
                                "governing": {k_: checks[0][k_] for k_ in ("name", "U")}, "web_t": tw})
-    # the 5a cleats, before and after the flange-brace force
-    before = building_cleats(joints_result, out, li, cleat_settings, b=b)
+    # the 5a cleats with the flange-brace force
     after = building_cleats(joints_result, out, li, cleat_settings, flange_brace_N=N_map, flange_brace_N_by_combo=NC_map, b=b)
     bmap = {x["joint"]: x for x in before["cleats"]}
     changed = []

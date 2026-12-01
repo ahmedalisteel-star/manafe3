@@ -298,6 +298,7 @@ def secondary_rows(sc: dict, strict: dict | None, out: dict) -> tuple[list[dict]
         for r in cf[g]:
             pieces = [m for m in out["members"] if m.get("line") == r["id"] or m["id"] == r["id"] or (g == "gable_girts" and m["id"].split("-")[0] == r["id"])]
             flags = list(cf_flags) + (r_flags if r.get("uplift_method") == "r_factor" else []) + list(r.get("flags") or [])
+            flags += [f"{r['id']}: {n}" for n in r.get("notes", [])]      # the row's name: the summary lists the flags alone
             if r.get("uplift_method") == "r_factor":       # open item 15 (a): the anchorage forces are not built yet
                 flags.append("AISI S100-16 I6.4.1 anchorage forces NOT EVALUATED")
             if (r.get("i623") or {}).get("applied"):

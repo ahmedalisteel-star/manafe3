@@ -1,6 +1,6 @@
 # Fast track F1 (field-test step 4(a)): plan, old → new, decisions (2026-12-01)
 
-NOT FOR ISSUE. This is the approved plan and its record; build steps 1 and 2 are done. `fast-track` had no code change
+NOT FOR ISSUE. This is the approved plan and its record; build steps 1, 2 and 3 are done. `fast-track` had no code change
 when the old → new tables (s0–s4) were measured (commit `252478b8`, ENG04-PC).
 
 **Order (user 2026-12-01):** F1 → DetailCraft 0.12.1 merge (report-only first) → item 14 → F2 → F3. Item 13 option B stays
@@ -13,12 +13,14 @@ except where a 2026-11-30 or 2026-12-01 decision replaces them. They go into HAN
 
 1. Read HANDOVER, then this file.
 2. **Option B was measured and rejected; the user chose option A (2026-12-01).** See "Option B result".
-3. **Build steps 1–7 and the Q2 lengths are approved** ("Build steps: the user's answers"). **Build steps 1
-   (`00c73e10`) and 2 (`7260a1ad`) are done. No push or merge before step 3 is done (user 2026-12-01).
-   The old s4 approval is VOID; the new values are approved** ("s4 re-measured with the foot rule"). Write the
-   F1 code in small steps with tests after each one, commit each green step, and stop for the user's approval after each
-   build step. **At the end of every step, run the full engine suite, the full app suite and the UI smoke test (user
-   2026-12-01).**
+3. Where the build is:
+   - The plan for build steps 1–7 and the Q2 lengths are approved. See "Build steps: the user's answers".
+   - Done: step 1 (`00c73e10`), step 2 (`7260a1ad`) and step 3. Next: step 3b, then step 4.
+   - The old s4 approval is VOID. The new s4 values are approved. See "s4 re-measured with the foot rule".
+   - Use small steps, with tests after each one. Commit each green step.
+   - Stop for the user's approval after every build step.
+   - At the end of every step, run the full engine suite, the full app suite and the UI smoke test (user 2026-12-01).
+   - No push or merge without the user's word.
 4. **Stop rule:** report any changed value that the user has not approved (old → new) before editing an expected value.
    See "What is approved" for what is already approved.
 5. Remove scratch worktrees links first. `.cc-test` holds links, and deleting through one can reach real folders. Delete
@@ -73,6 +75,7 @@ Also decided earlier for F1 (2026-11-29):
 | The re-measured s4 values ("s4 re-measured with the foot rule") | **Approved** (user 2026-12-01). Any different result goes back to the user first |
 | Build step 1: both app fixtures | **Approved and committed** (`00c73e10`). Hashes: building1 `1ea65d4a…`, apex result `ccf118d1…` |
 | Build step 2: building1's fixture | **Approved and committed** (`7260a1ad`): `1ea65d4a…` → `61b5939f…`. Apex result unchanged |
+| Build step 3: the test expectations and the other values in its record | **Approved** (user 2026-12-01) |
 | Final fixture hashes | As after step 2. Report any further change |
 | Any other expected value | Not approved: report it first |
 
@@ -504,6 +507,50 @@ web (hosts F1-RA, F1-RB, F5-RA and F5-RB), `designed` false and a note. The oute
 - **Between steps 2 and 3** the 4 long cleats read DESIGNED (U 0.141 → 0.301). That is not a real check, so **nothing is
   pushed or merged before step 3 is done (user 2026-12-01).**
 - **Evidence:** `D:\Manafe3-pending\fast-track-f1\step2\`.
+
+**Build step 3 record (2026-12-01; values approved by the user).** The checks take a cleat's host from `host_id`, never the
+nearest member (`joints.py`, `cleats.py`). A cleat with no host and a long cleat read NOT EVALUATED, with the reason and no U
+or weld size. All values: V 45, exposure C, through-fastened roof.
+
+| Old → new | building1 | apex and sized (each) | post-and-beam |
+|---|---|---|---|
+| Cleats DESIGNED, before brace forces | 196 → **166** | 196 → **170** | 196 → **166** |
+| Cleats DESIGNED / FAILS, with brace forces | 196 / 0 → **166 / 0** | 186 / 10 → **160 / 10** | 196 / 0 → **166 / 0** |
+| Cleats NOT EVALUATED | 0 → **30** | 0 → **26** | 0 → **30** |
+| PL8 cleats in the weld group | 172 → **142** | 172 → **146** | 172 → **142** |
+| Cleats whose U changes with brace forces | 78 → **74** | 94 → **90** / 84 → **80** | 62 → **58** |
+| PL8 weld load before brace forces, N/mm | 478.43 → **385.83** | 475.73 → **385.97** / 473.20 → **385.97** | 485.64 → **385.83** |
+| PL8 weld leg, before / with brace forces, mm | 5 / 6, **unchanged** | 5 / 6, **unchanged** | 5 / 6, **unchanged** |
+
+- **Never use the 386 value to reduce a weld (user 2026-12-01).** On building1, the PL8 weld load fell from 478.43 to 385.83
+  N/mm ONLY because the governing eave-strut cleats are now NOT EVALUATED. When F2 details them (HANDOVER item 28), the
+  demand returns to about 478. The leg was checked on all four buildings: the group's leg and every evaluated cleat's are
+  unchanged. Every old value above the new maximum belongs to an eave-strut cleat.
+- **GF5 / GL5** carry "result depends on unchecked long-cleat supports; load into the rafter web NOT EVALUATED" in their check
+  records. In Design it is a flag with the row's name, on the 4 girt pieces and the 2 calc sheets. U stays at 0.7268. The
+  unconfirmed items go from 20 to 22 (building1, AISC Check). In the Design panel it shows in that list and in the row's tooltip.
+- **Flange braces:** a brace whose cleat is NOT EVALUATED (for any reason) reads NOT EVALUATED with no U. It takes no force and
+  counts as no brace for its group or neighbours. On the four buildings no brace uses such a cleat, so no result changed.
+- **Flange-to-web welds:** each member's bearing thickness is now its thinnest evaluated cleat's. Before, every member used the
+  first cleat in the list, CL1, which has no host. It is 8 mm either way, so no U or size changed. If a member has purlin, girt
+  or flange-brace loads but no evaluated cleat, its weld is NOT EVALUATED. On building1, F1-RA, F1-RB, F5-RA and F5-RB go from
+  DESIGNED to "PARTIAL - cleat load NOT EVALUATED" (26 DESIGNED → 22 + 4): the long cleats' load is not in their weld result.
+- **Tests:** `test_cleat_checks.py` has 16 new tests. Existing expectations changed as approved:
+  - `test_joints`: column / rafter / wind-column hosts 66/100/30 → 40/104/26. Each cleat joint needs at least 1 purlin, girt or strut
+    (the old check was 2 members, host included).
+  - `test_cleats`: 196 → 170 + 26 NOT EVALUATED; panel-force control 190 + 6 → 174 + 22; the U ≤ 1 check covers only
+    evaluated cleats; the missing-data test goes from 6 to 32 NOT EVALUATED.
+  - `test_stability_braces`: 186/10 → 160/10 + 26; zero-slip control 196 → 170 + 26; AISI J3.3 notes 28 → 24 (CL2, 4, 57 and 59
+    have no host).
+  - **The CL2 reaction and panel-force checks use a test-only host; the real cleats have no host, item 28.** The comments and
+    assert messages say so. CL2's hand values and the 6 panel-force cleats are unchanged.
+- **Runs:**
+  - Full engine suite, slow tests included: 346 passed, 0 failed, on a copy with those expectations. The test-only-host messages
+    were added later: the 85 tests in the affected files then passed in the working tree.
+  - App suite: 22 of 22 files, upstream 12,997 passed.
+  - UI smoke test: passed (exit 0), 636 members, Clashes 432 (4 when ticked), Design Check in 103 s.
+  - Deliberate faults: 26 of 26 caught.
+- **Evidence:** `D:\Manafe3-pending\fast-track-f1\step3\`. All numbers are this software's own output, not independently verified.
 
 ## F1 plan (option A; build steps 1–7 approved, with the answers above): about 3–4 sessions (Claude's estimate, not a commitment)
 

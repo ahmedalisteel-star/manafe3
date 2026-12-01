@@ -255,7 +255,8 @@ def test_building_1_step_5c():
         assert dm["Prb_amplified"] == pytest.approx(dm["Prb"] * dm["slip_factor"], abs=2e-3 + 5e-4 * dm["slip_factor"])
     # the weld capped at J2.2b (6 mm on PL8): every cleat needing more fails its weld, with the PL10 option and its U;
     # item 16.2 (user 2026-11-23): the 24 strut cleats PL12 with a fixed 10 mm fillet both sides, all DESIGNED
-    assert r["cleats"]["counts"] == {"DESIGNED": 186, "FAILS": 10} and r["cleats"]["detail"]["weld_leg"] == 6.0
+    # fast track F1 step 3 (open item 22): 26 DESIGNED cleats have no host → NOT EVALUATED (was 186 / 10)
+    assert r["cleats"]["counts"] == {"DESIGNED": 160, "FAILS": 10, "NOT EVALUATED": 26} and r["cleats"]["detail"]["weld_leg"] == 6.0
     assert r["cleats"]["detail"]["weld_legs"] == {"PL8x100": 6.0, "PL12x100": 10.0}
     st12 = [x for x in r["cleats"]["cleats"] if x["cleat"] == "PL12x100"]
     assert len(st12) == 24 and all(x["status"] == "DESIGNED" and x["weld_leg"] == 10.0 for x in st12)
@@ -264,7 +265,7 @@ def test_building_1_step_5c():
     for x in (x for x in r["cleats"]["cleats"] if "checks" in x):
         gov_aisi = x["checks"][0]["ref"].startswith("AISI")
         assert (C.AISI_GOV_NOTE in x["notes"]) == gov_aisi
-    assert sum(1 for x in r["cleats"]["cleats"] if x.get("notes")) == 28
+    assert sum(1 for x in r["cleats"]["cleats"] if x.get("notes")) == 24        # was 28: the other 4 have no host
     for x in (x for x in r["cleats"]["cleats"] if x["status"] == "FAILS"):
         w = next(c for c in x["checks"] if c["name"].startswith("weld metal"))
         assert w["U"] > 1 and f"→ U {w['U'] * 6 / 8:.3f} at 8 mm" in " ".join(x["fix_options"])
@@ -280,9 +281,9 @@ def test_building_1_step_5c():
     g12 = next(g for g in j["by_cleat"] if g["cleat"] == "PL12x100")
     assert (g12["leg"], g12["fixed_leg"], g12["max_leg"], g12["cleats_needing_more_than_max"]) == (10.0, 10.0, 10.0, [])
     assert max(x["U_after"] for x in r["cleats_changed"]) == pytest.approx(1.0639, abs=2e-3)
-    # NEGATIVE CONTROL: slip 0 gives the forces without the slip (all PARTIAL, the cleats 196 DESIGNED with a 6 mm weld)
+    # NEGATIVE CONTROL: slip 0 gives the forces without the slip (all PARTIAL, the cleats DESIGNED but for the 26 with no host, 6 mm weld)
     r0 = S.building_stability_braces(jr, out, an, li, S.StabilitySettings(slip=0.0), b=b)
-    assert r0["counts"]["flange_braces"] == {"PARTIAL": 82} and r0["cleats"]["counts"] == {"DESIGNED": 196}
+    assert r0["counts"]["flange_braces"] == {"PARTIAL": 82} and r0["cleats"]["counts"] == {"DESIGNED": 170, "NOT EVALUATED": 26}
     # NEGATIVE CONTROL for the washers (item 16.5): off → mf 0.75, the web bearing × 4 / 3, 24 points fail again
     rw = S.building_stability_braces(jr, out, an, li, S.StabilitySettings(web_washers=False), b=b)
     assert rw["counts"]["flange_braces"] == {S.FAILS_AISI: 24, "PARTIAL": 58}

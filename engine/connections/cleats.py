@@ -63,6 +63,8 @@ Checks (worst over every combination; U = demand / capacity; φ by AISC 360-16 L
             within d / 2) — pyaisc360. The section at the cleat (tf, tw, d, bf: the smaller flange) from the member's
             segments.
 A cleat whose reaction, grade, geometry or host is missing reads NOT EVALUATED with the missing items — never a pass.
+The host is the cleat's host_id (joints.py), never the nearest member: a cleat with no host and option A's long cleats
+(designed False) read NOT EVALUATED with the reason and no U (open item 22, user 2026-12-01).
 Claude's rules (VERIFIED False until the user confirms): the directional edges, the resultant against the smaller
 capacity, F_out as bolt tension and its sources, K = 2.1, the couple over t, the linear base-metal sum, the cleat grade =
 the host's.
@@ -83,6 +85,7 @@ from ..design.cfs_section import cfs_section
 from ..design.inputs import plate_strength
 from ..peb.secondary import cf_dims
 from .baseplates import PLATE_GRADE
+from .joints import cleat_unsupported
 from .welds import FILLET_LEGS, base_metal, base_metal_tension, section_at, weld_metal, WeldSettings
 
 BANNER = "NOT FOR ISSUE — purlin / girt / eave-strut cleats (Phase 5 step 5a); Claude's rules VERIFIED False"
@@ -728,8 +731,14 @@ def building_cleats(joints_result: dict, out: dict, li, settings: CleatSettings 
             continue
         c = out["cleats"][int(j["id"][2:]) - 1]
         rec = {"joint": j["id"], "line": c["line"], "point": j["point"], "cleat": c["profile"], "status": NOT_EVALUATED}
-        missing = []
+        missing = cleat_unsupported(c, mem)
+        if missing:
+            res.append({**rec, "missing": missing})
+            continue
         hosts = [x for x in j["members"] if "distance" in x]
+        if any(x["id"] != c["host_id"] for x in hosts):
+            res.append({**rec, "missing": [f"the joint's host {hosts[0]['id']} is not the cleat's host_id {c['host_id']}"]})
+            continue
         host = _host_at(mem[hosts[0]["id"]], c["base"]) if hosts else None
         if host is None:
             missing.append("host member (or its section / grade)")

@@ -884,6 +884,18 @@ def check_one(ln: dict, sd: dict, limits: ServiceLimits, uplift_method: str) -> 
     return r
 
 
+#: on a gable-girt row held by option A's long cleats (user 2026-12-01, Q6): its U stays, but must not be read alone
+LONG_CLEAT_NOTE = "result depends on unchecked long-cleat supports; load into the rafter web NOT EVALUATED"
+
+
+def long_cleat_rows(out: dict) -> set[str]:
+    """The gable-girt rows (GF5, GL5, …) held by a cleat that is not designed, from the model: a gable cleat's line is
+    G<end><z> and a gable girt's is its id's first two letters + its z."""
+    lines = {c["line"] for c in out.get("cleats", []) if c.get("designed") is False}
+    return {m["id"].split("-")[0] for m in out["members"] if m["role"] == "gable_girt"
+            and f"{m['id'][:2]}{m.get('z', m['start'][2]):g}" in lines}
+
+
 def cfs_checks(b: BuildingInput, li, *, supplier: dict | None = None, limits: ServiceLimits | None = None, out: dict | None = None,
                uplift_method: str = "r_factor", line_profiles: dict | None = None) -> dict:
     """Step 6 for a building: every purlin, girt, gable-girt and eave-strut line. uplift_method "r_factor" (default;
@@ -896,12 +908,15 @@ def cfs_checks(b: BuildingInput, li, *, supplier: dict | None = None, limits: Se
         out = peb_building(b)
     lines, meta = prepare_lines(b, li, out, line_profiles=line_profiles)
     res = {"purlins": [], "eave_struts": [], "girts": [], "gable_girts": []}
+    on_long = long_cleat_rows(out)
     cache = {}
     for ln in lines:
         key = (ln["profile"], ln["grade"])
         if key not in cache:
             cache[key] = section_data(*key, supplier)
         r = check_one(ln, cache[key], limits, uplift_method)
+        if ln["id"] in on_long:
+            r["notes"] = [LONG_CLEAT_NOTE]
         res[{"purlin": "purlins", "ridge_purlin": "purlins", "eave_strut": "eave_struts", "girt": "girts", "gable_girt": "gable_girts"}[ln["kind"]]].append(r)
     allr = [r["ratio"] for v in res.values() for r in v]
     sections = {f"{k[0]} {k[1]}": {kk: vv for kk, vv in v.items() if not kk.startswith("_")} for k, v in cache.items()}
