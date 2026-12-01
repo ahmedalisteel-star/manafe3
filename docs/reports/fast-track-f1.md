@@ -13,8 +13,8 @@ except where a 2026-11-30 or 2026-12-01 decision replaces them. They go into HAN
 
 1. Read HANDOVER, then this file.
 2. **Option B was measured and rejected; the user chose option A (2026-12-01).** See "Option B result".
-3. **Build steps 1–7 are approved. No code until the user approves the s4 values (Q1) and has seen the Q2 lengths**
-   ("Build steps: the user's answers"). Only then start the F1 code, in small steps with
+3. **Build steps 1–7, the s4 values (Q1) and the Q2 lengths are approved** ("Build steps: the user's answers"). **Stop
+   for the user's approval after each build step.** Write the F1 code, in small steps with
    tests after each one. Commit each green step.
 4. **Stop rule:** report any changed value that the user has not approved (old → new) before editing an expected value.
    See "What is approved" for what is already approved.
@@ -65,7 +65,7 @@ Also decided earlier for F1 (2026-11-29):
 | Attach the plates, PL12 + 2 mm, the IFC fix, the item 13 note, `host_id` | Approved |
 | The common tables below (stage s3): marks, weights, PL12 positions | Accepted (decisions 3 and 6); option B is not used, so it does not change them |
 | Anything option B changes: girt rows, cleats, weights, marks, hashes, design results | **Rejected, not used** (user 2026-12-01) |
-| The option A tables (stage s4) | Option A is chosen (user 2026-12-01). The user has NOT approved the s4 values yet (Q1), and no expected value is edited before that |
+| The option A tables (stage s4) | Option A is chosen (user 2026-12-01). The s4 values are **approved** (Q1, user 2026-12-01). Any different result goes back to the user first |
 | Final fixture hashes | Not known: they depend on the final fields. Report them |
 | Any other expected value | Not approved: report it first |
 
@@ -333,10 +333,13 @@ On building 1 at default sizes the row at z 6250 is above the quarter-span colum
 
 Steps 1–7, as sent to the user, are approved: 1 engine hosts and PL12; 2 the long cleats; 3 the checks; 4 the app's
 attached plates; 5 IFC; 6 drawings, BOM and Problems; 7 fixtures, records and the full tests. Details are in "F1 plan".
-- **Q1, the s4 values: NOT APPROVED YET.** The user asked for the breakdown below first.
+- **Q1, the s4 values: APPROVED** (user 2026-12-01, after the breakdown below). The final fixture hashes are still to be
+  reported for approval.
 - **Q2:** the long-cleat rule applies to main-frame end walls where the foot meets the rafter web. The length is worked out
   from the geometry. **Longer than 302 mm → no host, NOT EVALUATED, and a Problems entry "long cleat needs a detail".**
-  Report the TEST-WH-30x45 lengths before building (below).
+  **The lengths below are approved and the 302 mm cap stays** (user 2026-12-01). **Build step 2, by design:** 300 mm frame
+  flanges (spans 36–60 m) and Z225 / Z250 girts give 326–352 mm, so those cleats get no host and the "needs a detail"
+  entry. The real detail is F2 work.
 - **Q3:** the 4 floating gable cleats on post-and-beam walls keep their standard length until item 14: no host, loose,
   listed in Problems, NOT EVALUATED.
 - **Q4:** the long cleats get `designed: false` and `note`.

@@ -41,7 +41,7 @@ haunch; DONE 2026-11-24, approved, `d13ec662`) → **item 17b** (kink flange bra
 **DetailCraft 0.11 MERGED into main 2026-11-30** (user; `0077e3be`, no fast-forward, `upstream-merge-011` at `8f3d02bb`; the branch is kept until the user says to delete it). The merged tree is identical to the branch's (`git rev-parse <commit>^{tree}`: both `678248f5`). Results: "Tests (0.11 in main, 2026-11-30)" below. The user's browser check in Microsoft Edge PASSED: a large real-project IFC opens quickly, edits take about 3 s [user's message 2026-11-30]; the Chrome "Opening…" hang is open item 21.
 **Before every upstream or long-branch merge into main: `docs/pre-merge-checklist.md`** (uncached engine run, UI smoke with the app and engine running, full app suite, re-brand). Until `test-speedup` is merged, main's normal full engine run is the uncached run.
 **NEXT — FAST TRACK to fabrication drawings** (user 2026-11-30), on branch `fast-track` from main, BEFORE the test speed-up, the rest of step 8 and step 9. Goal: drawings that show columns, rafters and all their connection parts.
-**Order (user decision 2026-12-01): F1 (NOW) → DetailCraft 0.12.1 merge (REPORT ONLY first) → item 14 → F2 → F3.** Item 13 option B stays after the fast track (user 2026-11-30). **F1 plan, old → new tables and decisions: `docs/reports/fast-track-f1.md` on branch `fast-track`; read it before any F1 code.** Option B for the top gable girt row was measured and rejected under the "large" rule; **option A chosen (user 2026-12-01)**. The F1 build steps 1–7 are approved (user 2026-12-01). **No code until the user approves the s4 values (Q1) and has seen the Q2 lengths** (report, "Build steps: the user's answers"). Before any merge into main: `docs/pre-merge-checklist.md`. The earlier order started with 13(a); that step is closed without a geometry change (open item 13). Items 14 and 13 B are stop-rule steps of their own. The user approves after EVERY step, and every value that would change is reported old → new BEFORE any expected value is edited.
+**Order (user decision 2026-12-01): F1 (NOW) → DetailCraft 0.12.1 merge (REPORT ONLY first) → item 14 → F2 → F3.** Item 13 option B stays after the fast track (user 2026-11-30). **F1 plan, old → new tables and decisions: `docs/reports/fast-track-f1.md` on branch `fast-track`; read it before any F1 code.** Option B for the top gable girt row was measured and rejected under the "large" rule; **option A chosen (user 2026-12-01)**. The F1 build steps 1–7, the s4 values (Q1) and the Q2 lengths with the 302 mm cap are approved (user 2026-12-01; report, "Build steps: the user's answers"). **The user approves after each build step before the next one starts.** Before any merge into main: `docs/pre-merge-checklist.md`. The earlier order started with 13(a); that step is closed without a geometry change (open item 13). Items 14 and 13 B are stop-rule steps of their own. The user approves after EVERY step, and every value that would change is reported old → new BEFORE any expected value is edited.
 - **Detailing only: no new connection design checks.** A part the engine does not size takes a detailing-rule size and reads NOT DESIGNED on the drawings, BOM, NC and IFC. An engine-sized part keeps its real status (DESIGNED / FAILS / NOT EVALUATED). Drawings stay NOT FOR ISSUE. Reuse DetailCraft.
 - **F1** = field-test 4(a), below. **F2** = step 7 core, geometry only: knee / ridge / splice end plates, base plates, stiffeners, cap plates, the wind-column top clip PL10x150 + 2 × M16, holes, bolts with washers, weld rows, all attached to their member's assembly; items 18, 19 and 20. Parts: F2a part list, F2b parts and outputs, F2c items 18 / 20, F2d item 19, the gap test and closing every clash and gap on building1, building1-apex and TEST-WH-30x45. **F3** = built-up assembly sheets for columns and rafters (upstream `assemblySheet` extended; 7f in `shop.js`).
 - **Rough size (Claude's estimate, not a commitment):** F1 3–4 (as in `docs/reports/fast-track-f1.md`), F2 7–10, F3 5–7 sessions; 14 and 13 B not estimated.
@@ -2089,7 +2089,9 @@ manafe3.py starts both (stdlib only; runs `uv sync` on first use)
      2026-12-01).
    - **Fix (F1):** the checks take their host from the engine's `host_id`, never from the nearest member. **Option A (user
      2026-12-01)** for the 4 floating cleats on building 1: PL8x100x302, NOT DESIGNED, check NOT EVALUATED, with a drawing
-     note that the long cleat is flexible and not designed (`docs/reports/fast-track-f1.md`). The numbers above are the engine's own
+     note that the long cleat is flexible and not designed (`docs/reports/fast-track-f1.md`). **Cap 302 mm:** 300 mm frame
+     flanges (spans 36–60 m) and Z225 / Z250 girts give 326–352 mm. By design, those cleats get no host, NOT EVALUATED and
+     the Problems entry "long cleat needs a detail". The real detail is F2 work. The numbers above are the engine's own
      output, not an independent check of a cleat.
 23. **Top gable girts: the sheeting width the check counts — no fix in F1** (user 2026-12-01). **Proposed only, VERIFIED False.**
    - **Today** (`cfs_checks.building_lines`): above the top row, the check counts half the spacing to the row below. On
@@ -2125,6 +2127,20 @@ manafe3.py starts both (stdlib only; runs `uv sync` on first use)
      0.896 on building1 and 0.897 on the other two, against 0.90.
    - These are this software's own numbers (V 45 m/s, exposure C), from the cold-formed sizing step on the current frames,
      not a full Size run [session measurement 2026-12-01, evidence in `D:\Manafe3-pending\fast-track-f1\option-b\`].
+26. **End-wall girt orientation: the two end walls do not repeat — no fix in F1, solve together with item 24 in F2** (user
+   2026-12-01). Shop practice wants the end-wall members to repeat.
+   - **Cause:** the gable cleats are 5 mm below the girt row at the first end wall and 5 mm above it at the last. This adds
+     **7 assembly marks** on building 1. With the last wall's cleats moved down 10 mm, the real marking code gives 46 marks
+     instead of 53. This is only a test: the moved cleats no longer fit their girts. Control: moving both walls' cleats
+     still gives 53. [session measurement 2026-12-01, option A (s4) prototype, evidence in
+     `D:\Manafe3-pendingast-track-f1\q1-marks\`]
+   - **F2:** one layout at both end walls that also clears the cap plate and its weld (item 24). **Target: 46 marks** (building
+     1 at stage s4, before F2 adds its own parts).
+27. **Frame 3 strut-line cleats are PL8, at frames 1, 2, 4 and 5 they are PL12 — not in F1, the user decides later** (user
+   2026-12-01). F1 decision 3 stays as approved.
+   - **Cause:** frame 3 is not at a braced bay, so its 6 cleats on lines RA1, RA5, RA10, RB1, RB5 and RB10 stay PL8. This
+     splits the old rafter marks B1 and B2 (**+2 marks** on building 1).
+   - **Option:** PL12 at frame 3 too. Arithmetic, not a run: 6 × 0.565 = 3.39 kg more, and it should remove those 2 marks.
 
 **Engine open items from the field test — do NOT fix yet** (user 2026-11-29, the last one 2026-11-30). Sources: [D5] = `DECISIONS-2026-11-29.md` item 5; [5A] / [5B] / [5C] = `REPORT.md` section 5, both in the field-test folder named under "Next task". The [5A] ratios use an ASSUMED wind (V 45 m/s, exposure C; REPORT's introduction).
 - **Blank roof panel:** it silently applies the strict uplift rule to 466 members [D5; 5C row 23]. Proposal: a required input with through-fastened pre-selected; the R table stays VERIFIED False until the user confirms it [D5].
