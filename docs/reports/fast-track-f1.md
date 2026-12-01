@@ -1,6 +1,6 @@
 # Fast track F1 (field-test step 4(a)): plan, old → new, decisions (2026-12-01)
 
-NOT FOR ISSUE. This is the approved plan and its record; build steps 1, 2 and 3 are done. `fast-track` had no code change
+NOT FOR ISSUE. This is the approved plan and its record; build steps 1, 2, 3 and 3b are done. `fast-track` had no code change
 when the old → new tables (s0–s4) were measured (commit `252478b8`, ENG04-PC).
 
 **Order (user 2026-12-01):** F1 → DetailCraft 0.12.1 merge (report-only first) → item 14 → F2 → F3. Item 13 option B stays
@@ -15,7 +15,7 @@ except where a 2026-11-30 or 2026-12-01 decision replaces them. They go into HAN
 2. **Option B was measured and rejected; the user chose option A (2026-12-01).** See "Option B result".
 3. Where the build is:
    - The plan for build steps 1–7 and the Q2 lengths are approved. See "Build steps: the user's answers".
-   - Done: step 1 (`00c73e10`), step 2 (`7260a1ad`) and step 3. Next: step 3b, then step 4.
+   - Done: step 1 (`00c73e10`), step 2 (`7260a1ad`), step 3 (`1dcc7c5f`) and step 3b. Step 4 waits for the user's approval.
    - The old s4 approval is VOID. The new s4 values are approved. See "s4 re-measured with the foot rule".
    - Use small steps, with tests after each one. Commit each green step.
    - Stop for the user's approval after every build step.
@@ -508,7 +508,7 @@ web (hosts F1-RA, F1-RB, F5-RA and F5-RB), `designed` false and a note. The oute
   pushed or merged before step 3 is done (user 2026-12-01).**
 - **Evidence:** `D:\Manafe3-pending\fast-track-f1\step2\`.
 
-**Build step 3 record (2026-12-01; values approved by the user).** The checks take a cleat's host from `host_id`, never the
+**Build step 3 record (`1dcc7c5f`, 2026-12-01; values approved by the user).** The checks take a cleat's host from `host_id`, never the
 nearest member (`joints.py`, `cleats.py`). A cleat with no host and a long cleat read NOT EVALUATED, with the reason and no U
 or weld size. All values: V 45, exposure C, through-fastened roof.
 
@@ -551,6 +551,43 @@ or weld size. All values: V 45, exposure C, through-fastened roof.
   - UI smoke test: passed (exit 0), 636 members, Clashes 432 (4 when ticked), Design Check in 103 s.
   - Deliberate faults: 26 of 26 caught.
 - **Evidence:** `D:\Manafe3-pending\fast-track-f1\step3\`. All numbers are this software's own output, not independently verified.
+
+**Build step 3b record (2026-12-01; asked for by the user).** Every member check row resting on a cleat with no host carries
+"result depends on cleats with no host (NOT ATTACHED, item 28)" in its check record (`cfs_checks.py`). In Design it is a flag
+with the row's name, on each piece and calc sheet. The rows come from the model: a row gets the note if a cleat at one of its
+supports has no `host_id`, or its host is not in the model. **No U changes**, and nothing else in the cold-formed records,
+their Design rows or calc sheets changes (every field compared, 7 layouts; V 45, exposure C, through-fastened roof).
+
+| Layout | Check rows with the note, old → new | Pieces with the flag, old → new | Rows |
+|---|---|---|---|
+| building1 | 0 → **16** | 0 → **40** | 8 eave-strut spans (U 0.51–0.60), GF1–4 / GL1–4 (0.614) |
+| apex and sized (each) | 0 → **16** | 0 → **40** | the same rows (0.51–0.60, 0.624) |
+| post-and-beam | 0 → **18** | 0 → **71** | 8 eave-strut spans (0.51–0.60), GA1–4 / GB1–4 (0.59–0.66), GF5 / GL5 (0.727) |
+| post-and-beam first wall only | 0 → **21** | 0 → **89** | the 8 spans, GA1–4 / GB1–4, GF5, GL1–4 |
+| TEST-WH dimensions, default sizes | 0 → **24** | 0 → **72** | 12 eave-strut spans (0.87–1.127), GF1–6 / GL1–6 (0.640) |
+| 36 m span | 0 → **20** | 0 → **72** | 8 eave-strut spans (0.52–0.74), RA1 / RB1 (0.669), GF1–5 / GL1–5 (0.60–0.65) |
+
+- **Calc sheets:** one per row in the table. **building1's unconfirmed items in an AISC Check go from 22 to 38** (one per row,
+  checked through the API). Its 309 result rows, 285 unverified rows, 0 not evaluated and largest ratio (0.7268) are unchanged.
+  Distinct cold-formed flags elsewhere: apex and sized 9 → 25, post-and-beam 9 → 27, first wall only 10 → 31, TEST-WH
+  dimensions 11 → 35, 36 m span 9 → 29.
+- **Both notes can apply to one row.** GF5 / GL5 on building1 have hosts, so they keep only the long-cleat note. At a
+  post-and-beam wall and at 36 m, their row gets only the no-host note.
+- **Not from this step:** the TEST-WH dimensions' end eave-strut spans already had U 1.127.
+- **Guard test:** it runs the real frame and wind-column checks with and without the flange braces whose cleat is NOT EVALUATED
+  (for any reason) or missing. If a restraint changes (flange points, knee, ridge, or a wind column's bracing), a check counted
+  such a brace, and the test fails. The frame checks run on made-up forces. It passes on all 7 layouts above; none has such a brace. Its negative control
+  removes cleats under a column, wind-column, ridge and rafter brace, and the guard names exactly those members.
+- **Limits:** this is a test on those layouts, not a change to the checks. They still do not read the cleats, so another
+  layout could count such a brace. The guard does not cover the eave-transfer, wind-column-top or kink checks.
+- **Tests:** 15 new tests (31 in `test_cleat_checks.py`). Step 3's GF5 / GL5 test now looks only at the long-cleat note: "rows with any note"
+  would go from 2 to 18 (GF5 / GL5 + the 16 rows above). Its U values did not change. No other existing test changed.
+- **Runs, all on the 3b working tree:**
+  - Full engine suite, slow tests included: 361 passed, 0 failed.
+  - App suite: 22 of 22 files, upstream 12,997 passed.
+  - UI smoke test: passed (exit 0), 636 members, Clashes 432 (4 when ticked), Design Check in 102 s.
+  - Deliberate faults: 17 of 17 caught, 3 of which blind the guard.
+- **Evidence:** `D:\Manafe3-pending\fast-track-f1\step3b\`. All numbers are this software's own output, not independently verified.
 
 ## F1 plan (option A; build steps 1–7 approved, with the answers above): about 3–4 sessions (Claude's estimate, not a commitment)
 

@@ -16,6 +16,14 @@ Flange-to-web welds, by hand: lb = t_cleat + 5 (tf + 5). Wind column, tf 8: 8 + 
     eave-strut cleat with no host, so a PL20 there must change nothing). The 4 long cleats are 6 000 from the eave along Y, √1.01 ×
     6 000 = 6 030 along the rafter, past the 3 000-odd mm haunch piece: segment 2 of F1-RA, F1-RB, F5-RA and F5-RB.
 
+Rows resting on a cleat with no host (build step 3b), by hand: both ends of every eave-strut bay (2 sides × the bays), and at
+a main-frame wall every gable row below the eave (its two corner cleats; building 1: rows 1 … 4, 30 m × 8 m building: 1 … 6). At a
+post-and-beam wall, instead: the 4 side-girt rows of each wall and gable row 5 (the quarter posts). 36 m span: the first
+purlins RA1 and RB1 too, and row 5 (its long cleats would be 327 mm, so they have no host).
+
+The guard: the REAL frame and wind-column checks are run with and without the flange braces whose cleat is NOT EVALUATED.
+A restraint that changes was counted from such a brace, and the test fails. No layout here has one.
+
 Every check has a negative control: without the new rule, or with its trigger removed, the old result comes back.
 The frames' moments and shears are constants here (no analysis): only the rules are tested, not the forces.
 """
@@ -30,9 +38,12 @@ import pytest
 import engine.connections.cleats as C
 import engine.connections.stability_braces as S
 import engine.connections.welds as W
-from engine.connections.joints import cleat_unsupported, joint_list
-from engine.design.cfs_checks import LONG_CLEAT_NOTE, cfs_checks, long_cleat_rows
+from engine.connections.joints import _frame_info, _frame_lines, cleat_unsupported, joint_list
+from engine.design.cfs_checks import (LONG_CLEAT_NOTE, NO_HOST_NOTE, building_lines, cfs_checks, long_cleat_rows,
+                                      rests_on_no_host)
 from engine.design.design_run import secondary_rows
+from engine.design.frame_checks import check_frame_line, strengths_by_mark
+from engine.design.secondary_checks import wind_column_inputs
 from engine.peb.building import BuildingInput, peb_building, resolve
 from engine.peb.loads_input import LoadsInput
 
@@ -342,16 +353,17 @@ def test_the_girt_rows_on_long_cleats_carry_the_note(made):
     assert LONG_CLEAT_NOTE == "result depends on unchecked long-cleat supports; load into the rafter web NOT EVALUATED"
     cf = cfs_checks(b, LI, out=out)
     rows = [r for g in ("purlins", "eave_struts", "girts", "gable_girts") for r in cf[g]]
-    assert {r["id"] for r in rows if "notes" in r} == {"GF5", "GL5"}
-    assert all(r["notes"] == [LONG_CLEAT_NOTE] for r in rows if "notes" in r)
+    assert {r["id"] for r in rows if LONG_CLEAT_NOTE in r.get("notes", [])} == {"GF5", "GL5"}
+    assert all(r["notes"] == [LONG_CLEAT_NOTE] for r in rows if r["id"] in ("GF5", "GL5"))        # hosted: no 3b note
     # NEGATIVE CONTROL: no long cleats → no note; nothing else in any record, U included, changes
     free = copy.deepcopy(out)
     for c in free["cleats"]:
         c.pop("designed", None)
     cf0 = cfs_checks(b, LI, out=free)
     for r, r0 in zip(rows, (r for g in ("purlins", "eave_struts", "girts", "gable_girts") for r in cf0[g])):
-        assert "notes" not in r0 and {k: v for k, v in r.items() if k != "notes"} == r0
-    assert {r["id"]: round(r["ratio"], 4) for r in rows if "notes" in r} == {"GF5": 0.7268, "GL5": 0.7268}
+        assert LONG_CLEAT_NOTE not in r0.get("notes", [])
+        assert {k: v for k, v in r.items() if k != "notes"} == {k: v for k, v in r0.items() if k != "notes"}
+    assert {r["id"]: round(r["ratio"], 4) for r in rows if LONG_CLEAT_NOTE in r.get("notes", [])} == {"GF5": 0.7268, "GL5": 0.7268}
     # Design…: every piece of the two rows, and their calc sheets, carry it with the row's name; nothing else does
     sc = {"wind_columns": [], "end_rafters": [], "bracing": [], "cold_formed": cf}
     drows, calc = secondary_rows(sc, None, out)
@@ -372,3 +384,182 @@ def test_the_row_names_come_from_the_model():
     assert rows(end_first="rafter", end_last="rafter") == set()                   # post-and-beam: no long cleats
     assert rows(span=36000) == set()                                              # over 302 mm: not made
     assert rows(span=30000, eave_height=8000, bay_spacing=7500, n_bays=6) == {"GF7", "GL7"}
+
+
+# ------------------------------------------------------------------------------------------------- step 3b: rows on no-host cleats
+
+def struts(n):
+    return {f"R{s}0-{k}" for s in "AB" for k in range(1, n + 1)}
+
+
+def rows(tags, numbers):
+    return {f"{tag}{k}" for tag in tags for k in numbers}
+
+
+WH = dict(span=30000, eave_height=8000, bay_spacing=7500, n_bays=6)       # the TEST-WH dimensions at default sizes
+LAYOUTS = {
+    "building 1": ({}, struts(4) | rows(("GF", "GL"), range(1, 5))),
+    "post-and-beam": (dict(end_first="rafter", end_last="rafter"), struts(4) | rows(("GA", "GB"), range(1, 5)) | {"GF5", "GL5"}),
+    "post-and-beam first wall": (dict(end_first="rafter"),
+                                 struts(4) | rows(("GA", "GB"), range(1, 5)) | {"GF5"} | rows(("GL",), range(1, 5))),
+    "TEST-WH dimensions": (WH, struts(6) | rows(("GF", "GL"), range(1, 7))),
+    "36 m span": (dict(span=36000), struts(4) | rows(("GF", "GL"), range(1, 6)) | {"RA1", "RB1"}),
+}
+
+
+@pytest.mark.parametrize("name", LAYOUTS)
+def test_rows_resting_on_a_no_host_cleat_by_hand(name):
+    kw, expected = LAYOUTS[name]
+    out = peb_building(resolve(BuildingInput(**{**B1, **kw}))[0])
+    lines = building_lines(out, LI)
+    assert {ln["id"] for ln in lines if rests_on_no_host(ln, out)} == expected
+    # NEGATIVE CONTROL: with a host on every cleat no row is marked
+    for c in out["cleats"]:
+        c["host_id"] = c["host_id"] or "F2-CA"                # test-only host; the real cleats have no host, item 28
+    assert not any(rests_on_no_host(ln, out) for ln in lines), "test-only host; the real cleats have no host, item 28"
+
+
+def test_one_cleat_marks_only_the_rows_it_holds(made):
+    b, out = made
+    lines = building_lines(out, LI)
+    hosted = copy.deepcopy(out)
+    for c in hosted["cleats"]:
+        c["host_id"] = c["host_id"] or "F2-CA"                # test-only host; the real cleats have no host, item 28
+
+    def marked(line, x, change):
+        o = copy.deepcopy(hosted)
+        c = cl(o, line, x)[1]
+        c.pop("host_id") if change is None else c.update(host_id=change[0])
+        return {ln["id"] for ln in lines if rests_on_no_host(ln, o)}
+    msg = "test-only host; the real cleats have no host, item 28"
+    assert marked("RA0", 6000, (None,)) == {"RA0-1", "RA0-2"}, msg          # an inner eave-strut cleat holds two bays
+    assert marked("RB0", 24000, (None,)) == {"RB0-4"}, msg                  # an end one, one bay, on its own side only
+    assert marked("RA10", 12000, (None,)) == {"RA10"}, msg                  # the ridge purlin
+    assert marked("GB3", 0, (None,)) == {"GB3"}, msg
+    assert marked("GL2500", 125, (None,)) == {"GL2"}, msg                   # the last wall's row, not GF2
+    assert marked("GA1", 0, None) == {"GA1"}, msg                           # a file from before host_id
+    assert marked("GA1", 0, ("F9-CA",)) == {"GA1"}, msg                     # a host that is not in the model
+
+
+def test_the_no_host_note_changes_no_result_and_reaches_design(made):
+    b, out = made
+    assert NO_HOST_NOTE == "result depends on cleats with no host (NOT ATTACHED, item 28)"
+    expected = LAYOUTS["building 1"][1]
+    groups = ("purlins", "eave_struts", "girts", "gable_girts")
+    half = copy.deepcopy(out)
+    cl(half, "GF6250", 18000)[1].update(host_id=None)         # row GF5: one long cleat kept, one without a host
+    hosted = copy.deepcopy(out)
+    for c in hosted["cleats"]:
+        c["host_id"] = c["host_id"] or "F2-CA"                # test-only host; the real cleats have no host, item 28
+    cf, cf_half, cf0 = (cfs_checks(b, LI, out=o) for o in (out, half, hosted))
+    recs, recs_half, recs0 = ([r for g in groups for r in c[g]] for c in (cf, cf_half, cf0))
+    assert {r["id"] for r in recs if NO_HOST_NOTE in r.get("notes", [])} == expected
+    assert all(r["notes"] == [NO_HOST_NOTE] for r in recs if r["id"] in expected)
+    assert next(r for r in recs_half if r["id"] == "GF5")["notes"] == [LONG_CLEAT_NOTE, NO_HOST_NOTE]      # both apply
+    # NEGATIVE CONTROL: with hosts there is no note, and nothing else in any record changes, U included
+    for r, r0 in zip(recs, recs0):
+        assert NO_HOST_NOTE not in r0.get("notes", []), "test-only host; the real cleats have no host, item 28"
+        assert {k: v for k, v in r.items() if k != "notes"} == {k: v for k, v in r0.items() if k != "notes"}
+    assert {r["id"]: round(r["ratio"], 4) for r in recs if r["id"] in ("RA0-1", "RA0-2", "GF1")} == {
+        "RA0-1": 0.595, "RA0-2": 0.5098, "GF1": 0.6141}                  # no door here (0.5097 with building 1's)
+    # Design…: each piece of those rows (8 eave struts + 8 gable rows × 4 pieces) and each calc sheet; the row's name is in it
+    part = lambda c: {"wind_columns": [], "end_rafters": [], "bracing": [], "cold_formed": c}
+    drows, calc = secondary_rows(part(cf), None, out)
+    got = {x["id"]: [f for f in x["flags"] if NO_HOST_NOTE in f] for x in drows}
+    row_of = {m["id"]: m["id"] if m["role"] == "eave_strut" else m["id"].split("-")[0] for m in out["members"]
+              if m["role"] in ("eave_strut", "gable_girt")}
+    want = {k: [f"{row}: {NO_HOST_NOTE}"] for k, row in row_of.items() if row in expected}
+    assert {k: v for k, v in got.items() if v} == want and len(want) == 8 + 8 * 4
+    assert {k for k, v in calc.items() if any(NO_HOST_NOTE in f for f in v["flags"])} == {f"{k}|AISI" for k in expected}
+    assert [x["ratio"] for x in drows] == [x["ratio"] for x in secondary_rows(part(cf0), None, hosted)[0]]
+
+
+# ------------------------------------------------------------------------------------------------- step 3b: the guard
+
+def braces_on_not_evaluated_cleats(out, cleats_result):
+    """The ids of the flange braces whose purlin / girt cleat is NOT EVALUATED (or is not there at all)."""
+    ne = {x["joint"] for x in cleats_result["cleats"] if x["status"] == C.NOT_EVALUATED}
+    state = {(c["line"], round(c["x"])): f"CL{i + 1}" in ne for i, c in enumerate(out["cleats"])}
+    mem = {m["id"]: m for m in out["members"]}
+    bad = set()
+    for m in out["members"]:
+        if m["role"] == "flange_brace":
+            wall = m["host"].startswith("wind column")
+            girt = mem.get(m["line"])
+            line = f"{girt['id'][:2]}{girt['start'][2]:g}" if wall else m["line"]
+            if state.get((line, round(m["start"][1] if wall else m["start"][0])), True):
+                bad.add(m["id"])
+    return bad
+
+
+def restraints_used(b, out):
+    """What the real checks use: every frame member's flange points, knee and ridge (check_frame_line, on made-up forces)
+    and every wind column's BracingSpec."""
+    used = {}
+    for i in _frame_lines(b):
+        ms, info = _frame_info(b, i)
+        fake = {"combos": [("C", "LRFD")], "results": {"C": {"members": {
+            m.mark: [(f * m.length, 10.0, 5.0, -20.0) for f in (0.0, 0.5, 1.0)] for m in info.layout.members}}}}
+        chk = check_frame_line(info, fake, out, b.frame_xs()[i], strengths_by_mark(ms), compare=False)
+        for r in chk["members"]:
+            used[f"F{i + 1} {r['name']}"] = (r["Lb_points"], r["knee"], r.get("across_ridge"))
+    for row, inp in wind_column_inputs(out, LI, {}):
+        used[row["id"]] = inp.bracing
+    return used
+
+
+def counted_bad_braces(b, out, cleats_result):
+    """THE GUARD: the frame members and wind columns whose restraints change when the flange braces on NOT EVALUATED cleats
+    are taken away, i.e. whose check counts such a brace. Must be empty."""
+    bad = braces_on_not_evaluated_cleats(out, cleats_result)
+    without = {**out, "members": [m for m in out["members"] if m["id"] not in bad]}
+    a, w = restraints_used(b, out), restraints_used(b, without)
+    assert a.keys() == w.keys()
+    return {k for k in a if a[k] != w[k]}
+
+
+def _fixture(name):
+    from engine.peb.builtup_frame import BuiltUpSizes
+    from engine.tests.test_app_fixtures import FIX
+    f = json.loads((FIX / f"{name}.json").read_text(encoding="utf-8"))
+    return dict(f["building"], sizes=BuiltUpSizes(**f["sizes"]))
+
+
+GUARDED = [pytest.param(n, marks=() if n in ("building 1", "post-and-beam") else pytest.mark.slow)
+           for n in [*LAYOUTS, "building1-apex", "building1-sized"]]
+
+
+@pytest.mark.parametrize("name", GUARDED)
+def test_no_frame_or_wind_column_check_counts_a_brace_on_a_not_evaluated_cleat(name):
+    kw = {**B1, **LAYOUTS[name][0]} if name in LAYOUTS else {**_fixture(name), "roof_type": "through_fastened"}
+    b, _ = resolve(BuildingInput(**kw))
+    out = peb_building(b)
+    r = C.building_cleats(joints(b, out), out, LI, b=b)
+    assert r["counts"][C.NOT_EVALUATED] > 0 and sum(m["role"] == "flange_brace" for m in out["members"]) > 50      # not empty
+    counted = counted_bad_braces(b, out, r)
+    assert not counted, f"{name}: these checks count a flange brace whose cleat is NOT EVALUATED: {sorted(counted)}"
+
+
+def test_the_guard_finds_every_kind_of_counted_brace(made):
+    """NEGATIVE CONTROL: the checks do not read the cleats, so a brace on a cleat that loses its host, is not designed or
+    fails for another reason is still counted; the guard must name exactly those members."""
+    b, out = made
+    r0 = C.building_cleats(joints(b, out), out, LI, b=b)
+    assert braces_on_not_evaluated_cleats(out, r0) == set() and counted_bad_braces(b, out, r0) == set()
+    cut = copy.deepcopy(out)
+    cl(cut, "GA3", 12000)[1]["host_id"] = None                # column A of frame 3
+    cl(cut, "GF3750", 12000)[1]["designed"] = False           # wind column WF2
+    cl(cut, "RB10", 6000)[1]["host_id"] = None                # the ridge of frame 2, side B
+    for m in cut["members"]:
+        if m.get("line") == "RA3":
+            m["material"] = "XYZ"                             # another reason: an unknown web grade, rafter A of every frame
+    r = C.building_cleats(joints(b, cut), cut, LI, b=b)
+    s = status(r)
+    assert all(s[f"CL{cl(cut, *k)[0] + 1}"] == C.NOT_EVALUATED for k in (("GA3", 12000), ("GF3750", 12000), ("RB10", 6000), ("RA3", 0)))
+    assert len(braces_on_not_evaluated_cleats(cut, r)) == 2 + 2 + 2 + (2 * 3 + 2 * 1)      # an end frame has one per point
+    assert counted_bad_braces(b, cut, r) == {"F3 column A", "WF2", "F2 rafter B"} | {f"F{k} rafter A" for k in range(1, 6)}
+    ridge = restraints_used(b, {**cut, "members": [m for m in cut["members"] if m["id"] not in braces_on_not_evaluated_cleats(cut, r)]})
+    assert ridge["F2 rafter A"][2]["ridge_braced"] is False and restraints_used(b, cut)["F2 rafter A"][2]["ridge_braced"] is True
+    # a check that leaves those braces out passes: the guard looks at what is counted, not at what is modelled
+    good = {**cut, "members": [m for m in cut["members"] if m["id"] not in braces_on_not_evaluated_cleats(cut, r)]}
+    assert counted_bad_braces(b, good, r) == set()
