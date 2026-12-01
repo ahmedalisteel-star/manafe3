@@ -1,7 +1,7 @@
 # Fast track F1 (field-test step 4(a)): plan, old → new, decisions (2026-12-01)
 
-NOT FOR ISSUE. No F1 code exists yet: this is the approved plan, and the work starts from it. `fast-track` had no code
-change when the values below were measured (commit `252478b8`, ENG04-PC).
+NOT FOR ISSUE. This is the approved plan and its record; build steps 1 and 2 are done. `fast-track` had no code change
+when the old → new tables (s0–s4) were measured (commit `252478b8`, ENG04-PC).
 
 **Order (user 2026-12-01):** F1 → DetailCraft 0.12.1 merge (report-only first) → item 14 → F2 → F3. Item 13 option B stays
 after the fast track. The fast-track rules and decisions (N1–N13, detailing only, no new connection checks) are in
@@ -13,8 +13,9 @@ except where a 2026-11-30 or 2026-12-01 decision replaces them. They go into HAN
 
 1. Read HANDOVER, then this file.
 2. **Option B was measured and rejected; the user chose option A (2026-12-01).** See "Option B result".
-3. **Build steps 1–7 and the Q2 lengths are approved** ("Build steps: the user's answers"). **Build step 1 is done
-   (`00c73e10`). The old s4 approval is VOID; the new values are approved** ("s4 re-measured with the foot rule"). Write the
+3. **Build steps 1–7 and the Q2 lengths are approved** ("Build steps: the user's answers"). **Build steps 1
+   (`00c73e10`) and 2 (`7260a1ad`) are done. No push or merge before step 3 is done (user 2026-12-01).
+   The old s4 approval is VOID; the new values are approved** ("s4 re-measured with the foot rule"). Write the
    F1 code in small steps with tests after each one, commit each green step, and stop for the user's approval after each
    build step. **At the end of every step, run the full engine suite, the full app suite and the UI smoke test (user
    2026-12-01).**
@@ -71,7 +72,8 @@ Also decided earlier for F1 (2026-11-29):
 | The option A tables (stage s4) | **APPROVAL VOID (user 2026-12-01):** 26 of the attached cleats have no steel at the foot. Kept as a record only |
 | The re-measured s4 values ("s4 re-measured with the foot rule") | **Approved** (user 2026-12-01). Any different result goes back to the user first |
 | Build step 1: both app fixtures | **Approved and committed** (`00c73e10`). Hashes: building1 `1ea65d4a…`, apex result `ccf118d1…` |
-| Final fixture hashes | building1's changes again in step 2. Report it |
+| Build step 2: building1's fixture | **Approved and committed** (`7260a1ad`): `1ea65d4a…` → `61b5939f…`. Apex result unchanged |
+| Final fixture hashes | As after step 2. Report any further change |
 | Any other expected value | Not approved: report it first |
 
 ## Findings
@@ -355,7 +357,10 @@ attached plates; 5 IFC; 6 drawings, BOM and Problems; 7 fixtures, records and th
 - **Q5:** F1 also adds an NC comment and an IFC property saying NOT DESIGNED. `app/nc1.js` is in the F1 scope. The property
   is never the link.
 - **Q6:** GF5 / GL5 keep their U. Add a note, with the row names from the model, that the result depends on unchecked
-  supports and that the load into the rafter web is NOT EVALUATED.
+  supports and that the load into the rafter web is NOT EVALUATED. **In step 3 (user 2026-12-01), those girt check records
+  carry:** "result depends on unchecked long-cleat supports; load into the rafter web NOT EVALUATED". U does not change.
+- **Added to build step 3 (user 2026-12-01):** flange-brace and weld results that use a NOT EVALUATED cleat must not show
+  DESIGNED or a U for that path, with a test that fails if they do.
 - **Q7:** before step 5, check whether the IFC schema we export can mark attached plates with a standard IfcPlate
   PredefinedType. (The user recalls WEB_PLATE, FLANGE_PLATE and STIFFENER_PLATE in IFC 4.3: from memory, VERIFIED False.)
   Use it if possible; otherwise use a marker that only identifies the plates. Report which before step 5.
@@ -367,7 +372,9 @@ attached plates; 5 IFC; 6 drawings, BOM and Problems; 7 fixtures, records and th
   *To settle in step 6:* loose and attached cleats can share a part mark. On building1, part mark p3 (PL8x100x180, 162
   pieces) has 20 loose and 142 attached cleats, and an NC file is made per part mark. A flag on the whole mark would also
   cover attached cleats, and no flag would miss the loose ones. Splitting the mark would change the approved part marks,
-  so it would be a stop-rule change. Bring the options to the user before step 6.
+  so it would be a stop-rule change. **The user's preference (2026-12-01): split the mark.** Loose, no-host cleats get their
+  own part mark and NC file, flagged "NOT ATTACHED - needs detail (item 28)". Not approved yet: before step 6, bring the
+  old → new marks for the split to the user with the other step 6 options.
 
 **Q1 (a), weight of building 1** (one plate = 7.85e-6 kg/mm³ × its size):
 
@@ -480,6 +487,23 @@ no empty panel. The app suite
 passes on the new fixtures (22 of 22 files; upstream 12,997). None of the 28 app values compared per fixture (marks,
 weights, lists, clashes) changed. Only the two hashes changed: building1 `7a20a069…` → `1ea65d4a…`, apex result `8dbde6f4…` →
 `ccf118d1…`.
+
+**Build step 2 record (`7260a1ad`):** CL171, CL173, CL194 and CL196 on building1 are 302 mm long, with their feet on the rafter
+web (hosts F1-RA, F1-RB, F5-RA and F5-RB), `designed` false and a note. The outer ends and holes do not move in space.
+- **Approved by the user (2026-12-01):** building1's hash `1ea65d4a…` → `61b5939f…` (only those 4 cleats differ), and the
+  interim app values: part marks 51 → 52, assembly marks 43 → 44, 21,411.342 → 21,414.407 kg. Step 4 brings them to the s4 values.
+- **Over 302 mm:** no host, and the geometry stays as it was. The cleat's `note` gives the length and says it needs a detail
+  (Z225 327 mm, Z250 352, 36 m span 327, 60 m span 326). Step 6 can use it for the Problems entry.
+- **Also changed: `engine/analysis/secondary_weight.py`,** which was not in this plan's file list (disclosed and approved). Gable
+  cleats stay out of the frames' dead load whatever their host label. Otherwise roof steel on every frame would go from 0.07165
+  to 0.07178 kPa. The dead load is exactly as before.
+- **Tests:** the full engine suite (slow tests included) gave 330 passed and 0 failed on an exact copy of the working tree with
+  the new fixture. The app suite passed 22 of 22 files before the fixture update, on that copy, and in the working tree after
+  the update. After the update, the 20 fixture and host tests also passed. The UI smoke test passed (exit 0) on the step 2 code. 17 of 18 deliberate faults
+  were caught; the other one changes no result.
+- **Between steps 2 and 3** the 4 long cleats read DESIGNED (U 0.141 → 0.301). That is not a real check, so **nothing is
+  pushed or merged before step 3 is done (user 2026-12-01).**
+- **Evidence:** `D:\Manafe3-pending\fast-track-f1\step2\`.
 
 ## F1 plan (option A; build steps 1–7 approved, with the answers above): about 3–4 sessions (Claude's estimate, not a commitment)
 
