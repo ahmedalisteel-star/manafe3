@@ -17,6 +17,7 @@
  */
 import { toLocal, endX } from './geom.js';
 import { t } from './i18n.js';
+import { NOT_ATTACHED, ITEM13_NOTE, longCleatNote } from './manafe3/attach.js';   // Manafe3 (changed file, MANAFE3-CHANGES.md; F1 step 6)
 
 const PART_PREFIX = { beam: 'b', column: 'c', brace: 'br', stringer: 'st', plate: 'p' };
 const ASM_PREFIX = { beam: 'B', column: 'C', brace: 'BR', stringer: 'ST', plate: 'P' };
@@ -119,6 +120,8 @@ export function markParts(built, { tol = 1, perPhase = false } = {}) {
     ownSig.set(p.id, best);
     sigOf.set(p.id, phased ? (p.phase || 1) + '|' + best : best);
   }
+  // Manafe3 (F1 step 6, user 2026-12-02): a generated plate that is NOT ATTACHED never shares a part mark with attached ones
+  for (const p of parts) if (p.m3na) sigOf.set(p.id, sigOf.get(p.id) + '|' + NOT_ATTACHED);
   // number groups in a stable, readable order
   const groups = new Map();
   for (const p of parts) {
@@ -135,7 +138,8 @@ export function markParts(built, { tol = 1, perPhase = false } = {}) {
     counters[pre] = (counters[pre] || 0) + 1;
     g.mark = pre + counters[pre];
     for (const id of g.ids) partMark.set(id, g.mark);
-    partRows.push({ mark: g.mark, type: g.type, profile: g.profile, material: g.material, length: g.length, count: g.ids.length, unitWeight: g.weight, ids: g.ids, phase: g.phase });
+    partRows.push({ mark: g.mark, type: g.type, profile: g.profile, material: g.material, length: g.length, count: g.ids.length, unitWeight: g.weight, ids: g.ids, phase: g.phase,
+      ...(g.first.m3na ? { na: true } : {}), ...(g.first.m3long ? { long: true } : {}) });   // Manafe3 (F1 step 6)
   }
 
   // assemblies: every part that is not attached to another is a main part
@@ -179,7 +183,8 @@ export function markParts(built, { tol = 1, perPhase = false } = {}) {
     g.mark = pre + acount[pre];
     for (const id of g.ids) asmMark.set(id, g.mark);
     const subs = attached.get(g.main.id) || [];
-    asmRows.push({ mark: g.mark, main: partMark.get(g.main.id), count: g.ids.length, weight: g.main.weight + subs.reduce((s, x) => s + x.weight, 0), ids: g.ids, members: [partMark.get(g.main.id), ...subs.map((s) => partMark.get(s.id))], phase: g.main.phase || 1 });
+    asmRows.push({ mark: g.mark, main: partMark.get(g.main.id), count: g.ids.length, weight: g.main.weight + subs.reduce((s, x) => s + x.weight, 0), ids: g.ids, members: [partMark.get(g.main.id), ...subs.map((s) => partMark.get(s.id))], phase: g.main.phase || 1,
+      ...(g.main.m3na ? { na: true } : {}), ...(g.ids.some((id) => built.byId.get(id)?.m3item13) ? { item13: true } : {}) });   // Manafe3 (F1 step 6)
   }
   return { partMark, asmMark, asmOf, parts: partRows, assemblies: asmRows, phased };
 }
@@ -200,14 +205,19 @@ export function bomTables(marks, bolts) {
   const kg = (v) => v.toFixed(1);
   const col = (k) => t('marks.col.' + k);
   const parts = [['part-mark', 'type', 'profile', 'material', 'length', 'count', 'unit-weight', 'total-weight'].map(col),
-    ...marks.parts.map((p) => [p.mark, p.type, p.profile, p.material, String(Math.round(p.length)), String(p.count), kg(p.unitWeight), kg(p.unitWeight * p.count)])];
+    ...marks.parts.map((p) => [p.mark, p.na ? p.type + ' - ' + NOT_ATTACHED : p.type, p.profile, p.material, String(Math.round(p.length)), String(p.count), kg(p.unitWeight), kg(p.unitWeight * p.count)])];   // Manafe3 (F1 step 6): the flag in the row
   const tw = marks.parts.reduce((s, p) => s + p.unitWeight * p.count, 0);
   parts.push([t('marks.total'), '', '', '', '', String(marks.parts.reduce((s, p) => s + p.count, 0)), '', kg(tw)]);
   const asm = [['assembly-mark', 'main-part', 'parts', 'count', 'unit-weight', 'total-weight'].map(col),
-    ...marks.assemblies.map((a) => [a.mark, a.main, a.members.join(' + '), String(a.count), kg(a.weight), kg(a.weight * a.count)])];
+    ...marks.assemblies.map((a) => [a.mark, a.na ? a.main + ' - ' + NOT_ATTACHED : a.main, a.members.join(' + '), String(a.count), kg(a.weight), kg(a.weight * a.count)])];
   const bl = [['fastener', 'diameter', 'length', 'grade', 'count'].map(col),
     ...boltList(bolts).map((b) => [b.kind === 'ANCHORBOLT' ? t('marks.anchor-rod') : t('marks.bolt'), String(b.d), String(b.length), b.grade, String(b.count)])];
-  return { parts, assemblies: asm, bolts: bl, totalWeight: tw };
+  // Manafe3 (F1 step 6): notes below the BOM, one line per flagged mark (the columns above stay as they are)
+  const notes = [[col('part-mark'), 'Note'],   // i18n-ignore: Manafe3 words (English for now)
+    ...marks.parts.filter((p) => p.na).map((p) => [p.mark, NOT_ATTACHED]),
+    ...marks.parts.filter((p) => p.long).map((p) => [p.mark, longCleatNote(p.profile, p.length)]),
+    ...marks.assemblies.filter((a) => a.item13).map((a) => [a.mark, ITEM13_NOTE])];
+  return { parts, assemblies: asm, bolts: bl, totalWeight: tw, notes };
 }
 
 /** Footing marks: footings with the same size, concrete, mat and starters share "F<n>" ("2-F1" per phase). Map(id → mark). */

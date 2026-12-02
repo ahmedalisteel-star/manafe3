@@ -44,6 +44,7 @@ import { crc32 } from './zip.js';
 import { cloudBase } from './issues.js';
 import { paperOf, DEFAULT_PAPER } from './paper.js';
 import { t } from './i18n.js';
+import { f1SheetNotes } from './manafe3/f1-outputs.js';   // Manafe3 (F1 step 6): the first GA sheet's notes
 
 /** The sheet being drawn on (drawingSet sets it for one set, then puts A3 back). */
 export const SHEET = { w: 420, h: 297, key: 'A3', k: 1 };
@@ -54,6 +55,8 @@ const ratio = (n) => '1:' + n;
 const fmt = (v) => String(Math.round(v));
 const PLAN_BAND = 1000, ELEV_BAND = 1000;
 let AREA = { x0: 15, x1: 405, y0: 58, y1: 270 };        // drawing area above the title block band
+let F1NOTES = null;   // Manafe3 (changed file, MANAFE3-CHANGES.md; F1 step 6): the first GA sheet's notes (manafe3/f1-outputs.js)
+const F1NOTES_W = 135, F1WRAP = 62;                       // mm of the sheet kept for them; characters per line
 /**
  * Manafe3 (changed file, field fixes 18, 19, 24): the drawing set's settings, kept in the model (state.m3drawings) and
  * passed as drawingSet(…, { m3 }); without them every sheet is as upstream draws it.
@@ -466,14 +469,28 @@ export function planSheet(state, built, marks, level, i) {
   const view = { kind: 'plan', ...VIEW_DIR.plan(), A: [0, 0, 1], lo: level.z - below, hi: level.z + above, scaleHint: 1e-9 };
   let { prims, bbox } = gaContent(state, built, marks, view);
   if (!prims.length) return null;
+  const f1 = i === 0 && F1NOTES?.length ? F1NOTES : null, area0 = AREA;   // Manafe3 (F1 step 6): a notes column on the first GA sheet
+  if (f1) AREA = { ...AREA, x1: AREA.x1 - F1NOTES_W };
   const gx = state.grids.x, gy = state.grids.y;
   let bb = bbox;
   if (gx.length) bb = grow(bb, Math.min(...gx.map((g) => g.at)), bb.y0, Math.max(...gx.map((g) => g.at)), bb.y1);
   if (gy.length) bb = grow(bb, bb.x0, Math.min(...gy.map((g) => g.at)), bb.x1, Math.max(...gy.map((g) => g.at)));
   const { s, M } = fit(bb, { l: gy.length ? 34 : 6, r: gy.length ? 18 : 6, b: gx.length ? 18 : 6, t: gx.length ? 34 : 6 });
+  AREA = area0;
   prims = gaContent(state, built, marks, { ...view, scaleHint: s }).prims;
   const S = sheetBuilder();
   frameOfSheet(S);
+  if (f1) {   // Manafe3 (F1 step 6)
+    const nx = AREA.x1 - F1NOTES_W + 6;
+    let ny = AREA.y1 - 4;
+    S.T('NOTES (F1, NOT FOR ISSUE)', nx, ny, 2.6, { bold: true });   // i18n-ignore: Manafe3 words
+    for (const n of f1) {
+      const words = String(n).split(' '), lines = [''];
+      for (const w of words) { if ((lines[lines.length - 1] + ' ' + w).trim().length > F1WRAP) lines.push(''); lines[lines.length - 1] = (lines[lines.length - 1] + ' ' + w).trim(); }
+      ny -= 2;
+      lines.forEach((l, k) => { ny -= 3.6; S.T((k ? '  ' : '- ') + l, nx, ny, 2.1); });
+    }
+  }
   const [px0, py0] = M([bb.x0, bb.y0]), [px1, py1] = M([bb.x1, bb.y1]);
   // grids
   for (const g of gx) {
@@ -964,9 +981,10 @@ export function modelRef(state) {
 /** Every GA plan and elevation, then every assembly drawing, with title blocks. */
 export function drawingSet(state, built, marks, { date = '', paper = DEFAULT_PAPER, hiddenLines = true, titleBlock: ptb = null, m3 = null } = {}) {   // ptb: the project's title block (0.10); m3: Manafe3's drawing settings
   OPT = m3 ? cleanDrawingSettings(m3) : UPSTREAM;   // Manafe3 (field fixes 18, 19, 24)
+  F1NOTES = f1SheetNotes(state, built, marks);   // Manafe3 (F1 step 6)
   usePaper(paper);
   HIDDEN = hiddenLines;
-  try { return makeSet(state, built, marks, date, ptb, paper); } finally { OPT = UPSTREAM; CUR = null; usePaper(DEFAULT_PAPER); HIDDEN = true; }
+  try { return makeSet(state, built, marks, date, ptb, paper); } finally { OPT = UPSTREAM; CUR = null; usePaper(DEFAULT_PAPER); HIDDEN = true; F1NOTES = null; }
 }
 /** The sheet's content hash (issues.js): CRC-32 of what is drawn, before the title block and revision table. */
 function contentHash(items) {

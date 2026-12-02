@@ -191,6 +191,7 @@ export function cleatMember(c, gen = 'peb') {
   return {
     type: 'plate', profile, material: 'S275', name: ('Cleat ' + c.line).slice(0, 40), gen, m3role: 'cleat', position: 'middle',
     start: c.start.map(Number), end: c.end.map(Number), rotation: rotationFor(c.start, c.end, c.width_dir),
+    ...(c.designed === false ? { m3nd: true } : {}),   // F1 step 6: a cleat the engine does not design (the long cleat): NOT DESIGNED
   };
 }
 

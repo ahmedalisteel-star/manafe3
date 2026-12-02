@@ -112,7 +112,8 @@ export function mountExports(ctx) {
   }
   function exportBom() {
     const t = bomTables(ctx.marks, ctx.built.bolts);
-    download(safeName() + ' BOM.csv', '﻿' + sectionsCsv([[tr('app.k.parts'), t.parts], [tr('app.k.assemblies'), t.assemblies], [tr('app.rep.bolts'), t.bolts]]), 'text/csv');
+    // Manafe3 (changed file, MANAFE3-CHANGES.md; F1 step 6): the notes below the BOM go in the CSV too
+    download(safeName() + ' BOM.csv', '﻿' + sectionsCsv([[tr('app.k.parts'), t.parts], [tr('app.k.assemblies'), t.assemblies], [tr('app.rep.bolts'), t.bolts], ...(t.notes?.length > 1 ? [['Notes', t.notes]] : [])]), 'text/csv');   // i18n-ignore: Manafe3 words
     print(tr('app.export.bom', { n: ctx.marks.parts.length }));
   }
 

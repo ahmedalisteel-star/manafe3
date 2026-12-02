@@ -664,11 +664,67 @@ attached after the build.
 - **Problems entries (outside `built.problems`), old → new:** 0 → 12 / 12 / 12 / 11 (NOT ATTACHED 1 per building; long
   cleats 1 / 0 / 0 / 0; Q8 0 / 1 / 1 / 0; NOT DRAWN 1 each, listing 15 / 11 / 11 / 17 built-up marks; item 13 8 each; missing
   clips 1 each, for 6 / 6 / 6 / 10 wind-column tops). `built.problems` stays 0.
-- **Item 13 marks:** building1 B7 ×8, apex B3 ×8, sized B3 ×8, post-and-beam B3 ×4 (F2, F4) + B5 ×4 (the end rafters). No
+- **Item 13 marks:** building1 B7 ×8, apex B3 ×8, sized B3 ×8, post-and-beam B3 ×4 (the end rafters) + B5 ×4 (F2, F4). (Corrected 2026-12-02: the options sent to the user had B3 and B5
+  the other way round; the marks and counts were right.) No
   other piece shares these marks.
 - **Q8 cleats:** Cleat GL6250 at WL1 and WL3 on apex and on sized. Measured 4.31 mm (shortest distance, cleat corner to cap
   plate) against the approved text's 4.35 mm (item 24, coordinate arithmetic). None on building1 or post-and-beam.
 - **Design Check:** today it runs no cleat checks, so its "not evaluated" count cannot include cleats.
+
+**Build step 6 record (2026-12-02; the user's answers 1–8, and the approvals of the step 5 marker values, the FAILS rows and
+the unverified-rows increase, the same day).**
+- **Done as answered:** the p3 split (54 / 51 / 49 / 64 part marks); NOT ATTACHED for every generated cleat or cap plate whose
+  part is not attached (no host, host deleted, foot off, link lost through IFC), in the BOM row ("type" text; the assembly
+  row's main part) and a notes line, the CSV, the NC file (comment) and the first GA sheet, with one Problems entry per
+  building; the plate-link problems moved out of `built.problems` into the Manafe3 Problems source (old → new on building1
+  with F2-RA deleted: built.problems 10 → 0, the Manafe3 source 0 → 10); NOT DESIGNED (NC comment and IFC `Design`
+  property) on the long cleats and the cap plates (building1 4 + 6); Q8 with the value measured at build (4.31 mm) and the
+  method; item 13 on the end rafters too; the long-cleat note; NOT DRAWN; the missing clips; one Design row per NOT
+  EVALUATED cleat (no ratio).
+- **Values, old → new** (all as approved): part marks 53 → 54, 50 → 51, 48 → 49, 63 → 64; Problems entries (Manafe3 source)
+  0 → 12, 12, 12, 11; `built.problems` 0 → 0; BOM part table 55 → 56, 52 → 53, 50 → 51, 65 → 66 lines; BOM notes 0 → 4, 3, 3,
+  4 lines. Design Check (V 45, exposure C, through-fastened, AISC): rows 309 → 339 (building1), 322 → 348 (apex), 306 → 332
+  (sized), 285 → 315 (post-and-beam); not evaluated 0 → 30 / 26 / 26 / 30; largest ratio unchanged. **Also changed, not in the
+  approved list:** the cleat rows are not verified results, so the summary's unverified rows go up by the same 30 / 26 / 26
+  / 30 (approved by the user 2026-12-02). UI smoke building: Design rows 322 → 352.
+- **Approved (user 2026-12-02): the step 5 marker values** (answer 2: reported before editing). `Manafe3_AttachedPlate` →
+  `Manafe3_Plate`, on every generated cleat and cap plate: marker sets 176 → 202 on building1 (cleat roles 170 → 196, cap
+  plates 6 → 6), apex 176 → 202, post-and-beam 176 → 206; plus `Design` NOT DESIGNED on 10 / 6 / 10. Two checks in
+  `test-manafe3-attach-ifc.mjs` were edited after the approval (the marker count, and the negative control's set name), and
+  a check per fixture was added: [sets, cleat, cap_plate, NOT DESIGNED] = [202, 196, 6, 10], [202, 196, 6, 6], [206, 196, 10, 10].
+- **Approved (user 2026-12-02): the FAILS rows** (answer 8: measured first, then approved as measured). With the flange-brace forces:
+
+| | building1 | apex | sized | post-and-beam |
+|---|---|---|---|---|
+| Design rows, today → + NOT EVALUATED + FAILS cleats | 309 → 339 | 322 → 358 | 306 → 342 | 285 → 315 |
+| Not evaluated | 0 → 30 | 0 → 26 | 0 → 26 | 0 → 30 |
+| FAILS rows | 0 → 0 | 0 → **10** | 0 → **10** | 0 → 0 |
+| Largest ratio | 0.7268 → 0.7268 | 0.8783 → **1.0431** | 0.8965 → **1.0639** | 0.7268 → 0.7268 |
+
+  The 10 FAILS on apex and sized: CL8 / CL63 (RA1 / RB1), CL12, 14, 67, 69 (RA2 / RB2) and CL127, 129, 147, 149 (GA4 / GB4),
+  all weld metal (6 mm both sides) with the flange-brace force; apex U 1.0431 / 1.0101 / 1.0020, sized 1.0639 / 1.0369 /
+  1.0183. Coded as measured (`design_run.cleat_fail_rows`: the cleat checks with the flange-brace forces, as step 3): the row's
+  ratio is the cleat's governing U, and it carries the fix option the cleat checks already give, e.g. "weld metal (6 mm both
+  sides, no directional increase) (U 1.043): a PL10 cleat (J2.2b max 8 mm) → U 0.782 at 8 mm" (apex CL8; sized CL8 → U 0.798),
+  shown in the Design panel (the row's tooltip and the note on click). No resize (N11). The coded rows were measured again on
+  all four buildings: rows, not evaluated, FAILS rows and largest ratio exactly as the table. The FAILS rows are not verified
+  results either, so the unverified rows go up by 10 more on apex and sized (Claude's derivation from the counts: apex 298 →
+  334, sized 282 → 318, building1 285 → 315, post-and-beam 253 → 283 with both kinds of row; the new values measured, the old
+  ones derived). Open item 32 (HANDOVER) holds the candidate fix (PL10 with an 8 mm fillet), the user's decision later, not F1.
+- **Correction:** the step 6 options put post-and-beam's item 13 marks the wrong way round. B3 ×4 is the end rafters and
+  B5 ×4 is F2 / F4. The marks and counts were right.
+- **Tests:** `test-manafe3-f1-outputs.mjs` (51), `engine/tests/test_design_cleat_rows.py` (7, five slow; fails if the Design
+  rows and the cleat checks' NOT EVALUATED cleats differ, or if the FAILS rows, their U, fix option, rows, not-evaluated count
+  or largest ratio differ from the approved values on apex and sized; negative controls for both); `test-manafe3-attach.mjs` updated for
+  answers 1 and 3 (54 / 51 marks; link problems on the parts); `test_design_run.py` building1 check: cleat rows are not
+  model members, and 30 of them. The pre-F1 IFC check now removes the roles too (today's writer marks every generated plate):
+  the bytes are again the same as the app at `c7544d8d`'s.
+- **Runs (the step 6 commit):** full engine suite, slow tests included: 370 passed, 0 failed (363 + 7 new; 2,196 s;
+  `test_check_building_1` 222 → 393 s, the Design Check now runs the building analysis and the flange-brace cleat checks). App
+  suite: 25 of 25 files (upstream 12,997 passed; `test-manafe3-attach-ifc` 23). UI smoke test: passed (exit 0), 636 members,
+  Clashes 432 (4 when ticked), Design Check 125 → 157 s, 352 rows (no FAILS cleat on that building). Deliberate faults: 15 of
+  15 caught (app) and 6 of 6 (engine: 3 on the NOT EVALUATED rows, 3 on the FAILS rows); files restored.
+- **Evidence:** `D:\Manafe3-pending\fast-track-f1\step6\`. All numbers are this software's own output, not independently verified.
 
 ## F1 plan (option A; build steps 1–7 approved, with the answers above): about 3–4 sessions (Claude's estimate, not a commitment)
 

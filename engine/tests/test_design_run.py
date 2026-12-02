@@ -120,7 +120,18 @@ def test_check_building_1():
     r = dr.check_building(b, LoadsInput(V=45, exposure="C"), dr.DesignSettings(stability="prismatic"))
     json.dumps(r)
     ids = {m["id"] for m in peb_building(b)["members"]}
-    assert all(row["id"] in ids for row in r["rows"])
+    assert all(row["id"] in ids for row in r["rows"] if row["kind"] != "cleat")   # F1 step 6: cleat rows name the engine's cleat (CL k)
+    # F1 step 6 (user 2026-12-02, option a): every NOT EVALUATED cleat of the cleat checks is a row with no ratio, and counted
+    from engine.connections.cleats import building_cleats
+    from engine.connections.joints import joint_list
+    from engine.peb.building import resolve
+    br, _ = resolve(b)
+    out = peb_building(br)
+    ne = sorted(x["joint"] for x in building_cleats({"joints": joint_list(br, out)}, out, LoadsInput(V=45, exposure="C"), b=br)["cleats"]
+                if x["status"] == "NOT EVALUATED")
+    cleat = [row for row in r["rows"] if row["kind"] == "cleat"]
+    assert len(ne) == 30 and sorted(row["id"] for row in cleat) == ne and all(row["ratio"] is None for row in cleat)
+    assert r["summary"]["max_by_type"]["cleat"]["not_evaluated"] == 30 and r["summary"]["not_evaluated"] >= 30
     assert not any(row["id"].startswith("F1-") for row in r["rows"])          # line 1 is an end-rafter wall
     assert len(r["governing_ids"]) == len(set(r["governing_ids"]))
     kinds = {row["kind"] for row in r["rows"]}

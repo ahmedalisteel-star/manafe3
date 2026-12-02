@@ -301,15 +301,15 @@ function convert(W, api, mid, fallbackName) {
   // (ifc.js) — come back as one member each, from the member written there (mm); their plates are not imported again
   const m3Asm = new Set(), m3Parts = new Set(), m3Members = new Map();
   const m3Own = new Set();   // elements whose part property set names a Manafe3 profile (C/Z, rod, metric angle): ours
-  // F1 step 5: plates marked Manafe3_AttachedPlate (ifc.js; the marker says only what the plate is) in a built-up assembly come in
-  // as plates, welded to the member rebuilt from THAT assembly (IfcRelAggregates is the link). A file without markers: as before.
-  const m3Att = new Map(), m3AsmKey = new Map(), m3WeldIn = new Map();   // element → role; assembly → member key; plate → assembly
+  // F1 steps 5, 6: plates marked Manafe3_Plate (ifc.js; the marker says only what the plate is) come in as plates with their role; one
+  // in a built-up assembly is welded to the member rebuilt from THAT assembly (IfcRelAggregates is the link). Without markers: as before.
+  const m3Att = new Map(), m3AsmKey = new Map(), m3WeldIn = new Map();   // element → { role, nd }; assembly → member key; plate → assembly
   for (const rid of ids(W.IFCRELDEFINESBYPROPERTIES)) {
     const r = line(rid), def = r ? line(ref(r.RelatingPropertyDefinition)) : null;
-    if (def && clsName(def) === 'IfcPropertySet' && val(def.Name) === 'Manafe3_AttachedPlate') {
-      let role = 'plate';
-      for (const pr of def.HasProperties || []) { const p = line(ref(pr)); if (p && val(p.Name) === 'Role') role = String(val(p.NominalValue) || 'plate').slice(0, 20); }
-      for (const o of r.RelatedObjects || []) { const e = ref(o); if (e !== null) m3Att.set(e, role); }
+    if (def && clsName(def) === 'IfcPropertySet' && val(def.Name) === 'Manafe3_Plate') {
+      let role = 'plate', nd = false;
+      for (const pr of def.HasProperties || []) { const p = line(ref(pr)); if (p && val(p.Name) === 'Role') role = String(val(p.NominalValue) || 'plate').slice(0, 20); if (p && val(p.Name) === 'Design') nd = String(val(p.NominalValue)) === 'NOT DESIGNED'; }
+      for (const o of r.RelatedObjects || []) { const e = ref(o); if (e !== null) m3Att.set(e, { role, nd }); }
       continue;
     }
     if (def && clsName(def) === 'IfcPropertySet' && val(def.Name) === 'DetailCraft') {
@@ -535,10 +535,13 @@ function convert(W, api, mid, fallbackName) {
         converted['Manafe3 built-up member'] = (converted['Manafe3 built-up member'] || 0) + 1;   // i18n-ignore: Manafe3 words
       } catch (e) { skip('IfcElementAssembly', e.message); }
     }
-    // F1 step 5: each marked plate welded to the member rebuilt from the assembly that holds it (build.js then checks its foot)
-    for (const [el, asm] of m3WeldIn) {
-      const nid = memberOf.get(el), host = m3New.get(m3AsmKey.get(asm));
-      if (nid !== undefined && host !== undefined) tx.updateMember(nid, { m3weldTo: host, m3role: m3Att.get(el) });
+    // F1 steps 5, 6: each marked plate gets its role back (and NOT DESIGNED); one in a built-up assembly is welded to the member
+    // rebuilt from that assembly (build.js then checks its foot). A loose marked plate keeps no link: NOT ATTACHED.
+    for (const [el, mk] of m3Att) {
+      const nid = memberOf.get(el);
+      if (nid === undefined) continue;
+      const host = m3WeldIn.has(el) ? m3New.get(m3AsmKey.get(m3WeldIn.get(el))) : undefined;
+      tx.updateMember(nid, { m3role: mk.role, ...(mk.nd ? { m3nd: true } : {}), ...(host !== undefined ? { m3weldTo: host } : {}) });
     }
     const got = (cls) => { converted[cls] = (converted[cls] || 0) + 1; };
     // holes and copes

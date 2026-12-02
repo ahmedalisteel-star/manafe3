@@ -5,8 +5,9 @@
  * docs/reports/fast-track-f1.md, "IFC (decision 4)" and Q7.
  *
  * The link is the standard one: an attached plate is in its host's IfcElementAssembly through IfcRelAggregates. The plate also
- * carries a property set Manafe3_AttachedPlate { Role } that only says what it is (cleat / cap_plate): IFC4 has no standard
- * IfcPlate type for it (Q7). Import takes the host from the relation: the member rebuilt from the assembly that holds the plate.
+ * carries a property set Manafe3_Plate { Role[, Design] } that only says what it is (cleat / cap_plate; Design = NOT DESIGNED on
+ * the long cleats and the cap plates): IFC4 has no standard IfcPlate type for it (Q7). Since F1 step 6 (user 2026-12-02,
+ * answer 2) every generated cleat and cap plate carries it, attached or not. Import takes the host from the relation: the member rebuilt from the assembly that holds the plate.
  *
  * 1. Round trips (building1, apex, building1 with post-and-beam end walls): every attached plate comes back welded to the same
  *    host piece (176 on each: 170 + 6 cap plates, 170 + 6, 166 + 10), every cleat with no host comes back loose with no link
@@ -43,7 +44,7 @@ const sha = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(0, 
 function model(res, { preF1 = false } = {}) {
   const m = new Model(emptyState('b1'));
   m.change('PEB building', (tx) => B.applyBuilding(tx, res, {}));
-  if (preF1) m.change('pre-F1', (tx) => { for (const x of tx.s.members) { delete x.m3weldTo; if (x.m3role === 'cleat') x.profile = 'PL8x100'; } });
+  if (preF1) m.change('pre-F1', (tx) => { for (const x of tx.s.members) { delete x.m3weldTo; delete x.m3nd; if (x.m3role === 'cleat') x.profile = 'PL8x100'; if (x.m3role === 'cleat' || x.m3role === 'cap_plate') delete x.m3role; } });
   return m;
 }
 const exportOf = (state) => { const b = build(state), k = markParts(b); return writeIfc(state, b, Object.assign(k, { footingMark: new Map() }), Rb.bendingSchedule([]), { now: new Date('2026-11-05T00:00:00Z') }); };
@@ -75,10 +76,20 @@ async function roundTrip(m, txt) {
 
 // ---- 1. round trips ---------------------------------------------------------------------------------------------------------
 const CASES = [['building1', 'building1.json', 176, 26], ['apex', 'building1-apex-result.json', 176, 26], ['post-and-beam', 'building1-post-beam.json', 176, 30]];
+// F1 step 6 (user 2026-12-02, answer 2, approved old -> new): Manafe3_Plate sets [all, cleat, cap_plate, Design NOT DESIGNED]
+const MARKERS = { building1: [202, 196, 6, 10], apex: [202, 196, 6, 6], 'post-and-beam': [206, 196, 10, 10] };
 const M = new Map();
 for (const [name, file, nAtt, nLoose] of CASES) {
   const m = model(fx(file)), txt = exportOf(m.state);
   M.set(name, { m, txt });
+  {
+    const L = new Map(txt.split(/\r?\n/).map((ln) => /^#(\d+)=(.*)$/.exec(ln)).filter(Boolean).map((mm) => [mm[1], mm[2]]));
+    const props = [...L.values()].filter((v) => /^IFCPROPERTYSET\('[^']*',[^,]*,'Manafe3_Plate'/.test(v))
+      .map((v) => /\(([^()]*)\)\);$/.exec(v)[1].split(',').map((s) => L.get(s.trim().slice(1))));
+    const role = (r) => props.filter((ps) => ps[0].includes(`IFCLABEL('${r}')`)).length;
+    const got = [props.length, role('cleat'), role('cap_plate'), props.filter((ps) => ps.length === 2 && ps[1].includes("IFCLABEL('NOT DESIGNED')")).length];
+    ok(JSON.stringify(got) === JSON.stringify(MARKERS[name]), `${name}: Manafe3_Plate sets [all, cleat, cap_plate, NOT DESIGNED] = ${JSON.stringify(MARKERS[name])}`, got);
+  }
   const r = await roundTrip(m, txt);
   ok(r.attached === nAtt && !r.wrong.length, `${name}: all ${nAtt} attached plates back on the same host piece`, [r.attached, r.wrong.slice(0, 4)]);
   ok(r.loose === nLoose, `${name}: the ${nLoose} cleats with no host back loose, with no link`, r.loose);
@@ -125,10 +136,13 @@ const same = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].s
   ok(e.n === 176 && same(got, e.want), 'the relation read directly: each host piece\'s assembly holds exactly its 176 attached plates (no Manafe3 property read)', [e.n, got.size, e.want.size]);
   {
     const L = new Map(txt.split(/\r?\n/).map((ln) => /^#(\d+)=(.*)$/.exec(ln)).filter(Boolean).map((mm) => [mm[1], mm[2]]));
-    const sets = [...L.values()].filter((v) => /^IFCPROPERTYSET\('[^']*',[^,]*,'Manafe3_AttachedPlate'/.test(v));
+    // F1 step 6 (user 2026-12-02, answer 2, approved old -> new): 176 Manafe3_AttachedPlate sets -> 202 Manafe3_Plate sets
+    const sets = [...L.values()].filter((v) => /^IFCPROPERTYSET\('[^']*',[^,]*,'Manafe3_Plate'/.test(v));
     const props = sets.map((v) => /\(([^()]*)\)\);$/.exec(v)[1].split(',').map((s) => L.get(s.trim().slice(1))));
-    const roles = props.map((ps) => (ps.length === 1 ? /^IFCPROPERTYSINGLEVALUE\('Role',\$,IFCLABEL\('(cleat|cap_plate)'\),\$\);?$/.exec(ps[0])?.[1] : null));
-    ok(sets.length === 176 && roles.filter((r) => r === 'cleat').length === 170 && roles.filter((r) => r === 'cap_plate').length === 6, 'the marker: 176 sets, each one Role label (170 cleat, 6 cap_plate), no reference to a member', [sets.length, props[0]]);
+    const roles = props.map((ps) => /^IFCPROPERTYSINGLEVALUE\('Role',\$,IFCLABEL\('(cleat|cap_plate)'\),\$\);?$/.exec(ps[0])?.[1] ?? null);
+    const nd = props.filter((ps) => ps.length === 2 && /^IFCPROPERTYSINGLEVALUE\('Design',\$,IFCLABEL\('NOT DESIGNED'\),\$\);?$/.test(ps[1])).length;
+    ok(sets.length === 202 && roles.filter((r) => r === 'cleat').length === 196 && roles.filter((r) => r === 'cap_plate').length === 6
+      && nd === 10 && props.every((ps) => ps.length <= 2), 'the marker: 202 sets, each one Role label (196 cleat, 6 cap_plate), 10 with Design NOT DESIGNED, no reference to a member', [sets.length, nd, props[0]]);
   }
 
   // negative controls on a scratch copy of the text
@@ -138,7 +152,7 @@ const same = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].s
   const got2 = relation(out, e.names), r2 = await roundTrip(m, out);
   ok(!same(got2, e.want) && got2.size === 0, 'negative control: plates taken out of the relation → the direct read finds none', got2.size);
   ok(r2.attached === 0 && r2.wrong.length === 176, 'negative control: … and the round trip restores none (176 wrong)', [r2.attached, r2.wrong.length]);
-  const r3 = await roundTrip(m, txt.replace(/Manafe3_AttachedPlate/g, 'Some_Other_Set'));
+  const r3 = await roundTrip(m, txt.replace(/Manafe3_Plate/g, 'Some_Other_Set'));
   ok(r3.attached === 0 && r3.wrong.length === 176, 'negative control: the marker taken away → the plates are read as the member\'s own and not restored', [r3.attached, r3.wrong.length]);
 }
 
@@ -146,7 +160,7 @@ const same = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].s
 const OLD_IMPORT = { 'building1.json': 'fe3932cc26328486', 'building1-apex-result.json': '78ee4fa3120af220', 'building1-post-beam.json': '04e6db5ac347a80d' };
 for (const [name, file] of CASES) {
   const old = exportOf(model(fx(file), { preF1: true }).state);
-  ok(!/Manafe3_AttachedPlate/.test(old), `${name}: the pre-F1 file has no marker`);
+  ok(!/Manafe3_(Plate|AttachedPlate)/.test(old), `${name}: the pre-F1 file has no marker`);
   const st = await importOf(old);
   ok(sha(JSON.stringify(st.members)) === OLD_IMPORT[file] && !st.members.some((x) => x.m3weldTo), `${name}: a pre-F1 file imports exactly as before (the old importer's members), no link`, sha(JSON.stringify(st.members)));
 }

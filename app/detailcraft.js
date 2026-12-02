@@ -64,6 +64,7 @@ import { mountViewCube, mountAxisIcon } from './viewcube.js';
 import { t as tr, has as hasKey } from './i18n.js';   // t() of the language files, named tr here: t is a common local name in this file
 import { catalog as langCatalog } from './i18n.js';
 import { dcProblems, anchorOf } from './problems-detailcraft.js';   // 0.7.1 → 0.8: the shell's Problems (docs/0.8-PROBLEMS-SPEC.md)
+import { f1Problems } from './manafe3/f1-outputs.js';   // Manafe3 (F1 step 6): the detailing entries (their own Problems source)
 import { readNum } from './numtext.js';   // 0.6 DF.3: arithmetic in number boxes
 import { moveXf, transformRefs, ghostLines, manyPatchable, applyToMany } from './transform.js';
 import { selectionItems, windowSelect } from './winsel.js';
@@ -1468,8 +1469,11 @@ async function start(root) {
       if (!P) return;
       const src = P.source({ id: 'detailcraft.build', kind: 'check', label: tr('problems.src.build') });
       const label = (r) => { try { return exists(r) ? describeRef(r).replace(/\.$/, '') : ''; } catch (e) { return ''; } };
+      // Manafe3 (changed file, MANAFE3-CHANGES.md; F1 step 6): the F1 detailing entries as their own source, never in built.problems
+      const f1Src = P.source({ id: 'manafe3.f1', kind: 'check', label: 'Manafe3 detailing (F1)' });   // i18n-ignore: Manafe3 words
       ST.problemsSync = () => {
         src.set(dcProblems(ST.built, ST.model.state, { strings: langCatalog().strings, labelOf: label }));
+        f1Src.set(f1Problems(ST.model.state, ST.built, ST.marks).map((p) => ({ ...p, source: { name: 'manafe3.f1' }, about: p.about.map((r) => ({ ...r, label: label(r) })) })));
         P.store.loadAccepted(ST.model.state.problems?.accepted || []);
       };
       // an IDS problem (0.7.1 71.25) names the exported element by GlobalId: back to the member, connection, stair or footing it came from

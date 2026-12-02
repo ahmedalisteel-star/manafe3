@@ -239,6 +239,40 @@ def _row(mid, kind, section, code, ratio, governing, clause, combo, x, flags, ex
             "verified": not flags, "flags": sorted(set(flags)), **(extra or {})}
 
 
+def cleat_rows(out: dict) -> list[dict]:
+    """F1 build step 6 (user 2026-12-02, option a): one row per NOT EVALUATED cleat, with no ratio and the reason, so the Design
+    panel counts and shows every one. The rule is the cleat checks' own (joints.cleat_unsupported). Not a verified result."""
+    from ..connections.joints import cleat_unsupported
+    mem = {m["id"]: m for m in out["members"] if m.get("id")}
+    rows = []
+    for i, c in enumerate(out.get("cleats", [])):
+        why = cleat_unsupported(c, mem)
+        if why:
+            rows.append(_row(f"CL{i + 1}", "cleat", c.get("profile", ""), "AISC", None, "NOT EVALUATED: " + "; ".join(why), "", None, None, [],
+                             {"verified": False, "cleat": {"line": c["line"], "x": c["x"], "host_id": c.get("host_id")}}))
+    return rows
+
+
+def cleat_fail_rows(b, out: dict, li) -> list[dict]:
+    """F1 build step 6 (user 2026-12-02, answer 8): one row per FAILS cleat — the cleat checks with the flange-brace forces
+    (connections.stability_braces, as the step 3 record), its governing U as the ratio, and the fix options the cleat checks
+    already give (options only: the model is not resized, N11). Not a verified result (the cleat rules are VERIFIED False)."""
+    from ..analysis.building_analysis import analyse_building
+    from ..connections.joints import joint_list
+    from ..connections.stability_braces import building_stability_braces
+    r = building_stability_braces({"joints": joint_list(b, out)}, out, analyse_building(b, li), li, b=b)
+    rows = []
+    for x in r["cleats"]["cleats"]:
+        if not str(x.get("status", "")).startswith("FAILS"):
+            continue
+        c = out["cleats"][int(x["joint"][2:]) - 1]
+        g = x["governing"]
+        rows.append(_row(x["joint"], "cleat", x.get("cleat", c.get("profile", "")), "AISC", g["U"], g["name"], x["checks"][0].get("ref", ""),
+                         g.get("combo"), None, [], {"verified": False, "status": x["status"], "fix_options": list(x.get("fix_options", [])),
+                                                    "cleat": {"line": c["line"], "x": c["x"], "host_id": c.get("host_id")}}))
+    return rows
+
+
 def _gov_clause(checks, name):
     c = next((c for c in checks if c.get("name") == name), None)
     return (c or {}).get("reference") or (c or {}).get("clause") or ""
@@ -346,6 +380,9 @@ def check_building(b: BuildingInput, li, settings: DesignSettings, progress=lamb
     r, c = secondary_rows(sc, strict, out)
     rows += r
     calc.update(c)
+    rows += cleat_rows(out)   # F1 step 6: every NOT EVALUATED cleat is a row (no ratio)
+    progress("Cleats with the flange-brace forces…")
+    rows += cleat_fail_rows(b, out, li)   # F1 step 6 (answer 8): every FAILS cleat is a row, with the fix options
     # the governing ratio per member: main frames by the governing code; the rest by their only code
     gov = {}
     for row in rows:

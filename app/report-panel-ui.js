@@ -9,6 +9,7 @@ import { catalog as langCatalog } from './i18n.js';
 import { el } from './ui-util.js';
 import { t as tr } from './i18n.js';
 import { bomTables } from './marks.js';
+import { f1Problems } from './manafe3/f1-outputs.js';   // Manafe3 (F1 step 6)
 import { reportTables, phaseReport } from './report.js';
 import { scheduleTable } from './rebar.js';
 
@@ -30,12 +31,16 @@ export function mountReportPanel(ctx) {
         const acc = sharedIds && window.ccProblems.store.get(sharedIds[i])?.accepted;
         return el('li', { className: (x.hard ? 'is-hard' : '') + (acc ? ' is-accepted' : '') }, x.text, acc ? el('span', { className: 'dc-note' }, ' ' + tr('problems.tab.accepted', { reason: acc.reason })) : null, ref ? el('button', { type: 'button', onclick: () => { setTool('select'); select(ref); } }, tr('app.rep.select')) : null);
       })));
+      // Manafe3 (changed file, MANAFE3-CHANGES.md; F1 step 6): the detailing entries, listed apart from build.js's problems (decision 7)
+      const f1 = f1Problems(ST.model.state, ST.built, ST.marks);
+      if (f1.length) out.push(el('h3', {}, 'Detailing (F1): ' + f1.length), el('ul', { className: 'dc-msgs', dataset: { m3F1: '' } }, ...f1.map((x) => el('li', {}, x.text, x.about[0] ? el('button', { type: 'button', onclick: () => { setTool('select'); select(x.about[0]); } }, tr('app.rep.select')) : null))));   // i18n-ignore: Manafe3 words
     } else if (ST.reportTab === 'bom') {
       const t = bomTables(ST.marks, ST.built.bolts);
       out.push(el('div', { className: 'dc-rep-head' }, el('h3', {}, tr('app.rep.parts', { kg: ctx.kg(t.totalWeight) })), el('button', { type: 'button', className: 'dc-linkbtn', onclick: ctx.exportBom }, tr('app.rep.csv'))));
       out.push(table(t.parts, [4, 5, 6, 7], (row) => { const p = ST.marks.parts.find((x) => x.mark === row[0]); return p ? refForPart(p.ids[0]) : null; }));
       out.push(el('div', { className: 'dc-rep-head' }, el('h3', {}, tr('app.rep.assemblies'))), table(t.assemblies, [3, 4, 5]));
       out.push(el('div', { className: 'dc-rep-head' }, el('h3', {}, tr('app.rep.bolts'))), table(t.bolts, [1, 2, 4]));
+      if (t.notes?.length > 1) out.push(el('div', { className: 'dc-rep-head' }, el('h3', {}, 'Notes')), table(t.notes, []));   // Manafe3 (changed file, MANAFE3-CHANGES.md; F1 step 6); i18n-ignore: Manafe3 words
     } else if (ST.reportTab === 'clashes') {
       out.push(...ctx.clashPanel());
     } else if (ST.reportTab === 'nest') {

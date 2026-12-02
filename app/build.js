@@ -29,7 +29,7 @@ import { t } from './i18n.js';
 import { builtUpParts, builtUpEndSection } from './manafe3/builtup-parts.js';   // Manafe3 (changed file, MANAFE3-CHANGES.md): built-up members → plates
 import { isConcrete, CONCRETE_NOTE } from './manafe3/materials.js';   // Manafe3: concrete members weigh nothing as steel
 import { CRANE_WARNING } from './manafe3/crane-note.js';   // Manafe3 (field fix 13): crane members are geometry only
-import { weldTarget, weldProblem } from './manafe3/attach.js';   // Manafe3 (F1 step 4): plates welded to their host member
+import { weldTarget, weldProblem, f1Flags } from './manafe3/attach.js';   // Manafe3 (F1 steps 4, 6): plates welded to their host member; output flags
 
 export const IFC_CLASS = { beam: 'IfcBeam', column: 'IfcColumn', brace: 'IfcMember', plate: 'IfcPlate', stringer: 'IfcMember' };
 const ROLE = { beam: 'build.role.beam', column: 'build.role.column', brace: 'build.role.brace', plate: 'build.role.plate' };
@@ -225,8 +225,9 @@ export function build(state, opts = {}) {
       part.attachTo = w.attachTo || null;
       part.weldProblem = w.problem ? (w.problem === 'gone' ? weldProblem.gone(m.name || m.id, m.m3weldTo) : weldProblem.off(m.name || m.id, state.members.find((x) => x.id === m.m3weldTo)?.name || m.m3weldTo)) : undefined;
     }
-    if (part.weldProblem) problems.push({ ref: m.id, text: part.weldProblem });
+    // F1 step 6 (user 2026-12-02): part.weldProblem goes to the Manafe3 Problems source (manafe3/f1-outputs.js), not to built.problems
   }
+  f1Flags(state, byId);   // Manafe3 (F1 step 6): NOT ATTACHED / NOT DESIGNED / long cleat / item 13 flags on parts
   const plSeen = cache ? new Map() : null;
   for (const p of plates) {
     let plk = null;

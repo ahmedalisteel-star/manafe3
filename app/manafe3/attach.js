@@ -16,6 +16,49 @@
  */
 const FOOT_TOL = 1;   // mm
 
+// ---- F1 build step 6: the words every output uses, and the flags build.js puts on parts (user 2026-12-02) ----
+export const NOT_ATTACHED = 'NOT ATTACHED - needs detail (item 28)';
+export const NOT_DESIGNED = 'NOT DESIGNED';
+export const ITEM13_NOTE = 'roof rod position open (item 13) - holes may move';
+export const longCleatNote = (profile, length) => `Long cleat ${profile} x ${Math.round(length)}: flexible, NOT DESIGNED; check NOT EVALUATED (item 22)`;
+export const PLATE_ROLES = new Set(['cleat', 'cap_plate']);
+const RAFTER_ROLES = new Set(['rafter', 'end_rafter']);
+const ROD_REACH = 600;   // mm: a roof-rod end this close to a rafter's line is on that rafter
+
+function segDist3(P, a, b) {
+  const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], L2 = dot(d, d);
+  const t = L2 ? Math.max(0, Math.min(1, dot(sub(P, a), d) / L2)) : 0;
+  return Math.hypot(P[0] - a[0] - t * d[0], P[1] - a[1] - t * d[1], P[2] - a[2] - t * d[2]);
+}
+const setFlag = (o, k, on) => { if (on) o[k] = true; else delete o[k]; };
+
+/**
+ * Every build (kept parts too): on a generated cleat's or cap plate's part, m3na (not attached: no link, host gone, foot off),
+ * m3nd (NOT DESIGNED: every cap plate, and a cleat the engine marked designed: false) and m3long (that cleat: the long cleat);
+ * on the first piece of every rafter that holds a roof-rod end, m3item13 (open item 13). marks.js splits a part mark on m3na.
+ */
+export function f1Flags(state, byId) {
+  const rafters = [];
+  const rods = [];
+  for (const m of state.members) {
+    if (PLATE_ROLES.has(m.m3role)) {
+      const part = byId.get(m.id);
+      if (!part) continue;
+      setFlag(part, 'm3na', !part.attachTo);
+      setFlag(part, 'm3nd', m.m3role === 'cap_plate' || !!m.m3nd);
+      setFlag(part, 'm3long', m.m3role === 'cleat' && !!m.m3nd);
+    } else if (RAFTER_ROLES.has(m.m3role)) rafters.push(m);
+    else if (m.m3role === 'roof_brace') rods.push(m);
+  }
+  const hit = new Set();
+  for (const r of rods) for (const P of [r.start, r.end]) {
+    let best = null;
+    for (const m of rafters) { const d = segDist3(P, m.start, m.end); if (d < ROD_REACH && (!best || d < best.d)) best = { d, id: m.id }; }
+    if (best) hit.add(best.id);
+  }
+  for (const m of rafters) { const part = byId.get(m.id + '.s1.web') || byId.get(m.id); if (part) setFlag(part, 'm3item13', hit.has(m.id)); }
+}
+
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 

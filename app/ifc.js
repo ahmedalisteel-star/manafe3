@@ -167,6 +167,9 @@ export function writeIfc(state, built, marks, schedule, { name = state.name || '
     if (!materials.has(part.material)) materials.set(part.material, []);
     materials.get(part.material).push(id);
     psets.push([id, [['PartMark', 'IFCLABEL', mark], ['AssemblyMark', 'IFCLABEL', marks.asmMark.get(marks.asmOf.get(part.id)) || ''], ['Profile', 'IFCLABEL', part.profileName], ['Length', 'IFCLENGTHMEASURE', part.length], ['Weight', 'IFCMASSMEASURE', part.weight], ['Phase', 'IFCINTEGER', part.phase || 1]]]);
+    // Manafe3 (F1 steps 5, 6): every generated cleat / cap plate carries Manafe3_Plate { Role [, Design NOT DESIGNED] }: what it is, never
+    // what it is welded to (that is the IfcRelAggregates of its host's assembly). IFC4 has no standard plate type for it (Q7, item 30).
+    { const pm = part.member && memOf.get(part.member); if (pm && (pm.m3role === 'cleat' || pm.m3role === 'cap_plate')) psets.push([id, [['Role', 'IFCLABEL', pm.m3role], ...(part.m3nd ? [['Design', 'IFCLABEL', 'NOT DESIGNED']] : [])], 'Manafe3_Plate']); }
     // holes
     const p = part.profile;
     part.holes.forEach((h, i) => {
@@ -202,9 +205,6 @@ export function writeIfc(state, built, marks, schedule, { name = state.name || '
       const asm = w.add('IFCELEMENTASSEMBLY(' + S(seed('asm' + mainId)) + ',$,' + S(a.mark) + ",$,'Assembly'," + w.add('IFCLOCALPLACEMENT(' + main.st.lp + ',' + WCS + ')') + ',$,' + S(a.mark) + ',.FACTORY.,.NOTDEFINED.)');
       w.add('IFCRELAGGREGATES(' + S(seed('rel-asm' + mainId)) + ',$,$,$,' + asm + ',(' + [main.id, ...subs.map((s) => elementOf.get(s.id).id)].join(',') + '))');
       main.st.contents.push(asm);
-      // Manafe3 (F1 step 5): a plate welded to its member (m3weldTo) carries a marker that only says what it is (its role); the
-      // link is the IfcRelAggregates above. IFC4 has no standard plate type for it (fast-track-f1.md, Q7).
-      for (const s of subs) { const sm = s.member && memOf.get(s.member); if (sm?.m3weldTo) psets.push([elementOf.get(s.id).id, [['Role', 'IFCLABEL', sm.m3role || 'plate']], 'Manafe3_AttachedPlate']); }
       // Manafe3: a built-up segment's assembly carries its member (line, rotation, segments; mm) so Import IFC rebuilds it exactly
       const mp = built.byId.get(mainId);
       const mem = mp?.builtUp ? state.members.find((x) => x.id === mp.member) : null;

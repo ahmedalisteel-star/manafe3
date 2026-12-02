@@ -50,6 +50,7 @@
 import { STEEL_DENSITY as STEEL_KG_PER_M3 } from './profiles.js';
 import { t } from './i18n.js';
 import { endX } from './geom.js';
+import { NOT_ATTACHED, NOT_DESIGNED } from './manafe3/attach.js';   // Manafe3 (F1 step 6)
 
 const f2 = (v) => (Math.abs(v) < 0.005 ? 0 : v).toFixed(2);
 const pad = (s, n = 12) => String(s).padStart(n);
@@ -95,6 +96,9 @@ export function writeNc1(part, info) {
   const isPlate = p.kind === 'PL' || p.kind === 'SPL', k = p.kind;   // Manafe3: a shaped plate is a sheet too
   const pw = k === 'SPL' ? p.vmax - p.vmin : p.b;   // Manafe3: the plate's width across the sheet (a web: its deepest depth)
   const lines = ['ST', '** DetailCraft ' + txt(info.mark) + '.nc1'];
+  // Manafe3 (changed file, MANAFE3-CHANGES.md; F1 step 6): comment lines (readers skip them) for a generated plate's status
+  if (part.m3na) lines.push('** ' + NOT_ATTACHED);
+  if (part.m3nd) lines.push('** ' + NOT_DESIGNED);
   const field = (v) => lines.push('  ' + v);
   field(txt(info.order));
   field(txt(info.mark));

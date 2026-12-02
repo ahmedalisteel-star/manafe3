@@ -7,6 +7,8 @@
  * 1. The approved s4 values (user 2026-12-01; the s4 table in the report), today's app on the committed fixtures:
  *      building1  53 part marks, 51 assembly marks, 460 assemblies, 21 427.971 kg, 404 clashes (4 shown)
  *      apex       50 part marks, 44 assembly marks, 478 assemblies, 16 969.804 kg, 524 clashes (14 shown)
+ *    Build step 6 (user 2026-12-02, approved): the NOT ATTACHED plates get their own part mark: 53 → 54, 50 → 51. And a plate's
+ *    link problem (host gone, foot off) is no longer in built.problems: it is on the part (weldProblem) for the Manafe3 Problems source.
  *    170 cleats attached and 26 loose (no host_id: NOT ATTACHED, item 28), 6 cap plates attached, no problem.
  *    (building1-sized: 48 / 43, 462, 16 883.671 kg, 480 (14) — measured on the engine's output, no fixture: report.)
  * 2. Every attached cleat is in the assembly of the piece the ENGINE names: its host_id, and the host's segment that holds
@@ -53,7 +55,7 @@ function vals(m, { clashes = false } = {}) {
   const b = build(m.state), k = markParts(b), bom = bomTables(k, b.bolts);
   const att = (x) => k.asmOf.get(x.id) !== x.id;
   const v = { partMarks: k.parts.length, asmMarks: k.assemblies.length, assemblies: k.assemblies.reduce((s, a) => s + a.count, 0), kg: +bom.totalWeight.toFixed(3),
-    attached: plates(m, 'cleat').filter(att).length, loose: plates(m, 'cleat').filter((x) => !att(x)).length, caps: plates(m, 'cap_plate').filter(att).length, problems: b.problems.length };
+    attached: plates(m, 'cleat').filter(att).length, loose: plates(m, 'cleat').filter((x) => !att(x)).length, caps: plates(m, 'cap_plate').filter(att).length, problems: b.problems.length + weldOf(b).length };
   if (clashes) { const cl = clashCheck(m.state, b, { tol: 1 }).clashes; v.clashes = cl.length; v.shown = CG.groupClashes(m.state, cl, { hideGenerated: true }).shown; }
   return { v, b, k };
 }
@@ -62,16 +64,18 @@ const pieceOf = (m, b, k, id) => { const main = k.asmOf.get(id); if (main === id
 const byName2 = (m, id) => m.state.members.find((x) => x.id === id)?.name;
 /** Cached build after the edits so far = a build with no cache (attachments and problems). */
 const sig = (b) => JSON.stringify([b.parts.map((p) => [p.id, p.attachTo, p.weldProblem || null]), b.problems]);
+/** The link problems (step 6: on the parts, for the Manafe3 Problems source; never in built.problems). */
+function weldOf(b) { return b.parts.filter((p) => p.weldProblem).map((p) => ({ ref: p.member, text: p.weldProblem })); }
 
 // ---- 1. the approved s4 values ---------------------------------------------------------------------------------------------
 const m1 = load(RES);
 {
   const { v } = vals(m1, { clashes: true });
-  ok(v.partMarks === 53 && v.asmMarks === 51 && v.assemblies === 460 && v.kg === 21427.971, 'building1: 53 part marks, 51 assembly marks, 460 assemblies, 21 427.971 kg (s4)', v);
+  ok(v.partMarks === 54 && v.asmMarks === 51 && v.assemblies === 460 && v.kg === 21427.971, 'building1: 54 part marks (s4 53 + the NOT ATTACHED split, step 6), 51 assembly marks, 460 assemblies, 21 427.971 kg (s4)', v);
   ok(v.clashes === 404 && v.shown === 4, 'building1: 404 clashes, 4 shown (s4)', v);
   ok(v.attached === 170 && v.loose === 26 && v.caps === 6 && v.problems === 0, 'building1: 170 cleats attached, 26 loose, 6 cap plates attached, no problem', v);
   const a = vals(load(APX), { clashes: true }).v;
-  ok(a.partMarks === 50 && a.asmMarks === 44 && a.assemblies === 478 && a.kg === 16969.804 && a.clashes === 524 && a.shown === 14, 'apex: 50 / 44, 478 assemblies, 16 969.804 kg, 524 clashes (14 shown) (s4)', a);
+  ok(a.partMarks === 51 && a.asmMarks === 44 && a.assemblies === 478 && a.kg === 16969.804 && a.clashes === 524 && a.shown === 14, 'apex: 51 (s4 50 + the split) / 44, 478 assemblies, 16 969.804 kg, 524 clashes (14 shown) (s4)', a);
   ok(a.attached === 170 && a.loose === 26 && a.caps === 6 && a.problems === 0, 'apex: 170 / 26 cleats, 6 cap plates, no problem', a);
 }
 
@@ -135,7 +139,8 @@ for (const [name, res] of [['building1', RES], ['apex', APX]]) {
   ok(sig(cached()) === sig(build(m.state)), 'cache: a first build = no cache');
   m.change('delete', (tx) => tx.removeMembers([host.id]));
   let b = cached(), v = vals(m).v;
-  const gone = b.problems.filter((p) => /is not in the model - the plate is loose/.test(p.text));
+  ok(b.problems.length === 0, 'host deleted: built.problems stays empty (step 6)', b.problems.length);
+  const gone = weldOf(b).filter((p) => /is not in the model - the plate is loose/.test(p.text));
   const fromEngine = RES.cleats.filter((c) => c.host_id === 'F2-RA').length;
   ok(mine.length === fromEngine && mine.length === 10 && gone.length === 10 && mine.every((x) => b.byId.get(x.id).attachTo === null), 'host F2-RA deleted: each of its 10 cleats (the engine\'s host_id F2-RA) loose, with a problem', [mine.length, fromEngine, gone.length]);
   ok(sig(b) === sig(build(m.state)), 'host deleted: cached build = uncached');
@@ -143,7 +148,7 @@ for (const [name, res] of [['building1', RES], ['apex', APX]]) {
   ok(v.loose === 26 + mine.length, 'loose cleats 26 + ' + mine.length, v.loose);
   m.undo();
   b = cached();
-  ok(JSON.stringify(vals(m).v) === JSON.stringify(before.v) && b.problems.length === 0, 'undo: attached again, the same values, no problem', vals(m).v);
+  ok(JSON.stringify(vals(m).v) === JSON.stringify(before.v) && weldOf(b).length === 0, 'undo: attached again, the same values, no problem', vals(m).v);
   ok(sig(b) === sig(build(m.state)), 'undo: cached build = uncached');
   m.redo();
   ok(sig(cached()) === sig(build(m.state)) && vals(m).v.loose === 26 + mine.length, 'redo: loose again; cached = uncached');
@@ -153,7 +158,7 @@ for (const [name, res] of [['building1', RES], ['apex', APX]]) {
   cached();
   up(500);
   b = cached();
-  const off = b.problems.filter((p) => /its foot is not on the member it is welded to \(F2-RA\)/.test(p.text));
+  const off = weldOf(b).filter((p) => /its foot is not on the member it is welded to \(F2-RA\)/.test(p.text));
   ok(off.length === mine.length && mine.every((x) => b.byId.get(x.id).attachTo === null), 'host moved 500 up: its cleats loose, each with a problem', off.length);
   ok(sig(b) === sig(build(m.state)), 'host moved: cached build = uncached (the host\'s version is in the cleat\'s key)');
   up(-500);
@@ -170,11 +175,11 @@ for (const [name, res] of [['building1', RES], ['apex', APX]]) {
   const ids = r.refs.map((x) => x.id), newHost = ids[0], copies = ids.slice(1).map((id) => m.state.members.find((x) => x.id === id));
   const { b, k } = vals(m);
   ok(copies.length === mine.length && copies.every((x) => x.m3weldTo === newHost), 'copied with the host: each copy is welded to the host\'s copy', copies.map((x) => x.m3weldTo).slice(0, 3));
-  ok(copies.every((x) => b.byId.get(k.asmOf.get(x.id)).member === newHost) && b.problems.length === 0, 'and ships in the copy\'s assembly, no problem');
+  ok(copies.every((x) => b.byId.get(k.asmOf.get(x.id)).member === newHost) && weldOf(b).length === 0, 'and ships in the copy\'s assembly, no problem');
   const clip2 = readClip(JSON.stringify(copyClip(m.state, mine.map((x) => ({ kind: 'member', id: x.id }))).clip));
   const r2 = m.change('paste', (tx) => pasteInto(tx, clip2, [0, 0, 3000]));
   const b2 = build(m.state), k2 = markParts(b2), alone = r2.refs.map((x) => m.state.members.find((y) => y.id === x.id));
-  ok(alone.every((x) => !x.m3weldTo && k2.asmOf.get(x.id) === x.id) && b2.problems.length === 0, 'copied without the host: no link, loose, no problem', alone.map((x) => x.m3weldTo || null).slice(0, 3));
+  ok(alone.every((x) => !x.m3weldTo && k2.asmOf.get(x.id) === x.id) && b2.problems.length === 0 && weldOf(b2).length === 0, 'copied without the host: no link, loose, no problem', alone.map((x) => x.m3weldTo || null).slice(0, 3));
 }
 
 // ---- 7. rotate and mirror ------------------------------------------------------------------------------------------------------
@@ -196,7 +201,7 @@ for (const [name, res] of [['building1', RES], ['apex', APX]]) {
   const m2 = load(RES), host = byName(m2, 'F2-RA'), mine = m2.state.members.filter((x) => x.m3weldTo === host.id);
   m2.change('rotate', (tx) => transformRefs(tx, m2.state, [{ kind: 'member', id: host.id }], rotateXf([6000, 0], 30)));
   const b = build(m2.state);
-  ok(mine.every((x) => b.byId.get(x.id).attachTo === null) && b.problems.length === mine.length, 'only the host rotated: its cleats loose, each with a problem', b.problems.length);
+  ok(mine.every((x) => b.byId.get(x.id).attachTo === null) && weldOf(b).length === mine.length && b.problems.length === 0, 'only the host rotated: its cleats loose, each with a problem', weldOf(b).length);
 }
 
 // ---- 8. Edit building -----------------------------------------------------------------------------------------------------------
@@ -213,9 +218,9 @@ for (const [name, res] of [['building1', RES], ['apex', APX]]) {
   const m = load(RES), cl = plates(m, 'cleat')[16], other = byName(m, 'F3-RA');
   m.change('wrong host', (tx) => tx.updateMember(cl.id, { m3weldTo: other.id }));
   const b = build(m.state);
-  ok(b.byId.get(cl.id).attachTo === null && b.problems.some((p) => p.ref === cl.id && /foot is not on the member it is welded to \(F3-RA\)/.test(p.text)), 'negative control: CL17 linked to F3-RA (a wrong host) → loose, with a problem', b.problems.map((p) => p.text));
+  ok(b.byId.get(cl.id).attachTo === null && weldOf(b).some((p) => p.ref === cl.id && /foot is not on the member it is welded to \(F3-RA\)/.test(p.text)), 'negative control: CL17 linked to F3-RA (a wrong host) → loose, with a problem', b.problems.map((p) => p.text));
   m.change('clear', (tx) => tx.updateMember(cl.id, { m3weldTo: null }));
-  ok(!m.state.members.find((x) => x.id === cl.id).m3weldTo && build(m.state).problems.length === 0, 'm3weldTo null clears the link (loose, no problem)');
+  ok(!m.state.members.find((x) => x.id === cl.id).m3weldTo && weldOf(build(m.state)).length === 0, 'm3weldTo null clears the link (loose, no problem)');
   const { profile: _p, ...older } = RES.cleats[5];
   ok(B.cleatMember(older).profile === 'PL8x100' && B.cleatMember(RES.cleats[5]).profile === 'PL12x100', 'an engine result without profile → PL8x100; with it → PL12x100');
   ok(B.cleatMember({ ...RES.cleats[5], profile: 'W12x50' }).profile === 'PL8x100', 'a profile that is not a plate is not taken');
