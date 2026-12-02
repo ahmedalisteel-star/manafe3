@@ -1,0 +1,77 @@
+/* Manafe3 file. Copyright 2026 Ahmed Ali. Licensed under the Apache License, Version 2.0 (see LICENSE). (Not part of upstream DetailCraft.) */
+/**
+ * attach.js — a plate the engine welded to a member (fast track F1, build step 4; HANDOVER item 22). No DOM.
+ *
+ * A generated cleat or cap plate carries `m3weldTo`: the id of the member it is welded to (the engine's `host_id`, set only
+ * when the host has steel at the plate's whole foot). build.js attaches the plate's part to the main part of the host's
+ * piece that holds its foot (a built-up member: that shipping piece's web), so it ships in that assembly.
+ *
+ *   weldTarget(plate part, host parts, byId, role) → { attachTo } | { problem }
+ *       A cleat's foot = its start end: its middle and both edges across its width (± b / 2). Each point must lie on the
+ *       host's steel (within FOOT_TOL of one of its parts: the same rule as the engine's foot rule). A cap plate lies on its
+ *       host: the middle of one of its faces must be on the host's steel. The plate is attached to the main part of the host
+ *       part nearest that point. Otherwise it stays loose, with a problem.
+ *   Plates with no `m3weldTo` (the engine gave no host: NOT ATTACHED, item 28) are not touched here and give no problem
+ *   (their Problems entry is build step 6).
+ */
+const FOOT_TOL = 1;   // mm
+
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+
+function segDist(p, a, b) {
+  const d = [b[0] - a[0], b[1] - a[1]], L2 = d[0] * d[0] + d[1] * d[1];
+  const t = L2 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / L2)) : 0;
+  return Math.hypot(p[0] - a[0] - t * d[0], p[1] - a[1] - t * d[1]);
+}
+/** Distance from a point to a closed polygon in its plane (0 inside). */
+function polyDist(p, O) {
+  let inside = false, m = Infinity;
+  for (let i = 0, j = O.length - 1; i < O.length; j = i++) {
+    const a = O[i], b = O[j];
+    if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside;
+    m = Math.min(m, segDist(p, a, b));
+  }
+  return inside ? 0 : m;
+}
+/** Distance (mm) from a world point to a part's steel: a shaped plate by its outline, a plate by b × t, any other section by its box. */
+export function distToPart(P, q) {
+  const r = sub(P, q.frame.o), x = dot(r, q.frame.x), u = dot(r, q.frame.u), v = dot(r, q.frame.v), pr = q.profile;
+  const along = Math.max(0, -x, x - q.length);
+  if (pr.kind === 'SPL') return Math.hypot(polyDist([x, v], pr.outline), Math.max(0, Math.abs(u) - pr.t / 2));
+  if (pr.kind === 'PL') return Math.hypot(along, Math.max(0, Math.abs(u) - pr.b / 2), Math.max(0, Math.abs(v) - pr.t / 2));
+  return Math.hypot(along, Math.max(0, Math.abs(u) - pr.width / 2), Math.max(0, Math.abs(v - (q.voff || 0)) - pr.depth / 2));
+}
+
+export const weldProblem = {
+  gone: (name, host) => `${name}: the member it is welded to (${host}) is not in the model - the plate is loose, not attached`,
+  off: (name, hostName) => `${name}: its foot is not on the member it is welded to (${hostName}) - the plate is loose, not attached`,
+};
+
+const nearest = (P, hostParts) => { let near = null; for (const q of hostParts) { const d = distToPart(P, q); if (!near || d < near.d) near = { d, q }; } return near; };
+
+/**
+ * part: the plate's part; hostParts: every part of the host member; byId: the build's parts by id (to find a part's main part).
+ * role 'cleat': the foot is the start end (its middle and both edges). Any other plate (a cap plate) lies on its host: the
+ * middle of one of its faces (± t / 2 from its centre) must be on the host's steel.
+ */
+export function weldTarget(part, hostParts, byId, role = 'cleat') {
+  let best = null;
+  if (role === 'cleat') {
+    const half = (part.profile.b ?? part.profile.width) / 2;
+    const foot = [0, -half, half].map((a) => part.start.map((s, i) => s + a * part.frame.u[i]));
+    for (const P of foot) {
+      const near = nearest(P, hostParts);
+      if (!near || near.d > FOOT_TOL) return { problem: 'off' };
+      if (P === foot[0]) best = near.q;
+    }
+  } else {
+    const t2 = (part.profile.t ?? part.profile.depth) / 2, mid = part.start.map((s, i) => (s + part.end[i]) / 2);
+    const faces = [-t2, t2].map((a) => nearest(mid.map((s, i) => s + a * part.frame.v[i]), hostParts)).filter((n) => n && n.d <= FOOT_TOL);
+    if (!faces.length) return { problem: 'off' };
+    best = faces.sort((a, b) => a.d - b.d)[0].q;
+  }
+  let main = best, guard = 0;
+  while (main.attachTo && byId.get(main.attachTo) && guard++ < 10) main = byId.get(main.attachTo);
+  return { attachTo: main.id };
+}

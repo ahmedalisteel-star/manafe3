@@ -301,8 +301,17 @@ function convert(W, api, mid, fallbackName) {
   // (ifc.js) — come back as one member each, from the member written there (mm); their plates are not imported again
   const m3Asm = new Set(), m3Parts = new Set(), m3Members = new Map();
   const m3Own = new Set();   // elements whose part property set names a Manafe3 profile (C/Z, rod, metric angle): ours
+  // F1 step 5: plates marked Manafe3_AttachedPlate (ifc.js; the marker says only what the plate is) in a built-up assembly come in
+  // as plates, welded to the member rebuilt from THAT assembly (IfcRelAggregates is the link). A file without markers: as before.
+  const m3Att = new Map(), m3AsmKey = new Map(), m3WeldIn = new Map();   // element → role; assembly → member key; plate → assembly
   for (const rid of ids(W.IFCRELDEFINESBYPROPERTIES)) {
     const r = line(rid), def = r ? line(ref(r.RelatingPropertyDefinition)) : null;
+    if (def && clsName(def) === 'IfcPropertySet' && val(def.Name) === 'Manafe3_AttachedPlate') {
+      let role = 'plate';
+      for (const pr of def.HasProperties || []) { const p = line(ref(pr)); if (p && val(p.Name) === 'Role') role = String(val(p.NominalValue) || 'plate').slice(0, 20); }
+      for (const o of r.RelatedObjects || []) { const e = ref(o); if (e !== null) m3Att.set(e, role); }
+      continue;
+    }
     if (def && clsName(def) === 'IfcPropertySet' && val(def.Name) === 'DetailCraft') {
       for (const pr of def.HasProperties || []) {
         const p = line(ref(pr));
@@ -316,13 +325,13 @@ function convert(W, api, mid, fallbackName) {
     let mem = null;
     try { mem = JSON.parse(String(props.get('Member'))); } catch { mem = null; }
     if (!mem || !mem.bu) { warnings.push('A built-up member in this file could not be read; its plates come in as plates.'); continue; }   // i18n-ignore: Manafe3 words (English for now)
-    for (const o of r.RelatedObjects || []) { const a = ref(o); if (a !== null) m3Asm.add(a); }
     const key = String(props.get('MemberRef') || rid);
+    for (const o of r.RelatedObjects || []) { const a = ref(o); if (a !== null) { m3Asm.add(a); m3AsmKey.set(a, key); } }
     if (!m3Members.has(key)) m3Members.set(key, mem);
   }
   for (const rid of ids(W.IFCRELAGGREGATES)) {
-    const r = line(rid);
-    if (r && m3Asm.has(ref(r.RelatingObject))) for (const o of r.RelatedObjects || []) m3Parts.add(ref(o));
+    const r = line(rid), asm = r ? ref(r.RelatingObject) : null;
+    if (r && m3Asm.has(asm)) for (const o of r.RelatedObjects || []) { const e = ref(o); if (m3Att.has(e)) m3WeldIn.set(e, asm); else m3Parts.add(e); }
   }
 
   // steel
@@ -519,11 +528,17 @@ function convert(W, api, mid, fallbackName) {
       try { const nid = tx.addMember({ ...m, material: m.material || undefined }); memberOf.set(m.src, nid); converted[m.cls] = (converted[m.cls] || 0) + 1; if (m.clipped) clippedN++; }
       catch (e) { skip(m.cls, e.message); }
     }
-    for (const b of m3Members.values()) {   // Manafe3: built-up members, as they were written
+    const m3New = new Map();   // member key → the rebuilt member's id
+    for (const [key, b] of m3Members) {   // Manafe3: built-up members, as they were written
       try {
-        tx.addMember({ type: b.type, name: b.name, start: b.start, end: b.end, rotation: b.rotation, phase: b.phase, material: b.material, position: 'middle', bu: b.bu });
+        m3New.set(key, tx.addMember({ type: b.type, name: b.name, start: b.start, end: b.end, rotation: b.rotation, phase: b.phase, material: b.material, position: 'middle', bu: b.bu }));
         converted['Manafe3 built-up member'] = (converted['Manafe3 built-up member'] || 0) + 1;   // i18n-ignore: Manafe3 words
       } catch (e) { skip('IfcElementAssembly', e.message); }
+    }
+    // F1 step 5: each marked plate welded to the member rebuilt from the assembly that holds it (build.js then checks its foot)
+    for (const [el, asm] of m3WeldIn) {
+      const nid = memberOf.get(el), host = m3New.get(m3AsmKey.get(asm));
+      if (nid !== undefined && host !== undefined) tx.updateMember(nid, { m3weldTo: host, m3role: m3Att.get(el) });
     }
     const got = (cls) => { converted[cls] = (converted[cls] || 0) + 1; };
     // holes and copes

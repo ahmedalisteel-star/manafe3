@@ -186,8 +186,10 @@ export function memberFromEngine(m, gen = 'peb') {
 }
 
 export function cleatMember(c, gen = 'peb') {
+  // F1 step 4: the engine's plate (PL8 / PL12); an engine result from before F1 names none, and was PL8x100
+  const profile = /^PL\d+(\.\d+)?x\d+(\.\d+)?$/.test(c.profile || '') ? c.profile : 'PL8x100';
   return {
-    type: 'plate', profile: 'PL8x100', material: 'S275', name: ('Cleat ' + c.line).slice(0, 40), gen, m3role: 'cleat', position: 'middle',
+    type: 'plate', profile, material: 'S275', name: ('Cleat ' + c.line).slice(0, 40), gen, m3role: 'cleat', position: 'middle',
     start: c.start.map(Number), end: c.end.map(Number), rotation: rotationFor(c.start, c.end, c.width_dir),
   };
 }
@@ -308,16 +310,25 @@ export function applyBuilding(tx, result, spec, opts = {}) {
   const name = String(form.name || '').trim() || (list.find((b) => b.id === id)?.name) || 'Building ' + id.slice(1);
   if (Array.isArray(result.levels) && result.levels.length) tx.setLevels(mergeLevels(tx.s.levels, result.levels.map((l) => ({ name: l.name, z: l.z + xf.t[2] })), name));
   let members = 0, holes = 0, cleats = 0;
+  // F1 step 4: the engine's host_id (a member's id there) → m3weldTo (that member's id here); no host_id → no link (loose, item 28)
+  const idOf = new Map(), later = [];
+  const add = (obj, host) => {
+    const mid = tx.addMember(host != null && idOf.has(host) ? { ...obj, m3weldTo: idOf.get(host) } : obj);
+    if (host != null && !idOf.has(host)) later.push([mid, host]);
+    return mid;
+  };
   for (const m of result.members) {
-    const mid = tx.addMember(place(memberFromEngine(m, gen), xf));
+    const mid = add(place(memberFromEngine(m, gen), xf), m.host_id);
+    if (m.id != null) idOf.set(m.id, mid);
     members++;
     for (const h of m.holes || []) { tx.addHole(mid, { face: h.face || 'web', x: h.x, y: h.y, d: h.d }); holes++; }
   }
   for (const c of result.cleats || []) {
-    const mid = tx.addMember(place(cleatMember(c, gen), xf));
+    const mid = add(place(cleatMember(c, gen), xf), c.host_id);
     cleats++;
     for (const h of c.holes || []) { tx.addHole(mid, { face: 'plate', x: h.up, y: h.along, d: h.d }); holes++; }
   }
+  for (const [mid, host] of later) if (idOf.has(host)) tx.updateMember(mid, { m3weldTo: idOf.get(host) });   // a host listed after its plate; a host_id not in the result: no link
   // a model written before field fix 8: its single building's generated members are B1's ('peb' → 'peb:B1')
   for (const m of tx.s.members) if (m.gen === 'peb') m.gen = genOf('B1');
   const entry = { id, name, spec: JSON.parse(JSON.stringify({ ...form, name, grids_mode: undefined })) };

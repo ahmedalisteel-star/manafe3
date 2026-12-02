@@ -95,12 +95,15 @@ export function pasteInto(tx, clip, offset = [0, 0, 0]) {
   }
   const ids = new Map(), refs = [];
   for (const m of clip.members) {
-    const id = tx.addMember({ ...m, start: add(m.start, off), end: add(m.end, off) });
+    const { m3weldTo: _w, ...rest } = m;   // Manafe3 (changed file, MANAFE3-CHANGES.md; F1 step 4): the link is set below, to the copy of the host
+    const id = tx.addMember({ ...rest, start: add(m.start, off), end: add(m.end, off) });
     for (const h of m.holes || []) tx.addHole(id, h);
     for (const c of m.cuts || []) tx.addCut(id, c);
     ids.set(m.id, id);
     refs.push({ kind: 'member', id });
   }
+  // Manafe3 (F1 step 4): a welded plate copied with its host is welded to the host's copy; copied without it, it has no link (loose)
+  for (const m of clip.members) if (m.m3weldTo && ids.has(m.m3weldTo)) tx.updateMember(ids.get(m.id), { m3weldTo: ids.get(m.m3weldTo) });
   for (const c of clip.connections) {
     if (!membersOf(c).every((m) => ids.has(m))) continue;
     const id = c.type === 'splice' ? tx.addConnection({ type: 'splice', a: ids.get(c.a), aEnd: c.aEnd, b: ids.get(c.b), params: c.params })

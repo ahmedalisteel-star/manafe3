@@ -29,6 +29,7 @@ import { t } from './i18n.js';
 import { builtUpParts, builtUpEndSection } from './manafe3/builtup-parts.js';   // Manafe3 (changed file, MANAFE3-CHANGES.md): built-up members → plates
 import { isConcrete, CONCRETE_NOTE } from './manafe3/materials.js';   // Manafe3: concrete members weigh nothing as steel
 import { CRANE_WARNING } from './manafe3/crane-note.js';   // Manafe3 (field fix 13): crane members are geometry only
+import { weldTarget, weldProblem } from './manafe3/attach.js';   // Manafe3 (F1 step 4): plates welded to their host member
 
 export const IFC_CLASS = { beam: 'IfcBeam', column: 'IfcColumn', brace: 'IfcMember', plate: 'IfcPlate', stringer: 'IfcMember' };
 const ROLE = { beam: 'build.role.beam', column: 'build.role.column', brace: 'build.role.brace', plate: 'build.role.plate' };
@@ -165,7 +166,8 @@ export function build(state, opts = {}) {
     // a member's part is a function of the member, its section, the cuts connections made on it and the holes they drilled (0.11 PERF.36)
     let pk = null;
     if (cache) {
-      pk = cache.mver.get(id) + '|' + d.setback.start + '|' + d.setback.end + '|' + (d.plane.start ? JSON.stringify(d.plane.start) : '') + '|' + (d.plane.end ? JSON.stringify(d.plane.end) : '') + '|' + (holeSrc.has(id) ? holeSrc.get(id).join('|') : '');
+      pk = cache.mver.get(id) + '|' + d.setback.start + '|' + d.setback.end + '|' + (d.plane.start ? JSON.stringify(d.plane.start) : '') + '|' + (d.plane.end ? JSON.stringify(d.plane.end) : '') + '|' + (holeSrc.has(id) ? holeSrc.get(id).join('|') : '')
+        + (d.m.m3weldTo ? '|w' + (cache.mver.get(d.m.m3weldTo) ?? '-') : '');   // Manafe3 (F1 step 4): a welded plate's attachment follows its host's version
       const had = cache.parts.get(id);
       if (had && had.pk === pk) { keep(had.part); seenParts.set(id, had); continue; }
     }
@@ -209,6 +211,21 @@ export function build(state, opts = {}) {
     problems.push(...r.problems);
     for (const part of r.parts) finish(part);
     if (cache) buSeen.set(m.id, { ver, parts: r.parts, problems: r.problems });
+  }
+  // Manafe3 (F1 step 4, manafe3/attach.js): a plate welded to a member (m3weldTo) joins the host piece that holds its foot; a kept part keeps its answer
+  let partsOf = null;
+  for (const m of state.members) {
+    if (!m.m3weldTo) continue;
+    const part = byId.get(m.id);
+    if (!part) continue;
+    if (fresh.has(part)) {
+      if (!partsOf) { partsOf = new Map(); for (const q of parts) if (q.member) { const l = partsOf.get(q.member); if (l) l.push(q); else partsOf.set(q.member, [q]); } }
+      const hp = partsOf.get(m.m3weldTo) || [];
+      const w = hp.length ? weldTarget(part, hp, byId, m.m3role === 'cleat' ? 'cleat' : 'face') : { problem: 'gone' };
+      part.attachTo = w.attachTo || null;
+      part.weldProblem = w.problem ? (w.problem === 'gone' ? weldProblem.gone(m.name || m.id, m.m3weldTo) : weldProblem.off(m.name || m.id, state.members.find((x) => x.id === m.m3weldTo)?.name || m.m3weldTo)) : undefined;
+    }
+    if (part.weldProblem) problems.push({ ref: m.id, text: part.weldProblem });
   }
   const plSeen = cache ? new Map() : null;
   for (const p of plates) {

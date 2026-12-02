@@ -1,6 +1,6 @@
 # Fast track F1 (field-test step 4(a)): plan, old → new, decisions (2026-12-01)
 
-NOT FOR ISSUE. This is the approved plan and its record; build steps 1, 2, 3 and 3b are done. `fast-track` had no code change
+NOT FOR ISSUE. This is the approved plan and its record; build steps 1, 2, 3, 3b, 4 and 5 are done. `fast-track` had no code change
 when the old → new tables (s0–s4) were measured (commit `252478b8`, ENG04-PC).
 
 **Order (user 2026-12-01):** F1 → DetailCraft 0.12.1 merge (report-only first) → item 14 → F2 → F3. Item 13 option B stays
@@ -15,7 +15,8 @@ except where a 2026-11-30 or 2026-12-01 decision replaces them. They go into HAN
 2. **Option B was measured and rejected; the user chose option A (2026-12-01).** See "Option B result".
 3. Where the build is:
    - The plan for build steps 1–7 and the Q2 lengths are approved. See "Build steps: the user's answers".
-   - Done: step 1 (`00c73e10`), step 2 (`7260a1ad`), step 3 (`1dcc7c5f`) and step 3b. Step 4 waits for the user's approval.
+   - Done: step 1 (`00c73e10`), step 2 (`7260a1ad`), step 3 (`1dcc7c5f`), step 3b (`c7544d8d`), and steps 4 and 5 in one
+     commit (user 2026-12-02). Step 6 waits for the user's approval; before it, bring the old → new marks for splitting p3.
    - The old s4 approval is VOID. The new s4 values are approved. See "s4 re-measured with the foot rule".
    - Use small steps, with tests after each one. Commit each green step.
    - Stop for the user's approval after every build step.
@@ -367,6 +368,12 @@ attached plates; 5 IFC; 6 drawings, BOM and Problems; 7 fixtures, records and th
 - **Q7:** before step 5, check whether the IFC schema we export can mark attached plates with a standard IfcPlate
   PredefinedType. (The user recalls WEB_PLATE, FLANGE_PLATE and STIFFENER_PLATE in IFC 4.3: from memory, VERIFIED False.)
   Use it if possible; otherwise use a marker that only identifies the plates. Report which before step 5.
+  **Checked 2026-12-02 (before step 5):** the app exports **IFC4** (`app/ifc.js`, FILE_SCHEMA). IFC4's IfcPlateTypeEnum has
+  only CURTAIN_PANEL, SHEET, USERDEFINED and NOTDEFINED. WEB_PLATE, FLANGE_PLATE and STIFFENER_PLATE (with BASE_PLATE,
+  COVER_PLATE, GUSSET_PLATE and SPLICE_PLATE) are in IFC4X3_ADD2 only. Two independent sources agree: ifcopenshell 0.8.5's
+  schemas and the app's own schema tables (`lib/ifc/schema-ifc4.js`, `schema-ifc4x3.js`). So no standard IFC4 value marks a
+  web, flange or stiffener plate: by Q7, step 5 uses a marker that only identifies the plates (the link stays
+  IfcRelAggregates).
 - **Q8:** the 4 tight last-end cleats on apex and sized (2 per building) stay DESIGNED. F1 adds a Problems entry:
   "cap-plate weld may not fit (4.35 mm < 5 mm), see item 24".
 - **Added to build step 6 (user 2026-12-01): the loose cleats with no host** (P1, P2 and any others) must show on the **BOM,
@@ -378,6 +385,9 @@ attached plates; 5 IFC; 6 drawings, BOM and Problems; 7 fixtures, records and th
   so it would be a stop-rule change. **The user's preference (2026-12-01): split the mark.** Loose, no-host cleats get their
   own part mark and NC file, flagged "NOT ATTACHED - needs detail (item 28)". Not approved yet: before step 6, bring the
   old → new marks for the split to the user with the other step 6 options.
+- **Added to build step 6 (user 2026-12-02): the Design panel and Design Check count NOT EVALUATED cleats.** Every NOT
+  EVALUATED cleat must be counted and shown as NOT EVALUATED. Today building1's Check reads "0 not evaluated" while 30
+  cleats are NOT EVALUATED. **Test: it must fail if the two counts differ.**
 
 **Q1 (a), weight of building 1** (one plate = 7.85e-6 kg/mm³ × its size):
 
@@ -588,6 +598,56 @@ their Design rows or calc sheets changes (every field compared, 7 layouts; V 45,
   - UI smoke test: passed (exit 0), 636 members, Clashes 432 (4 when ticked), Design Check in 102 s.
   - Deliberate faults: 17 of 17 caught, 3 of which blind the guard.
 - **Evidence:** `D:\Manafe3-pending\fast-track-f1\step3b\`. All numbers are this software's own output, not independently verified.
+
+**Build steps 4 and 5 record (2026-12-02; one commit, so no commit is red — user).** Step 4 alone broke the IFC round trip
+(import read every part of a built-up assembly as the member's own plate: 708 → 532 parts, 21,427.97 → 21,187.32 kg, 2,088 →
+1,748 holes). The user chose to do step 5's import in the same commit.
+- **Step 4, the app's attached plates.** A generated cleat or cap plate carries `m3weldTo`, the app id of the engine's
+  `host_id` (`app/manafe3/peb-building.js`); no host_id → no link. `app/model.js` keeps it on add, update, save / open and
+  undo (`null` clears it). `app/build.js` + `app/manafe3/attach.js` attach the plate to the main part of the host piece
+  that holds its foot (a cleat: the foot's middle and both edges within 1 mm of the host's steel; a cap plate: the middle of
+  one face), with the host's version in the 0.11 cache key. Otherwise the plate is loose with a Problems entry (host deleted,
+  or the foot not on the host). `app/clipboard.js`: a copy is welded to the copy of its host, or has no link. Cleats take the
+  engine's profile (PL8 / PL12).
+- **Values, old (the step 2 / 3 app) → new; all equal to the approved s4 table:**
+
+| | building1 | apex | sized |
+|---|---|---|---|
+| Part / assembly marks | 52 / 44 → **53 / 51** | 49 / 40 → **50 / 44** | 47 / 39 → **48 / 43** |
+| Assemblies | 636 → **460** | 654 → **478** | 638 → **462** |
+| Total, kg | 21,414.407 → **21,427.971** | 16,956.239 → **16,969.804** | 16,870.106 → **16,883.671** |
+| Clashes (shown) | 404 (4) → 404 (4) | 524 (14) → 524 (14) | 480 (14) → 480 (14) |
+| Cleats attached / loose; cap plates attached | 0 / 196; 0 → **170 / 26; 6** | 0 / 196; 0 → **170 / 26; 6** | 0 / 196; 0 → **170 / 26; 6** |
+| Problems | 0 → 0 | 0 → 0 | 0 → 0 |
+
+- Every built-up, cleat and cap-plate assembly (mark, count, weight, parts, segments), the shown clash groups and the cleat
+  part marks are identical to the s4 prototype's listing. Each of the 170 attached cleats is in the piece the engine names
+  (host_id and the engine's own segment lengths); the 26 loose ones are those with no host_id; every attached foot is on its
+  host's steel. (Sized: measured on the engine's output; there is no sized result fixture.)
+- **Step 5, IFC.** The link is IfcRelAggregates (the export already put attached plates in their host's assembly). Each
+  attached plate also carries `Manafe3_AttachedPlate { Role }`, which only says what it is (cleat / cap_plate): by Q7, IFC4 has
+  no standard plate type for it. Import brings a marked plate back as a plate welded to the member rebuilt from the assembly
+  that holds it, and keeps unmarked parts as the member's own plates, as before.
+- **New fixture** `fixtures/manafe3/building1-post-beam.json` (building1's request with both end walls post-and-beam; 166 + 10
+  attached, 30 loose), with an engine test that it matches the engine and a negative control.
+- **Tests:** `tests/bin/test-manafe3-attach.mjs` (43) and `test-manafe3-attach-ifc.mjs` (20). Round trips of building1, apex
+  and post-and-beam give back every attached plate on the same host piece (176 each) and every no-host cleat loose with no
+  link (26 / 26 / 30). The relation read directly from the file text (no Manafe3 property) holds exactly the 176 plates. An
+  IFC exported before F1 imports exactly as before: today's writer, with the links removed and every cleat PL8x100, gives the
+  same bytes as the app at `c7544d8d`, and today's importer gives the old importer's whole state and report on all three
+  (checked once; the test keeps the old importer's member hashes). Negative controls: plates out of the relation, and the
+  marker removed, both make the round trip fail.
+- **Runs (this working tree):**
+  - Full engine suite, slow tests included: 363 passed, 0 failed (361 + the 2 new fixture tests).
+  - App suite: 24 of 24 files, upstream 12,997 passed.
+  - UI smoke test: passed (exit 0), 636 members, Clashes 432 (4 when ticked), Design Check in 143 s, 322 rows. As in 3b except
+    the BOM tab's text (2,837 → 3,586 characters: the attached plates now list in their assemblies).
+  - Deliberate faults: 16 of 16 caught (cache key, foot check, cap-plate rule, main part, profile, links, paste, open, clear,
+    export marker, import marker, wrong host, role).
+- **Not done here (step 6):** a Problems entry and the NOT ATTACHED flag for the cleats with no host. A host-gone link is not
+  exported (the plate is loose then, and comes back loose with no link). Only built-up hosts are restored on import (every
+  engine host is built-up).
+- **Evidence:** `D:\Manafe3-pending\fast-track-f1\step4\`. All numbers are this software's own output, not independently verified.
 
 ## F1 plan (option A; build steps 1–7 approved, with the answers above): about 3–4 sessions (Claude's estimate, not a commitment)
 

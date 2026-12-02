@@ -145,6 +145,7 @@ export function writeIfc(state, built, marks, schedule, { name = state.name || '
   const materials = new Map();
   const psets = [];
   const elementOf = new Map();
+  const memOf = new Map(state.members.map((x) => [x.id, x]));   // Manafe3 (changed file, MANAFE3-CHANGES.md; F1 step 5): attached plates' marker
   const PRED = { IfcBeam: '.BEAM.', IfcColumn: '.COLUMN.', IfcMember: '.BRACE.', IfcPlate: '.SHEET.' };
   for (const part of built.parts) {
     const st = storeyFor(Math.min(part.start[2], part.end[2]));   // lowest point of the part's reference line
@@ -201,6 +202,9 @@ export function writeIfc(state, built, marks, schedule, { name = state.name || '
       const asm = w.add('IFCELEMENTASSEMBLY(' + S(seed('asm' + mainId)) + ',$,' + S(a.mark) + ",$,'Assembly'," + w.add('IFCLOCALPLACEMENT(' + main.st.lp + ',' + WCS + ')') + ',$,' + S(a.mark) + ',.FACTORY.,.NOTDEFINED.)');
       w.add('IFCRELAGGREGATES(' + S(seed('rel-asm' + mainId)) + ',$,$,$,' + asm + ',(' + [main.id, ...subs.map((s) => elementOf.get(s.id).id)].join(',') + '))');
       main.st.contents.push(asm);
+      // Manafe3 (F1 step 5): a plate welded to its member (m3weldTo) carries a marker that only says what it is (its role); the
+      // link is the IfcRelAggregates above. IFC4 has no standard plate type for it (fast-track-f1.md, Q7).
+      for (const s of subs) { const sm = s.member && memOf.get(s.member); if (sm?.m3weldTo) psets.push([elementOf.get(s.id).id, [['Role', 'IFCLABEL', sm.m3role || 'plate']], 'Manafe3_AttachedPlate']); }
       // Manafe3: a built-up segment's assembly carries its member (line, rotation, segments; mm) so Import IFC rebuilds it exactly
       const mp = built.byId.get(mainId);
       const mem = mp?.builtUp ? state.members.find((x) => x.id === mp.member) : null;

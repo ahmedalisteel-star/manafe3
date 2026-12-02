@@ -83,6 +83,26 @@ def test_building1_fixture_matches_the_engine():
     assert roles.count("jamb") == 2 and roles.count("header") == 1          # the door is in it
 
 
+POST_BEAM_REQUEST = {**BUILDING1_REQUEST, "end_first": "rafter", "end_last": "rafter"}
+
+
+def test_building1_post_beam_fixture_matches_the_engine():
+    """F1 step 5 (tests/bin/test-manafe3-attach-ifc.mjs): building1 with both end walls post-and-beam, as the API sends it."""
+    saved = json.loads((FIX / "building1-post-beam.json").read_text(encoding="utf-8"))
+    rebuilt = TestClient(app).post("/peb/building", json=POST_BEAM_REQUEST).json()
+    assert _canon_hash(rebuilt) == _canon_hash(saved), (
+        "fixtures/manafe3/building1-post-beam.json no longer matches the engine: write it again and re-check the app test")
+    # what the app test rests on: 196 cleats, 166 with a host, 10 cap plates with a host
+    assert len(rebuilt["cleats"]) == 196 and sum(1 for c in rebuilt["cleats"] if c["host_id"]) == 166
+    assert sum(1 for m in rebuilt["members"] if m.get("host_id")) == 10
+
+
+def test_building1_post_beam_negative_control_frame_walls_differ():
+    saved = json.loads((FIX / "building1-post-beam.json").read_text(encoding="utf-8"))
+    other = TestClient(app).post("/peb/building", json={**POST_BEAM_REQUEST, "end_last": "frame"}).json()
+    assert _canon_hash(other) != _canon_hash(saved)
+
+
 def test_building1_negative_control_without_the_door():
     saved = json.loads((FIX / "building1.json").read_text(encoding="utf-8"))
     other = TestClient(app).post("/peb/building", json={**BUILDING1_REQUEST, "openings": []}).json()
