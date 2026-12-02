@@ -221,9 +221,15 @@ members, clashes 432 / 4 shown, Design Check 157 s, 352 rows). Deliberate faults
    - Marks / BOM / fixtures under the stop rule: **done** (every change reported old → new and approved).
    - Attach hook only; weld rows stay in step 7 decision 2a: **kept** (weld rows are F2).
    - NOT DRAWN list on the first GA sheet and in Problems: **done** (step 6).
-   - Test `test-manafe3-assemblies.mjs` into `tests/bin/` with its negative control: **NOT added** (F1's own tests
-     `test-manafe3-attach*.mjs` and `test-manafe3-f1-outputs.mjs` cover the attach; that file, written against the
-     prototype, was not run on F1). Open, for the user's decision.
+   - Test `test-manafe3-assemblies.mjs` into `tests/bin/` with its negative control: **added (user 2026-12-02), adapted to
+     the F1 code** (36 checks). The host comes from geometry alone (every point of a cleat's foot within 1 mm of a built-up
+     part's steel; a cap plate on the end of the member whose axis is along its normal), never from `host_id` / `m3weldTo`:
+     on steel → in that piece's assembly; on none → loose and NOT ATTACHED (building1 with its opening 170 / 26, apex 170 /
+     26, post-and-beam 166 / 30; cap plates 6 / 6 / 10). The 4 cleats above the wind-column tops are long cleats on the
+     rafter web, attached. Bolted parts stay loose: 128 L50x5 flange braces and 108 rods on building1 (the prototype's 68
+     flange braces was its own count; the user gave 128, as measured). NOT DRAWN on the first GA sheet and in Problems.
+     Negative controls on altered results, and 5 of 5 deliberate app faults caught (one first try changed no result and
+     was replaced by host guessing in the browser).
 4. 4(b) parked until Phase 6; extend upstream `assemblySheet`, no new builtup-sheet.js. Unchanged (F3 follows it).
 5. Engine items: in "Engine open items from the field test" (Open items), unchanged.
 6. What the 20 frame ASD combinations are used for (answer from the code): frame sway under wind
