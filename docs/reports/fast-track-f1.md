@@ -77,7 +77,8 @@ Also decided earlier for F1 (2026-11-29):
 | Build step 1: both app fixtures | **Approved and committed** (`00c73e10`). Hashes: building1 `1ea65d4a…`, apex result `ccf118d1…` |
 | Build step 2: building1's fixture | **Approved and committed** (`7260a1ad`): `1ea65d4a…` → `61b5939f…`. Apex result unchanged |
 | Build step 3: the test expectations and the other values in its record | **Approved** (user 2026-12-01) |
-| Final fixture hashes | As after step 2. Report any further change |
+| Build steps 4 + 5: the new post-and-beam fixture `building1-post-beam.json` | **Approved and committed** (`bee01c38`; user 2026-12-02). Hash `7becd30a…` (`7becd30a5ee6e8f27a392f42e3efab161da7d6ed13b60dfb73fcc058cebbadb9`) |
+| Final fixture hashes | building1 `61b5939f…`, apex result `ccf118d1…`, post-and-beam `7becd30a…`. Report any further change |
 | Any other expected value | Not approved: report it first |
 
 ## Findings
@@ -648,6 +649,26 @@ their Design rows or calc sheets changes (every field compared, 7 layouts; V 45,
   exported (the plate is loose then, and comes back loose with no link). Only built-up hosts are restored on import (every
   engine host is built-up).
 - **Evidence:** `D:\Manafe3-pending\fast-track-f1\step4\`. All numbers are this software's own output, not independently verified.
+
+**Step 6 options (2026-12-02): PROPOSED, NOT APPROVED, nothing built.** Measured on `bee01c38` with a scratch copy of the
+app (`D:\Manafe3-pending\fast-track-f1\step6\`). "Not attached" = a member with role cleat or cap plate whose part is not
+attached after the build.
+- **p3 split** (a not-attached plate never shares a part mark with attached ones). Part marks: building1 53 → 54 (p3 ×162 →
+  p3 ×142 + p4 ×20 NOT ATTACHED; p2 ×6 is all loose and keeps its number; p4–p14 → p5–p15). Apex 50 → 51 (p2 ×166 → p2 ×146
+  + p3 ×20; p1 ×6 all loose; p3–p14 → p4–p15). Sized 48 → 49 (as apex; p3–p13 → p4–p14). Post-and-beam 63 → 64 (p2 ×166 →
+  p2 ×142 + p3 ×24; p1 ×6 all loose; p3–p19 → p4–p20). Assembly marks unchanged in number (51 / 44 / 43 / 55); on
+  post-and-beam B1 and B2 swap numbers (the same pieces). Weights unchanged. BOM part table 55 → 56, 52 → 53, 50 → 51, 65 → 66
+  lines.
+- **NOT ATTACHED, general:** 26 / 26 / 26 / 30 plates on the four layouts (all for no host_id). Open questions: a loose plate
+  loses its role on IFC re-import (only attached plates carry the marker); a pre-F1 IFC file has no roles.
+- **Problems entries (outside `built.problems`), old → new:** 0 → 12 / 12 / 12 / 11 (NOT ATTACHED 1 per building; long
+  cleats 1 / 0 / 0 / 0; Q8 0 / 1 / 1 / 0; NOT DRAWN 1 each, listing 15 / 11 / 11 / 17 built-up marks; item 13 8 each; missing
+  clips 1 each, for 6 / 6 / 6 / 10 wind-column tops). `built.problems` stays 0.
+- **Item 13 marks:** building1 B7 ×8, apex B3 ×8, sized B3 ×8, post-and-beam B3 ×4 (F2, F4) + B5 ×4 (the end rafters). No
+  other piece shares these marks.
+- **Q8 cleats:** Cleat GL6250 at WL1 and WL3 on apex and on sized. Measured 4.31 mm (shortest distance, cleat corner to cap
+  plate) against the approved text's 4.35 mm (item 24, coordinate arithmetic). None on building1 or post-and-beam.
+- **Design Check:** today it runs no cleat checks, so its "not evaluated" count cannot include cleats.
 
 ## F1 plan (option A; build steps 1–7 approved, with the answers above): about 3–4 sessions (Claude's estimate, not a commitment)
 
