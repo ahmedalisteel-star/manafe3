@@ -9,7 +9,10 @@
  *   4. Design… Check (AISC, station by station — the UI, not the engine's speed, is under test) with 3D colours on: the
  *      panel's summary, legend and table must be filled; one rafter edited → "Design results out of date - run Design"
  *      shown; undo → hidden again; Codes "AISC only" kept after close / reopen; the Clashes tab "(4 of 432)" when ticked;
- *   5. Settings › Layout: the nine styles without a layout file disabled; a saved "autorev" → Classic with a status note.
+ *   5. Settings › Layout: the nine styles without a layout file disabled, and Simple (off upstream): 10 (DetailCraft 0.12.1
+ *      merge, user 2026-12-02; was 9); enabled Classic, Ribbon, Toolbox and Drafting (0.12.1's page is a lab page,
+ *      body.shell-lab, upstream FX.692, which also offers Drafting: its layout file is in Manafe3; was 3); a saved
+ *      "autorev" → Classic with a status note.
  * FAILS (exit 1) on any page exception, console error, empty panel or missing element. Start the app first
  * (python manafe3.py, or the engine on 8765 and `node devshell/serve.mjs --port 8000`), then:
  *   node tools/manafe3-ui-smoke.mjs [http://localhost:8000/]
@@ -117,10 +120,10 @@ await step('Design… Check, panel filled, colours, out of date after an edit, b
 
 // Settings › Layout (browser re-check, FAIL 5): the styles with no layout file are disabled; a saved one falls back to
 // Classic with a status note after a reload
-await step('Layouts: the nine without a file disabled', H + `
+await step('Layouts: the nine without a file and Simple disabled', H + `
   const r = [...document.querySelectorAll('input[name="workspace"]')];
   return { all: r.length, disabled: r.filter((x) => x.disabled).map((x) => x.value), enabled: r.filter((x) => !x.disabled).map((x) => x.value) };`,
-(v) => (v.disabled?.length === 9 && JSON.stringify(v.enabled) === JSON.stringify(['standard', 'docked', 'toolbox']) ? [] : ['layout styles not as expected']));
+(v) => (v.disabled?.length === 10 && v.disabled.includes('simple-detailcraft') && JSON.stringify(v.enabled) === JSON.stringify(['standard', 'docked', 'toolbox', 'drafting']) ? [] : ['layout styles not as expected']));
 await run(`localStorage.setItem('cc-workspace', 'autorev');`);
 await send('Page.reload', { ignoreCache: true }); await sleep(8000);
 await step('Layouts: a saved AutoRev → Classic with a status note', `

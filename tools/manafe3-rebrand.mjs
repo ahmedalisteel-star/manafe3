@@ -83,6 +83,11 @@ const EXCEPTIONS = [
   // the label whatever its icon and name, and leaves a disabled one (is-off) alone, so it is idempotent.
   [new RegExp(`<label class="shell-ws-opt"><input type="radio" name="workspace" value="(${OFF_LAYOUTS.join('|')})">( <i class="bi [a-z0-9-]+" aria-hidden="true"></i> <span><span class="shell-ws-name">)([^<]*)</span>`, 'g'),
     '<label class="shell-ws-opt is-off"><input type="radio" name="workspace" value="$1" disabled>$2$3 <span class="shell-hint-text">(not in Manafe3 yet)</span></span>'],
+  // DetailCraft 0.12.1 merge (user 2026-12-02): Save writes <name>.manafe3, not upstream's <name>.detailcraft (0.12 DC.130); Open
+  // still reads .detailcraft and .json. The visible extension `.detailcraft` (not a key like "shell.newhere.app.detailcraft",
+  // not the older `.detailcraft.json`) reads `.manafe3`; then the page's file picker keeps .detailcraft. Idempotent.
+  [/(?<![\w,])\.detailcraft(?![.\w-])|(?<=Untitled|\\u003E|name>)\.detailcraft(?![.\w-])/g, '.manafe3'],
+  ['accept=".manafe3,.json,', 'accept=".manafe3,.detailcraft,.json,'],
 ];
 
 /** The renaming of one file's text (exported for tests/bin/test-manafe3-layouts.mjs). */

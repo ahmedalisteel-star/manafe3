@@ -157,3 +157,45 @@ building1 (the probe as a test: markers, links, marks); the shell Problems panel
 5. **The new Problems panel:** accept it showing the app's Problems sources (F1's included), or keep it off on our page.
 6. **Upstream's elevation-depth test on CRLF checkouts:** fix the test's regex (`\r?\n`, a changed upstream test, recommended)
    or pin `app/view3d.js` to LF with `.gitattributes`.
+
+## Merge record (user decisions 2026-12-02; branch `upstream-merge-0121` from `fast-track`)
+
+**Decisions:** 1 trial branch from `fast-track`; 2 Save `.manafe3` ("Save for 0.10" `<name> (0.10).manafe3`), Open reads
+`.manafe3`, `.detailcraft`, `.json`; 3 IFC export default IFC4, IFC 4.3 selectable; 4 keep `Manafe3_Plate`; 5 the shell
+Problems panel on, with the app's sources (F1's included); 6 `.gitattributes` `app/view3d.js eol=lf` (the upstream test not
+edited). Layouts (approved the same day): 12 -> 13 styles, 9 -> 10 disabled (Simple, disabled by upstream), reference page
+upstream 0.12.1, UI smoke 9 -> 10 disabled and enabled 3 -> 4 (Drafting: 0.12.1's page is a lab page, `body.shell-lab`,
+upstream FX.692; Drafting's layout file is in Manafe3).
+
+**Conflicts (201):** 189 help / language files taken from upstream, then `node tools/manafe3-rebrand.mjs`; README ours,
+platform folders deleted again; imports only in `drawings.js`, `model.js`, `workspace-detailcraft.js` (both sides kept);
+`view3d.js` (2) and `detailcraft.js` (4) by hand: upstream's depth on our x-grid elevations, the depth box writes the
+shown grid's own axis, the file types; `devshell/index.html` (5) upstream's side, then the rebrand (which now also writes
+`.manafe3` in the visible texts and the file input). MANAFE3-CHANGES: 4 rows.
+
+**Old -> new:**
+
+| Run | `fast-track` before (`9f5ddff7` / `3c891cfd`) | after the merge |
+|---|---|---|
+| engine | 370 passed | 370 passed (36 min 45 s) |
+| app files | 26 of 26 | 28 of 28 (+ upstream `test-detailcraft-elevdepth.mjs` 33, + `test-manafe3-merge0121.mjs` 28) |
+| upstream checks | 12 997 + 13 | 12 997 + 13 + 33 |
+| layouts test | 12 styles, 9 disabled | 13 styles, 10 disabled (17 checks) |
+| F1 tests (assemblies 36, attach-ifc 23, attach 44, f1-outputs 51) | pass | pass, the same values |
+| UI smoke | pass; Design 157 s, 352 rows | pass; Design 191 s, 352 rows; layouts 10 disabled, 4 enabled; no page error |
+
+**Elevation depth on building1** (`test-manafe3-merge0121.mjs`): no depth set -> the 7 elevation sheets (A, B, 1-5) byte for
+byte as before; numbered grid 2 at 6 500 mm: 264 -> 791 items; lettered A at 24 500 mm: 332 -> 1 318 items; grids 3 and B
+unchanged; the depth survives save / open; the 3D cut of grid 2 is along x. Negative controls: the depth on the wrong axis is
+refused; a choice without its depth gives 1 000; the same line as a lettered one is cut along y. F1's plates survive save /
+open unchanged (176 links; 4 NOT DESIGNED cleats in the model; the IFC writes 10 = those 4 + the 6 cap plates, counted by
+role after an import).
+
+**The new shell Problems panel on building1 (Building… defaults):** 28 entries, 11 warnings and 17 notes. Of these, 12 come
+from F1 (`manafe3.f1`): item 13 8, not modelled 1, not attached 1, long cleat 1, not drawn 1. The other 16 come from upstream:
+
+| Source | Code (severity) | Text | Count | Members | Real or noise |
+|---|---|---|---|---|---|
+| `detailcraft.autopilot` | `auto.no-profile` (note) | "{mark}: no section to size a connection from." | 16 | the 10 frame columns F1-CA ... F5-CB (`BU 300-800x8 250x12/250x12`) and the 6 wind columns WF1-3, WL1-3 (`BU 300x6 150x8/150x8`) | **A known gap, reported by a tool that must not fix it.** Autopilot's base-plate pass finds 16 columns on the ground with no base plate (building1 has 0 base-plate connections) and cannot size one from a built-up `BU` section. The missing base plates are real but known: F2 adds the base plate geometry (engine steps 2 / 2b are done). The note itself is noise for Manafe3, because Autopilot stays off PEB members (standing rule). No fix now. Not checked: whether the report panel's Autopilot tab listed the same 16 before the merge. |
+
+No error, and no upstream entry about anything other than these 16 columns.
