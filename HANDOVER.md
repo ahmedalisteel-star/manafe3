@@ -41,7 +41,8 @@ haunch; DONE 2026-11-24, approved, `d13ec662`) → **item 17b** (kink flange bra
 **DetailCraft 0.11 MERGED into main 2026-11-30** (user; `0077e3be`, no fast-forward, `upstream-merge-011` at `8f3d02bb`; the branch is kept until the user says to delete it). The merged tree is identical to the branch's (`git rev-parse <commit>^{tree}`: both `678248f5`). Results: "Tests (0.11 in main, 2026-11-30)" below. The user's browser check in Microsoft Edge PASSED: a large real-project IFC opens quickly, edits take about 3 s [user's message 2026-11-30]; the Chrome "Opening…" hang is open item 21.
 **Before every upstream or long-branch merge into main: `docs/pre-merge-checklist.md`** (uncached engine run, UI smoke with the app and engine running, full app suite, re-brand). Until `test-speedup` is merged, main's normal full engine run is the uncached run.
 **NEXT — FAST TRACK to fabrication drawings** (user 2026-11-30), on branch `fast-track` from main, BEFORE the test speed-up, the rest of step 8 and step 9. Goal: drawings that show columns, rafters and all their connection parts.
-**Order (user decision 2026-12-01): F1 (NOW) → DetailCraft 0.12.1 merge (REPORT ONLY first) → item 14 → F2 → F3.** Item 13 option B stays after the fast track (user 2026-11-30). **F1 plan, old → new tables and decisions: `docs/reports/fast-track-f1.md` on branch `fast-track`; read it before any F1 code.** Option B for the top gable girt row was measured and rejected under the "large" rule; **option A chosen (user 2026-12-01)**. The F1 build steps 1–7 and the Q2 lengths with the 302 mm cap are approved (user 2026-12-01; report, "Build steps: the user's answers"). **Build steps 1 (`00c73e10`), 2 (`7260a1ad`), 3 (`1dcc7c5f`), 3b (`c7544d8d`) and 4 + 5 (`bee01c38`) are done. Step 6 (user answers and approvals 2026-12-02; report, "Build step 6 record") is done when its commit is on `fast-track`; next is step 7. No push or merge without the user's word.** **The new s4 values in the report ("s4 re-measured with the foot rule") are approved (user 2026-12-01); the old s4 approval stays VOID.** The user approves after each build step. **At the end of every step: the full engine suite, the full app suite and the UI smoke test (user 2026-12-01).** Before any merge into main: `docs/pre-merge-checklist.md`. The earlier order started with 13(a); that step is closed without a geometry change (open item 13). Items 14 and 13 B are stop-rule steps of their own. The user approves after EVERY step, and every value that would change is reported old → new BEFORE any expected value is edited.
+**F1 DONE (2026-12-02, branch `fast-track`, pushed; NOT merged into main).** Build steps 1 (`00c73e10`), 2 (`7260a1ad`), 3 (`1dcc7c5f`), 3b (`c7544d8d`), 4 + 5 (`bee01c38`), 6 (`9f5ddff7`) and 7 (docs: this record) are done; "F1 — what was built" below. **NEXT (user 2026-12-02): the DetailCraft 0.12.1 merge, REPORT ONLY first** (what changes, what conflicts with Manafe3's changed files, old → new test numbers; no merge until the user approves). Then item 14 → F2 → F3. No merge of `fast-track` into main without the user's word (`docs/pre-merge-checklist.md` first).
+**Order (user decision 2026-12-01): F1 (DONE) → DetailCraft 0.12.1 merge (REPORT ONLY first; NEXT) → item 14 → F2 → F3.** Item 13 option B stays after the fast track (user 2026-11-30). **F1 plan, old → new tables and decisions: `docs/reports/fast-track-f1.md` on branch `fast-track`; read it before any F1 code.** Option B for the top gable girt row was measured and rejected under the "large" rule; **option A chosen (user 2026-12-01)**. The F1 build steps 1–7 and the Q2 lengths with the 302 mm cap are approved (user 2026-12-01; report, "Build steps: the user's answers"). **Build steps 1–7 are done (above). No merge without the user's word.** **The new s4 values in the report ("s4 re-measured with the foot rule") are approved (user 2026-12-01); the old s4 approval stays VOID.** The user approves after each build step. **At the end of every step: the full engine suite, the full app suite and the UI smoke test (user 2026-12-01).** Before any merge into main: `docs/pre-merge-checklist.md`. The earlier order started with 13(a); that step is closed without a geometry change (open item 13). Items 14 and 13 B are stop-rule steps of their own. The user approves after EVERY step, and every value that would change is reported old → new BEFORE any expected value is edited.
 - **Detailing only: no new connection design checks.** A part the engine does not size takes a detailing-rule size and reads NOT DESIGNED on the drawings, BOM, NC and IFC. An engine-sized part keeps its real status (DESIGNED / FAILS / NOT EVALUATED). Drawings stay NOT FOR ISSUE. Reuse DetailCraft.
 - **F1** = field-test 4(a), below. **F2** = step 7 core, geometry only: knee / ridge / splice end plates, base plates, stiffeners, cap plates, the wind-column top clip PL10x150 + 2 × M16, holes, bolts with washers, weld rows, all attached to their member's assembly; items 18, 19 and 20. Parts: F2a part list, F2b parts and outputs, F2c items 18 / 20, F2d item 19, the gap test and closing every clash and gap on building1, building1-apex and TEST-WH-30x45. **F3** = built-up assembly sheets for columns and rafters (upstream `assemblySheet` extended; 7f in `shop.js`).
 - **Rough size (Claude's estimate, not a commitment):** F1 3–4 (as in `docs/reports/fast-track-f1.md`), F2 7–10, F3 5–7 sessions; 14 and 13 B not estimated.
@@ -153,6 +154,84 @@ and G rules TO CONFIRM, ch. 6 / mono-symmetric flexure to be added to ecp205-lrf
 "Design…" in the browser) and step 10 done (2026-11-10). PHASE 4 DONE — NOT FOR ISSUE until the user confirms the open
 items (DG 25, the AISI R table, the ECP K / G rules). The repository is PUBLIC and Apache-2.0 (2026-11-10).
 Next: the user's confirmations; then Phase 5 (connections) as planned.**
+
+## F1 — what was built (fast track, field-test 4(a); 2026-12-01 / 02, branch `fast-track`)
+
+Plan, every old → new table and the user's answers: `docs/reports/fast-track-f1.md` (its "Build step … record" sections).
+All values: V 45 m/s, exposure C, through-fastened roof, AISC; this software's own output, not independently verified; NOT FOR ISSUE.
+
+| Step | Commit | What it did |
+|---|---|---|
+| 1 | `00c73e10` | the engine sets `host_id` on every cleat and cap plate by the foot rule (steel under the whole foot, else no host); PL12 cleats bear on the web (24 move 2 mm) |
+| 2 | `7260a1ad` | option A: the 4 top-row gable-girt cleats on building1 become 302 mm long cleats on the rafter web (`designed` false) |
+| 3 | `1dcc7c5f` | the checks take a cleat's host from `host_id`; no host or a long cleat → NOT EVALUATED, no U |
+| 3b | `c7544d8d` | member check rows resting on no-host cleats carry a note (U unchanged); flange-brace guard test |
+| 4 + 5 | `bee01c38` | the app welds each cleat / cap plate to its host's piece (`m3weldTo`, `app/manafe3/attach.js`); IFC link = IfcRelAggregates, with a role marker |
+| 6 | `9f5ddff7` | NOT ATTACHED / NOT DESIGNED / long-cleat / item 13 / Q8 / NOT DRAWN / missing-clip flags on drawings, BOM, CSV, NC, IFC and Problems; Design rows for NOT EVALUATED and FAILS cleats |
+| 7 | this commit | docs: item 22 closed, this record, the 2026-11-29 decisions, open item 33 |
+
+**Final values (old = before F1, new = after step 6):**
+
+| | building1 | apex | sized | post-and-beam |
+|---|---|---|---|---|
+| Cleats DESIGNED / FAILS / NOT EVALUATED, with brace forces | 196 / 0 / 0 → 166 / 0 / 30 | 186 / 10 / 0 → 160 / 10 / 26 | as apex | 196 / 0 / 0 → 166 / 0 / 30 |
+| Cleats attached / loose; cap plates attached (app) | 0 / 196; 0 → 170 / 26; 6 | 0 / 196; 0 → 170 / 26; 6 | 0 / 196; 0 → 170 / 26; 6 | → 166 / 30; 10 |
+| Part / assembly marks | 51 / 43 → 54 / 51 | 49 / 40 → 51 / 44 | 47 / 39 → 49 / 43 | 63 → 64 (step 6 only) / – |
+| Assemblies | 636 → 460 | 654 → 478 | 638 → 462 | – |
+| Total, kg | 21,411.342 → 21,427.971 | 16,956.239 → 16,969.804 | 16,870.106 → 16,883.671 | – |
+| Clashes (shown), steps 4–6 | 404 (4), unchanged | 524 (14), unchanged | 480 (14), unchanged | – |
+| IFC marker sets `Manafe3_Plate` | 0 → 202 (10 NOT DESIGNED) | 0 → 202 (6) | – | 0 → 206 (10) |
+| Problems (Manafe3 F1 source; `built.problems` 0) | 0 → 12 | 0 → 12 | 0 → 12 | 0 → 11 |
+| Design rows / not evaluated / FAILS (before step 6 → after) | 309 / 0 / 0 → 339 / 30 / 0 | 322 / 0 / 0 → 358 / 26 / 10 | 306 / 0 / 0 → 342 / 26 / 10 | 285 / 0 / 0 → 315 / 30 / 0 |
+| Largest Design ratio (before step 6 → after) | 0.7268, unchanged | 0.8783 → 1.0431 | 0.8965 → 1.0639 | 0.7268, unchanged |
+
+Building1's old marks / weight are the step-1 app (before the long cleats); the apex / sized old cleat values are the
+engine before step 3. "–" = not measured for that layout (post-and-beam came in as a fixture in step 4 + 5). Other approved
+changes: the PL8 cleat weld load 478.43 → 385.83 N/mm on building1 only because the eave-strut cleats are NOT EVALUATED —
+**never use it to reduce a weld** (item 28); unverified Design rows 285 → 315 / 298 → 334 / 282 → 318 / 253 → 283.
+
+**Runs at `9f5ddff7`** (the last code commit; step 7 changed docs only and was not re-run, user 2026-12-02): full engine suite,
+slow tests included, 370 passed, 0 failed; app suite 25 of 25 files (upstream 12,997); UI smoke test passed (exit 0; 636
+members, clashes 432 / 4 shown, Design Check 157 s, 352 rows). Deliberate faults in step 6: 15 of 15 (app), 6 of 6 (engine).
+
+**What F1 changed in the outputs** (detailing only, no new connection design):
+- **Drawings:** the first GA sheet has a NOTES column (NOT FOR ISSUE): NOT ATTACHED marks, the long-cleat note, item 13
+  (roof rod position open, holes may move) and NOT DRAWN.
+- **BOM / CSV:** a plate that is not attached has its own part mark and "NOT ATTACHED - needs detail (item 28)" in its row; a
+  Notes section lists NOT ATTACHED, long-cleat and item 13 lines. Cleats and cap plates ship in their host's assembly.
+- **NC:** comment lines `** NOT ATTACHED…` and `** NOT DESIGNED` on those plates.
+- **IFC:** attached plates are in their host's IfcElementAssembly (IfcRelAggregates); every generated cleat / cap plate has
+  `Manafe3_Plate { Role[, Design NOT DESIGNED] }`; round trips restore every link; pre-F1 files import as before.
+- **Problems:** a separate Manafe3 source: lost links (host gone, foot off), NOT ATTACHED, long cleats, Q8 tight weld (the
+  measured gap), NOT DRAWN, item 13, the NOT MODELLED wind-column top clips.
+- **Design Check:** a row per NOT EVALUATED cleat (no ratio) and per FAILS cleat (U as ratio, the engine's fix option, no resize).
+
+### Field-test decisions (user 2026-11-29, `DECISIONS-2026-11-29.md`), written in at F1 step 7
+
+1. The field-test report and failing test stay in `D:\Manafe3-pending\field-test-TEST-WH-30x45\` (not in git, N12). Done.
+2. Order: 0.11 browser check → 0.11 merged into main → 4(a) as its own step → test speed-up / step 7. **Superseded** by the
+   fast track (user 2026-11-30 / 12-01): 4(a) became F1 on `fast-track`.
+3. 4(a) approved with additions — F1 status:
+   - `host_id` from the engine only, no guessing in the browser: **done** (steps 1, 4).
+   - Old saved files without `m3weldTo` → a Problems entry, never silently loose: **done** as the general NOT ATTACHED entry
+     (step 6), not with the words "cleat not linked to host".
+   - NOT MODELLED Problems entry for the wind-column top clip PL10x150 + 2 × M16: **done** (step 6); the clip itself is F2.
+   - The 4 gable-girt cleats above the wind-column tops: **fixed** as long cleats on the rafter web (option A, step 2; still
+     NOT EVALUATED / NOT DESIGNED). The hard-coded `PL8x100` in `cleatMember`: **fixed** (the engine's profile, step 4).
+   - Marks / BOM / fixtures under the stop rule: **done** (every change reported old → new and approved).
+   - Attach hook only; weld rows stay in step 7 decision 2a: **kept** (weld rows are F2).
+   - NOT DRAWN list on the first GA sheet and in Problems: **done** (step 6).
+   - Test `test-manafe3-assemblies.mjs` into `tests/bin/` with its negative control: **NOT added** (F1's own tests
+     `test-manafe3-attach*.mjs` and `test-manafe3-f1-outputs.mjs` cover the attach; that file, written against the
+     prototype, was not run on F1). Open, for the user's decision.
+4. 4(b) parked until Phase 6; extend upstream `assemblySheet`, no new builtup-sheet.js. Unchanged (F3 follows it).
+5. Engine items: in "Engine open items from the field test" (Open items), unchanged.
+6. What the 20 frame ASD combinations are used for (answer from the code): frame sway under wind
+   (`design/serviceability.py`, the 18 with wind; the rafter vertical check uses unfactored Lr); wind-column top slot lengths
+   (`connections/eave_transfer.py`, every ASD combination, dead load excluded); the end-wall apex deflection (reported, not
+   checked); STAAD `.std` export; the Analysis diagrams. 1.0D and 1.0D+1.0Lr are computed but read by no check. NOT used for
+   strength (LRFD only), foundation reactions (unfactored cases) or the cold-formed deflections (`cfs_checks`' own 3 / 2).
+7. Wait for the user's 0.11 browser check: done (passed in Edge, 2026-11-30).
 
 ## Phase 5 plan (approved 2026-11-10)
 
@@ -2075,7 +2154,12 @@ manafe3.py starts both (stdlib only; runs `uv sync` on first use)
    - **Likely cause, NOT confirmed** (no console output was captured): the attached extension or a stored file permission [user's message 2026-11-30].
    - **Code:** upstream's `app/host.js`. Recent files awaits `queryPermission` / `requestPermission` (lines 324–326) while the row shows `shell.recent.opening` (line 1891); Import IFC uses `showOpenFilePicker` (line 450), which is a different step, so its hang may have another cause. [code read at `0077e3be`; the merge's changes to `host.js` do not touch these lines: git diff `aad723da..0077e3be`]
    - **Not the IFC reader:** headless Chrome with the file given to the app's file input (no picker, no stored handle) imported a 4.42 MB real-project IFC in 0.7 s on `8f3d02bb` and 0.9 s on `aad723da`, with no console error [session measurement 2026-11-30, scratch script not kept]. It does not test the picker or Recent files.
-22. **A cleat with no supporting steel can read DESIGNED — fix in F1** (user 2026-12-01). **Required: no host → NOT EVALUATED,
+22. **CLOSED by F1 (2026-12-02; steps 1–6, `00c73e10` … `9f5ddff7`; "F1 — what was built").** No cleat without steel under
+   its whole foot reads DESIGNED: it has no host and reads NOT EVALUATED with no U (building1 30, apex and sized 26,
+   post-and-beam 30); the 4 long cleats have a host and still read NOT EVALUATED; the app leaves every no-host cleat loose
+   and flags it NOT ATTACHED on the BOM, CSV, NC, GA and Problems; Design Check counts and shows each one. The details of those
+   cleats stay open as item 28 (F2). Record kept below.
+   **A cleat with no supporting steel can read DESIGNED — fix in F1** (user 2026-12-01). **Required: no host → NOT EVALUATED,
    never DESIGNED.**
    - **Cause:** `joints.py` takes the NEAREST primary member within `HOST_TOL` (1000 mm) as a cleat's host, and the cleat
      check (`cleats.py`) does not test whether there is steel under the cleat's foot.
@@ -2209,6 +2293,10 @@ manafe3.py starts both (stdlib only; runs `uv sync` on first use)
    1.0101 / 1.0020; sized 1.0639 / 1.0369 / 1.0183). They show as FAILS rows in Design Check with the engine's fix option ("a
    PL10 cleat (J2.2b max 8 mm) → U … at 8 mm"); the model is not resized (N11). Candidate fix: PL10 with an 8 mm fillet at those
    brace points. Not independently verified. The 386 N/mm PL8 weld load must never be used to reduce a weld (item 28).
+33. **Design Check runs the building analysis a second time for the flange-brace cleat forces — reuse the one it has; no fix
+   now** (user 2026-12-02). F1 step 6's FAILS rows (`design_run.cleat_fail_rows`) call `analyse_building` again for
+   `building_stability_braces`. Cost: UI smoke Design Check 125 → 157 s, `test_check_building_1` 222 → 393 s. Fix later: pass
+   the analysis Design Check already has; an identical-rows test is required (as the `cfs_checks._column_Pr` speed item).
 
 **Engine open items from the field test — do NOT fix yet** (user 2026-11-29, the last one 2026-11-30). Sources: [D5] = `DECISIONS-2026-11-29.md` item 5; [5A] / [5B] / [5C] = `REPORT.md` section 5, both in the field-test folder named under "Next task". The [5A] ratios use an ASSUMED wind (V 45 m/s, exposure C; REPORT's introduction).
 - **Blank roof panel:** it silently applies the strict uplift rule to 466 members [D5; 5C row 23]. Proposal: a required input with through-fastened pre-selected; the R table stays VERIFIED False until the user confirms it [D5].
