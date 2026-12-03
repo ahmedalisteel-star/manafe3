@@ -78,6 +78,23 @@ every build step, and each run costs ~37 min today. Conditions:
 
 Do not merge it into main before the `fast-track` merge.
 
+**Result (user decision 2026-12-03: merge on a trial branch; done):** `speedup-trial` = `fast-track` + `origin/test-speedup`
+(merge `4c76ae85`), then fast-forwarded into `fast-track`.
+
+| | Old (`fast-track` before) | New |
+|---|---|---|
+| Engine tests | 370 passed | **381 passed** (+10 `test_analysis_cache.py`, +1 slow apex test) |
+| Uncached (`--no-cache`, 3 jobs) | 2 205 s, single process, at `dfb23efd` (2026-12-02) | **381 passed, 3 032 s** (2026-12-03) |
+| Cached, cold cache (3 jobs) | - | **381 passed, 2 167 s** |
+| Per-file results, uncached vs cached | - | identical in all 48 files |
+| Control (e) cached = fresh solve | laptop only | **passed here in both runs** (240 s / 120 s) |
+
+Largest cached gains, in files whose analyses become cache hits: `test_baseplates.py` 217 -> 6 s,
+`test_welds.py` 159 -> 6 s, `test_apex_haunch.py` 157 -> 5 s, `test_brace_axial.py` 343 -> 82 s. **The cached suite is
+36 min, not the estimated 8-14 min:** `test_design_run.py` (1 391 s) and the other `monkeypatch` tests solve fresh by
+design (conftest guard), and this PC ran slower today than on 2026-12-02 (the uncached 3-job run took longer than
+yesterday's single-process run; see section 2 on the CPU clock). A warm-cache run was not measured.
+
 ---
 
 ## 2. Design Check timing (UI smoke 191 s → 373 s)
@@ -213,9 +230,9 @@ projection and the grout (D6).
 
 ### 3.6 Decisions F2a needs on this table
 
-- **D1** Flush plate height: the projection beyond each flange.
-- **D2** End-plate hole for M24: 27 (engine, memory) or 26 (BSA-pub d + 2).
-- **D3** Washer standard and size under head and nut (N10 says 1 + 1).
+- **D1** Flush plate height: **closed 2026-12-03, = member depth** (section 4).
+- **D2** End-plate hole for M24: **closed 2026-12-03, 27** (AISC J3.3M, VERIFIED False until the page is confirmed).
+- **D3** Washer standard: **closed 2026-12-03, one ISO 7089 under the ISO 4032 nut** (section 4).
 - **D4** Anchor holes: DG 1 Table 2.3 (39.7 / 33.3) or BSA-pub d + 4 (24 / 20).
 - **D5** Plate washer for the wind-clip long slots: size and thickness.
 - **D6** Anchor rod length: embedment (blank without a pedestal), projection (BSA-pub 75), grout (BSA-pub 25, engine 50).
@@ -225,35 +242,42 @@ projection and the grout (D6).
 
 ---
 
-## 4. N10 bolt lengths (draft for approval)
+## 4. N10 bolt lengths (redone with the user's decisions of 2026-12-03)
 
-**Rule (N10 plus Claude's arithmetic, VERIFIED False):** L ≥ grip + washer under the head + washer under the nut + nut
-height + 2 thread pitches of projection. Round up to 5 mm. Use ISO 4014 (partly threaded) where that length exists for
-the size, otherwise ISO 4017 (fully threaded). The thread is in the shear plane anyway (the engine checks "threads
-included").
+**User decisions 2026-12-03, VERIFIED False until the user confirms the AISC page (as item 9.2):**
+- M24 end-plate hole **27** (AISC 360 J3.3M). Closes D2.
+- Flush end-plate height = **the member depth**. Closes D1.
+- Bolts ISO 4014 / ISO 4017, grade 8.8, with an **ISO 4032 nut** and **one ISO 7089 washer under the nut** (none under the
+  head). Closes D3.
+- Length = grip + washer + nut + at least 2 threads, **rounded up to 5 mm**.
 
 **Inputs from memory (VERIFIED False):**
 
-| Size | ISO 7089 washer t | ISO 4032 nut m | Pitch |
+| Size | ISO 7089 washer t | ISO 4032 nut m | Pitch (2 threads) |
 |---|---|---|---|
-| M16 | 3 | 14.8 | 2 |
-| M20 | 3 | 18 | 2.5 |
-| M24 | 4 | 21.5 | 3 |
+| M16 | 3 | 14.8 | 2 (4) |
+| M20 | 3 | 18 | 2.5 (5) |
+| M24 | 4 | 21.5 | 3 (6) |
 
-If the pretensioned assemblies are to be EN 14399 (HR) sets, washer and nut heights differ and every length must be
-redone. That is part of D3.
+| Joint type | Bolt | Grip (plies) | Washer | Nut | 2 threads | Sum | **L new** | L old (draft 8af012fa) |
+|---|---|---|---|---|---|---|---|---|
+| Knee (end plate to column flange) | M24 8.8 | 18 + 10 = 28 | 4 | 21.5 | 6 | 59.5 | **60** | 65 |
+| Rafter splice, ridge building1 (plate to plate) | M24 8.8 | 18 + 18 = 36 | 4 | 21.5 | 6 | 67.5 | **70** | 75 |
+| Ridge apex (plate to plate) | M20 8.8 | 15 + 15 = 30 | 3 | 18 | 5 | 56 | **60** | 60 |
+| Wind-column top clip to wind-column web | M16 8.8 | 10 + 6 = 16 | 3 | 14.8 | 4 | 37.8 | **40** | 45 |
+| Same, with a plate washer on the slot (D5, size still blank; 8 mm shown as an example) | M16 8.8 | 16 + 8 = 24 | 3 | 14.8 | 4 | 45.8 | **50** | 50 |
+| Anchor rods M20 / M16 | rod, not a bolt | - | - | - | - | - | **blank (D6)** | blank |
+| Purlin / girt cleat bolts M12 (already in the BOM) | - | - | - | - | - | - | not F2 | - |
 
-| Joint type | Bolt | Grip (plies) | Washers | Nut | Projection | Sum | **L** |
-|---|---|---|---|---|---|---|---|
-| Knee (end plate to column flange) | M24 8.8 | 18 + 10 = 28 | 2 × 4 | 21.5 | 6 | 63.5 | **65** |
-| Rafter splice, ridge building1 (plate to plate) | M24 8.8 | 18 + 18 = 36 | 2 × 4 | 21.5 | 6 | 71.5 | **75** |
-| Ridge apex (plate to plate) | M20 8.8 | 15 + 15 = 30 | 2 × 3 | 18 | 5 | 59 | **60** |
-| Wind-column top clip to wind-column web | M16 8.8 | 10 + 6 = 16 | 2 × 3 | 14.8 | 4 | 40.8 | **45** without a plate washer; **+ plate washer t (D5)**, e.g. 8 → 48.8 → **50** |
-| Anchor rods M20 / M16 (frame / wind-column bases) | rod, not a bolt | plate 12 + plate washer 7.9 / 6.3 + nut | — | — | — | — | **blank (D6)** |
-| Purlin / girt cleat bolts M12 (already in the BOM: 336 nuts, 336 washers) | — | — | — | — | — | — | not F2; unchanged |
+ISO 4014 (partly threaded) or ISO 4017 (fully threaded): whichever is made in that length; the engine checks the thread
+in the shear plane ("threads included"), so either is covered.
 
-**Checks for the build (no numbers yet):** count L against the grip in the 3D bolt solids (head, washer, plies, washer,
-nut). Negative control: a bolt one size shorter must fail the projection check.
+**Flush plate height = member depth, applied (Claude's arithmetic):** rafter splice (normal cut) **320**; building1 ridge
+320 (the vertical cut through the 1:10 rafter makes the section 320 / 0.995 = 321.6 deep in the plate; **question:** 320
+or 321.6 -> 325?); apex end-frame ridges 470 (472.4 on the cut; same question).
+
+**Checks for the build:** L against the grip in the 3D bolt solids (head, plies, washer, nut); negative control: a bolt
+5 mm shorter must fail the 2-thread projection.
 
 ---
 
