@@ -1,0 +1,282 @@
+# F2 preparation — report only (2026-12-03)
+
+NOT FOR ISSUE. No code changed, nothing merged. Branch `fast-track` at `a94d3be7`. Sources: the engine run on
+`fixtures/manafe3/building1-sized.json` and `building1-apex.json` (scratch script outside the repo, same functions the
+engine tests call), the `origin/test-speedup` branch, HANDOVER, and the user's BIMSteelAuto public copy
+(`bimsteelauto-public`, read-only).
+
+**Summary**
+1. `test-speedup` merges cleanly. Recommendation: merge it into `fast-track` before F2a, on a trial branch, with one
+   uncached and one cached suite run that must agree (section 1).
+2. The Design Check slowdown is **not a code change**: the engine and `design.js` are byte-identical from `9f5ddff7` to
+   `a94d3be7`. Measured today with nothing else running: 346 / 234 s (one server, twice) and 319 s (fresh server). The CPU
+   ran at 77–126 % of its 1.9 GHz base clock, mean 89.5 %. So it is the machine's speed state plus in-process caches,
+   not a slowdown in the code. Item 33's second analysis is about a third of every run (section 2).
+3. Draft N9 table: section 3. Every value has a source; **every VERIFIED is False**. 5 conflicts or blanks need your
+   decision before F2a.
+4. Draft N10 bolt lengths: section 4, rule plus one length per joint type, for your approval.
+5. What to bring from A1–A12 / B1–B9: section 5. The lists are not on this PC, so it gives topics, not numbers.
+
+---
+
+## 1. The `test-speedup` branch
+
+**What it is** (`origin/test-speedup`, 2 commits on top of `aad723da` = main 2026-11-24; its own record is
+`docs/reports/test-speedup.md` on that branch):
+
+| Commit | Content |
+|---|---|
+| `1fd3e84b` | the analysis cache + parallel test files (14 files, +919 / −59) |
+| `5777d6f9` | report only: `docs/reports/items-13-14.md` (open items 13 and 14, options compared) |
+
+- `engine/analysis/analysis_cache.py` (new): `analyse_building` goes through `analysis_cache.cached(...)`. The key is a
+  sha256 of two things: a code fingerprint and the canonical JSON of every input. The fingerprint covers every
+  `engine/**/*.py` except tests, `uv.lock`, Python, and the numpy / scipy / PyNiteFEA / bimsteelauto / ecp205-lrfd
+  versions. One pickle per key in `.cache/analysis` (git-ignored), with a lock per key. **The cache is off unless
+  `MANAFE3_ANALYSIS_CACHE` is set.** Only the test runner sets it; the app never does.
+- `engine/tests/conftest.py` (new): the cache is OFF for any test that uses `monkeypatch` or is marked `no_analysis_cache`.
+- `engine/tests/test_analysis_cache.py` (new, 10 tests, negative controls (a)–(e)); `test_apex_haunch.py` + 1 slow test.
+- `tools/run-tests-by-file.py`: `--jobs` (default 3), a free-memory gate, longest-first order, `--no-cache`.
+- `start-work.ps1`, `end-work.ps1`: `-NoCache`; `pyproject.toml` marker; `.gitignore` `.cache/`.
+
+**Conflicts with `fast-track`:** none. `git merge-tree` of `fast-track` (`a94d3be7`) and `origin/test-speedup` gives a
+clean tree with no conflicted file. `fast-track` has not touched any of the 14 files since `aad723da`. Some changes
+overlap in meaning without conflicting; watch these:
+- 4 test files on `fast-track` use `monkeypatch`: `test_cleat_checks.py`, `test_cleat_hosts.py`, `test_design_run.py`
+  and `test_joints.py`. The conftest turns the cache off for those tests, so they solve fresh, as today.
+- F1's Design Check calls `analyse_building` twice (open item 33). In a cached suite run the second call is a cache hit,
+  so **the suite would hide item 33's cost**. The app and the UI smoke never use the cache, so the UI timing still shows it.
+- The slow apex test the branch adds has never run here; it would run for the first time.
+
+**Engine suite time:**
+
+| | Tests | Time | Source |
+|---|---|---|---|
+| Before the branch (its baseline) | 310 passed | 2 480 s (41 min) | branch report, ENG04-PC 2026-11-24 |
+| Today, `fast-track`, single process, no cache | 370 passed | **2 205 s (36 min 45 s)** | measured at `dfb23efd`, ENG04-PC, 2026-12-02 |
+| After the merge, cached runner, `--jobs 3` | 370 + 10 + 1 = **381** expected | **~8–14 min, estimate only** | the branch's estimate for 310 tests. Not measured on `fast-track`. F1 added analyses, so treat it as "roughly a third". |
+| After the merge, `-NoCache` | 381 | ~2 205 s plus the new tests (control (e) solves twice: 157 s cold in the branch report) | estimate |
+
+**Risk to the test results (cached vs uncached):**
+- A cached run checks the same numbers only if the key catches every change. The branch's mutation check proves the
+  controls catch a broken key: forcing `input_hash` constant made 4 tests fail, and forcing `code_fingerprint` constant
+  made 2 fail.
+- What the key cannot see: a monkeypatched function (the conftest guard handles it, not the key), and a library changed
+  inside `.venv` without a version change (only an uncached run catches that).
+- Control (e), "cached = fresh solve, value for value", passed in the branch report: 157 s cold, 53 s warm. It has not
+  been rerun on `fast-track`.
+- The rule is already written (user 2026-11-25; `docs/pre-merge-checklist.md` step 1): a fully uncached run before any
+  upstream merge into main, and once a week.
+
+**Recommendation: merge it into `fast-track` before F2a, as its own small step.** F2 runs the full engine suite after
+every build step, and each run costs ~37 min today. Conditions:
+1. Do it on a trial branch from `fast-track`.
+2. Run the suite twice, `-NoCache` and cached. Both must give 381 passed with the same per-file results.
+3. Run control (e) here.
+4. Move the branch's "For HANDOVER" notes into HANDOVER (the branch does not edit HANDOVER).
+5. Item 33 stays open, and its cost stays visible in the UI smoke.
+
+Do not merge it into main before the `fast-track` merge.
+
+---
+
+## 2. Design Check timing (UI smoke 191 s → 373 s)
+
+**Code path:** the engine (`engine/`, `pyproject.toml`, `uv.lock`) and `app/manafe3/design.js` have no diff between
+`9f5ddff7`, `dfb23efd` and `a94d3be7`. The only change in the Design path is the weight label text in `design-ui.js`.
+The `.venv` was last changed 2026-12-01 (markdown-it); numpy 2.5.1 and scipy 1.18.0 are unchanged.
+
+**Measured today** (`POST /peb/design` with the exact body the UI sends, captured from the live page: AISC, prismatic,
+V 45 m/s, exposure C, check; polled every 1 s; no other app, test or smoke running):
+
+| Run | Total | Main frames | Wind columns … eave struts | Cleats with the flange-brace forces (item 33's second analysis) | Rows |
+|---|---|---|---|---|---|
+| A: server already up, 1st Design | 346.2 s | 141.4 s | 88.7 s | 114.0 s | 352 |
+| B: same server, straight after | 234.4 s | 121.9 s | **5.5 s** | 105.9 s | 352 |
+| C: fresh server, 1st Design | 318.7 s | 126.0 s | 87.8 s | 103.8 s | 352 |
+
+**Machine during run C** (Windows performance counters, every 5 s): Intel i7-8665U (4 cores, laptop class), Balanced
+power plan, on mains power. The processor ran at **77–126 % of its 1.9 GHz base clock, mean 89.5 %**: turbo only in
+the first 10 s and for one 25 s burst. Processor utility averaged 37 %, i.e. mostly one busy core. Free memory was
+about 7 GB of 16.
+
+**Reading:**
+- **Not a real slowdown in the code**: no code in the Design path changed between the 191 s run and the 373 s run.
+- **Cause:** the machine's speed state. At ~1.7 GHz average with almost no turbo, a cold Design takes 320–350 s today,
+  close to the 373 s smoke. That points to clock speed (power or thermal limit), not to other programs; nothing else was
+  running. I cannot show what clock the 191 s run had, because it was not sampled. That cannot be closed now.
+- **Run-to-run spread within one server:** run B's second phase took 5.5 s instead of ~88 s. The engine's in-process
+  `lru_cache` of cold-formed section properties (`engine/design/cfs_section.py`) was warm. The UI smoke always starts a
+  fresh server, so it always pays the cold cost (runs A and C).
+- **Negative control:** the row count is the same in all three runs (352), so the slow runs did no extra work. (Only the
+  count is compared, not the values.)
+- **Link to open item 33:** the second `analyse_building` ("Cleats with the flange-brace forces") is **104–114 s of every
+  run, 30–45 %**. That is the largest single saving available. Item 33 recorded 125 → 157 s (+32 s) on a faster day. The
+  phase scales with the machine, so the fix (pass the analysis Design Check already has, plus an identical-rows test) is
+  worth ~100 s per Design on this PC today. No change proposed now. Item 33 stays "no fix now" (user 2026-12-02).
+- **For the next smoke run:** if timing matters, set the power plan to High performance (needs your OK: it is a system
+  setting) or compare against a cold `/peb/design` run on the same day instead of a figure from an earlier day.
+
+---
+
+## 3. N9 detailing table (draft for approval)
+
+**Rules for this table:**
+- **Engine** = computed by the engine's checks on the fixture (endplates / bases / welds). It is the engine's design
+  result, not checked by an independent source here.
+- **Engine rule** = a detailing default in the engine. These are Claude's rules, accepted by you in steps 3–5; they are
+  not from a document.
+- **User** = your decision (date given).
+- **BSA-pub** = your public BIMSteelAuto copy, `bimsteelauto/detailing.py` (byte-identical to the pinned 0.15.4 copy in
+  `.venv`). Its `end_plate_layout`, `base_plate_layout` and `PlateLayout` defaults are function defaults, not code values.
+- **Memory** = transcribed from memory.
+- **VERIFIED is False on every row.** No value here has an independent source. The BSA-pub rows come from a document
+  you gave, but they are function defaults, so I did not mark them True; that is your call.
+- **Blank** = no source; the part stays NOT MODELLED until you give a value (N9).
+
+Also checked: in the public copy, `endplate.py` and `baseplate.py` match the pinned library line for line (CR/LF
+ignored). `bolts.py`, `welds.py` and `anchors.py` differ by 7 / 206 / 16 lines; the public copy says version 0.1.0 and
+the engine pins 0.15.4. The engine uses the pinned copy.
+
+### 3.1 End plates (all S355, Fy 355; bolts 8.8 pretensioned bearing-type, threads included)
+
+| Joint (both fixtures unless named) | Count | Config | Bolts | Plate t × bp | Gauge g | Rows (pfo / pfi, de, pb) | Section at the joint | Source |
+|---|---|---|---|---|---|---|---|---|
+| Knee (F1…F5, A and B) | 10 | 4E extended both flanges | 4 × M24 8.8 per side (8) | 18 × 250 | 100 | pfo 40, pfi 40, de 36, extension 76 | rafter d 495, bf 200, tf 10, tw 6; cut cos 0.995 | Engine (t, bolt); Engine rule (bp = bf + 50, g 100 for ≤ M24, pf = max(40, d + 12), de 1.5 d) |
+| Rafter splice | 10 | flush 4-bolt | 4 × M24 per side | 18 × 250 | 100 | pf 40, pb 72 (3 d) | d 320, bf 200, tf 10, tw 6; normal cut | Engine; Engine rule; Yp **DG 16 flush from memory, TO CONFIRM** |
+| Ridge, building1 (F1…F5) | 5 | flush 4-bolt | 4 × M24 | 18 × 250 | 100 | pf 40, pb 72 | d 320, cut cos 0.995 | Engine; Engine rule; DG 16 from memory |
+| Ridge, apex, end frames (F1, F5) | 2 | flush 4-bolt | 4 × M20 | 15 × 250 | 100 | pf 40, pb 60 | haunch d 470 | Engine; Engine rule; DG 16 from memory |
+| Ridge, apex, interior (F2, F3, F4) | 3 | 4E | 4 × M20 per side | 15 × 250 | 100 | pfo 40, pfi 40, de 30, extension 70 | haunch d 470 | Engine; Engine rule |
+
+Engine check status: 25 joints DESIGNED in both fixtures.
+
+**Plate height, derived by Claude's arithmetic (VERIFIED False; the engine does not output a height):**
+- 4E plate: d / cos + 2 × extension. Knee: 495 / 0.995 + 152 = **649.5 → 650**. Apex ridge: 470 / 0.995 + 140 =
+  **612.4 → 615** (rounding up to 5 is my suggestion).
+- Flush plate: **blank.** Neither the engine nor BSA-pub gives the plate's projection beyond the flange. Decision needed
+  (D1).
+
+**Outline:** a plain rectangle (BSA-pub `COVERAGE_GAPS`: clipped corners and shaped extensions are not given). User
+decision needed only if you want shaped corners.
+
+**HANDOVER drift (no change made):** HANDOVER 2026-11-12 says "plate 18, frame bases 375 × 300", and interior-knee
+stiffeners 16 mm. The engine today gives 18 (same), **370 × 250** (frame bases) and **15** (interior-knee stiffeners).
+The newer step 2b / step 4 sizing comes from the plate stock list 12, 15, 16, 18, …. The table uses today's engine.
+
+### 3.2 Holes, edge distances, washers
+
+| Item | Value | Source | Note |
+|---|---|---|---|
+| End-plate hole M24 | **27** | Engine `endplates.HOLE`, **memory** ("TO CONFIRM") | **Conflict (D2):** BSA-pub `end_plate_layout(hole_clearance=2.0)` gives **26** |
+| End-plate hole M20 | 22 | Engine `HOLE`, memory; BSA-pub d + 2 = 22 | the two agree; still memory / default |
+| Hole M16 (wind clip, wind column web) | 18 | Engine `HOLE`, memory; BSA-pub d + 2 = 18 | the two agree |
+| Minimum edge distance (Table J3.4M) | M24 30, M20 26, M16 22 | Engine `EDGE_MIN`, **memory** | used only as minimums |
+| Actual edge, plate side (bp − g) / 2 | 75 | Engine (geometry) | ≥ 30 |
+| Actual edge, extension (de) | 36 (M24 knee), 30 (M20 apex ridge) | Engine rule 1.5 d | = J3.4M minimum + 6 / + 4 |
+| Column flange edge (bf − g) / 2 | 50 | Engine | ≥ 30 |
+| Wrench clearances (web, flange weld) | 42 / 32 needed ≥ 25.8 | Engine rule (nut corner + 5) | nut corner size from memory |
+| Washers under bolt head and nut (end plates, clip) | 1 + 1 (N10) | User (N10) | **washer standard and size blank (D3)** |
+| Anchor-rod hole M20 / M16 | **39.7 / 33.3** | Engine `DG1_TABLE_2_3` (DG 1 Table 2.3 copied from the upstream app, **not read from the printed guide**) | **Conflict (D4):** BSA-pub `base_plate_layout(hole_clearance=4.0)` gives 24 / 20 |
+| Anchor plate washer M20 / M16 | 63.5 × 7.9 / 50.8 × 6.3, **welded to the base plate** | Engine DG 1 table (as above); welding: User 2026-11-11 | 1 per rod (`washers: 1`) |
+| Wind-clip slot | vertical, 76 / 77 mm (quarter columns), 136 mm (ridge columns); beyond 2.5 d → "long slot with plate washer, TO CONFIRM" | Engine step 5d; slot rule = Claude's, TO CONFIRM (item 14) | **plate washer size blank (D5)**; N8 says the engine models them |
+
+### 3.3 Base plates (both fixtures identical)
+
+| Base | Count | Plate (N × B × t) | Rods | Spacing (along d × across) | Clearance c | Layout | Source |
+|---|---|---|---|---|---|---|---|
+| Frame columns (F1…F5, A and B; section d 320, bf 200, tf 10, tw 6) | 10 | **370 × 250 × 12**, S355JR | 4 × M20 ISO 4.6 headed | 80 × 100 | 45 | inside the flanges | Engine (t; status PLATE DESIGNED, ANCHORS NOT EVALUATED, N13); Engine rules (c = washer/2 + 8 + 5 → 5, s ≥ 4 d and washer + 10, plate = footprint + 25 each side) |
+| Wind columns WF1-3, WL1-3 (d 316, bf 150, tf 8, tw 6) | 6 | **370 × 200 × 12** | 4 × M16 ISO 4.6 headed | 65 × 90 | 40 | inside | Engine; Engine rules |
+
+**Anchor rod length: blank.** There is no pedestal, so the embedment is not evaluated (N13). BSA-pub defaults: projection
+75, grout 25. **Conflict:** the engine's weld settings use grout **50**. The rod length needs the embedment, the
+projection and the grout (D6).
+
+### 3.4 Stiffeners, cap plates, wind-column top clip
+
+| Part | Where | Size | Weld | Source |
+|---|---|---|---|---|
+| Column transverse stiffener pair at both rafter flange levels | end-frame knees F1, F5 (4) | **PL12**, bs 90, length 469.2 (full depth between flanges) | to the flanges 5 fillet, to the web 5 fillet (both double) | Engine (J10.7, t 7.2 needed, stock 12); width rule floor5((bf − tw)/2 − 5) = Engine rule; **J10.8 reading is Claude's** |
+| Same, interior knees F2, F3, F4 | 6 | **PL15**, bs 90, length 469.2 | to the flanges **10** fillet (U 0.94), to the web 5 | Engine (t 13.5 needed) |
+| Panel-zone diagonal stiffener pair | interior knees (6) | **PL12**, bs 90, θ 44.9° | ends 5 fillet, along the web 5 (continuity) | Engine (As 622 mm², panel U 1.25 without it) |
+| Stiffener corner clip | all stiffeners | 20 | — | Engine rule (`stiffener_clip` 20, Claude's) |
+| End-plate stiffeners (4ES / 8ES) | none on building1 or apex | — | — | Engine: no 4ES / 8ES chosen |
+| Wind-column cap plate | 6 | **PL10** × 190 × 356 (model) | **blank: NOT DESIGNED** (F1 note) | Thickness: **User CONFIRMED 2026-11-05**; 190 × 356 = the generator's geometry (no source) |
+| Wind-column top clip | 6 | **PL10 × 150** S355, height **blank**; 2 × M16 8.8 at 70 pitch, 40 from the edge in the force direction; to the wind-column web | 5 fillet both sides along the clip width, to the rafter bottom flange | Engine step 5d (U ≤ 0.50); "PL10 × 150, 40 edge, 2 × M16 to the web" = **Claude's TO CONFIRM batch**; step 5d approved as done by the user 2026-11-17 |
+
+### 3.5 Welds (E70XX; a fillet over 12 mm becomes CJP)
+
+| Joint | Flanges to end plate | Web to end plate | Source |
+|---|---|---|---|
+| Knee, splice, ridge (all 25) | **8** double fillet (U 0.87 at F1-KA) | **5** double fillet (tension zone 88 mm long, then shear) | Engine (full strength 0.9 Fy bf tf; Table J2.4 minimum 5 / 3) |
+| Column to base plate (all 16) | 5 double fillet, both faces of both flanges | 5 double fillet, both faces of the web | Engine (`welds.bases`, DESIGNED); bearing without milling ≤ 50 mm **TO CONFIRM** |
+| Shop minimum leg | 5 | — | Engine rule (`shop_min_leg`, accepted 2026-11-12) |
+
+### 3.6 Decisions F2a needs on this table
+
+- **D1** Flush plate height: the projection beyond each flange.
+- **D2** End-plate hole for M24: 27 (engine, memory) or 26 (BSA-pub d + 2).
+- **D3** Washer standard and size under head and nut (N10 says 1 + 1).
+- **D4** Anchor holes: DG 1 Table 2.3 (39.7 / 33.3) or BSA-pub d + 4 (24 / 20).
+- **D5** Plate washer for the wind-clip long slots: size and thickness.
+- **D6** Anchor rod length: embedment (blank without a pedestal), projection (BSA-pub 75), grout (BSA-pub 25, engine 50).
+- **D7** Wind-column top clip height, and its TO CONFIRM batch.
+- **D8** Cap plate weld size, and the cap plate 190 × 356 outline.
+- Every row above: approve, or give the value.
+
+---
+
+## 4. N10 bolt lengths (draft for approval)
+
+**Rule (N10 plus Claude's arithmetic, VERIFIED False):** L ≥ grip + washer under the head + washer under the nut + nut
+height + 2 thread pitches of projection. Round up to 5 mm. Use ISO 4014 (partly threaded) where that length exists for
+the size, otherwise ISO 4017 (fully threaded). The thread is in the shear plane anyway (the engine checks "threads
+included").
+
+**Inputs from memory (VERIFIED False):**
+
+| Size | ISO 7089 washer t | ISO 4032 nut m | Pitch |
+|---|---|---|---|
+| M16 | 3 | 14.8 | 2 |
+| M20 | 3 | 18 | 2.5 |
+| M24 | 4 | 21.5 | 3 |
+
+If the pretensioned assemblies are to be EN 14399 (HR) sets, washer and nut heights differ and every length must be
+redone. That is part of D3.
+
+| Joint type | Bolt | Grip (plies) | Washers | Nut | Projection | Sum | **L** |
+|---|---|---|---|---|---|---|---|
+| Knee (end plate to column flange) | M24 8.8 | 18 + 10 = 28 | 2 × 4 | 21.5 | 6 | 63.5 | **65** |
+| Rafter splice, ridge building1 (plate to plate) | M24 8.8 | 18 + 18 = 36 | 2 × 4 | 21.5 | 6 | 71.5 | **75** |
+| Ridge apex (plate to plate) | M20 8.8 | 15 + 15 = 30 | 2 × 3 | 18 | 5 | 59 | **60** |
+| Wind-column top clip to wind-column web | M16 8.8 | 10 + 6 = 16 | 2 × 3 | 14.8 | 4 | 40.8 | **45** without a plate washer; **+ plate washer t (D5)**, e.g. 8 → 48.8 → **50** |
+| Anchor rods M20 / M16 (frame / wind-column bases) | rod, not a bolt | plate 12 + plate washer 7.9 / 6.3 + nut | — | — | — | — | **blank (D6)** |
+| Purlin / girt cleat bolts M12 (already in the BOM: 336 nuts, 336 washers) | — | — | — | — | — | — | not F2; unchanged |
+
+**Checks for the build (no numbers yet):** count L against the grip in the 3D bolt solids (head, washer, plies, washer,
+nut). Negative control: a bolt one size shorter must fail the projection check.
+
+---
+
+## 5. What F2a needs from your A1–A12 / B1–B9
+
+The lists are on the laptop. HANDOVER line 50 only names them, and no file on this PC defines them. So these are the
+topics F2a must have decided. Bring every item of A1–A12 / B1–B9 that covers one of them:
+
+1. The N9 table approval: every row of section 3, and D1–D8.
+2. N10: the bolt-length rule, ISO 4014 or 4017, and the washer / nut standard (D3).
+3. Plate materials: end plates and stiffeners S355 (engine Fy 355), base plates S355JR, the clip S355. Confirm or change.
+4. Part marks and assembly attachment for the new plates and bolts. F2a is the part list, and F1's marking rules (the
+   assembly mark of the host member) would extend to them.
+5. What a part with no approved size shows: NOT MODELLED plus a Problems entry (N9), as for the clip today.
+6. Holes: drilled or punched, any tolerance note, and whether slots appear on single-part sheets (step 7 decision 3:
+   DSTV slot syntax VERIFIED False).
+7. Weld presentation: symbols on assembly sheets, or a weld list only (F2 "weld rows").
+8. Items 18, 19 and 20 scope for F2c / F2d, if any of A / B speaks to them.
+
+---
+
+## Not closed by this report
+
+- What clock speed the 191 s smoke ran at (not sampled then).
+- Whether the cached suite gives 381 passed on `fast-track` (not run: report only).
+- Every N9 / N10 value: VERIFIED False until checked against an independent source or your documents.
