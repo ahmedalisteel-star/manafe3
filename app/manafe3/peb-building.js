@@ -22,6 +22,7 @@
 import { ENGINE_URL, buOf, sizesOf, SIZE_FIELDS } from './peb-frame.js';
 import { rotationFor } from './builtup-parts.js';
 import { transformMember, applyPt } from '../transform.js';
+import { starterState } from '../model.js';   // F1 follow-up (user 2026-12-03): the File > New starter, recognised
 
 export const BUILDING_DEFAULTS = {
   name: '', span: 24000, eave_height: 6000, roof_slope: 0.1, bay_spacing: 6000, n_bays: 4, bays: '',
@@ -274,6 +275,19 @@ export function mergeLines(existing, incoming) {
   return { lines: out, added };
 }
 
+/**
+ * F1 follow-up (user 2026-12-03): the model is still the untouched File > New starter: nothing in it (no member, connection,
+ * footing, stair, building) and its grids and levels exactly the starter's (1-2-3 and A-B at 6 m, levels at 0 and 4 000).
+ * Then 'merge' replaces the starter grids and drops the starter's top level (a false B at 6 m and an empty level at 4 m
+ * otherwise); anything changed merges as before.
+ */
+export function isUntouchedStarter(s) {
+  if (!s || (s.members || []).length || (s.connections || []).length || (s.footings || []).length || (s.stairs || []).length || (s.m3buildings || []).length) return false;
+  const st = starterState();
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  return same(s.grids, st.grids) && same((s.levels || []).map((l) => [l.name, l.z]), st.levels.map((l) => [l.name, l.z]));
+}
+
 /** A member object through the placement (start, end and the roll; holes are on the member, they follow). */
 function place(obj, xf) {
   if (isIdentity(xf)) return obj;
@@ -283,12 +297,14 @@ function place(obj, xf) {
 
 /**
  * opts.grids: 'merge' (default: the building's grid lines added where none is, nothing removed), 'none' (grids left
- * as they are), 'replace' (the building's grids replace them — the UI asks first). opts.id: the building to regenerate
+ * as they are), 'replace' (the building's grids replace them — the UI asks first; 'merge' on an untouched File > New
+ * starter does the same and drops the starter's top level: isUntouchedStarter). opts.id: the building to regenerate
  * (absent: a new building). Levels are always merged; footings, your own members and other buildings are never touched.
  */
 export function applyBuilding(tx, result, spec, opts = {}) {
   if (!result || !Array.isArray(result.members) || !result.members.length) throw new Error('The engine returned no members');
   const mode = GRID_MODES.includes(opts.grids) ? opts.grids : 'merge';
+  const starter = mode === 'merge' && isUntouchedStarter(tx.s);   // F1 follow-up: a fresh File > New model
   const list = buildingsOf(tx.s).map((b) => ({ ...b }));
   let id = opts.id && list.some((b) => b.id === opts.id) ? opts.id : null;
   if (!id && opts.id === undefined && !Array.isArray(tx.s.m3buildings) && list.length === 1) id = list[0].id;   // an older file: its one building is edited in place
@@ -302,13 +318,14 @@ export function applyBuilding(tx, result, spec, opts = {}) {
   let gridsAdded = 0, gridsSkipped = false;
   const placed = result.grids ? placeGrids(result.grids, form, bl?.labels) : null;
   if (result.grids && !placed && mode !== 'none') gridsSkipped = true;
-  if (placed && mode === 'replace') tx.setGrids(placed);
+  if (placed && (mode === 'replace' || starter)) { tx.setGrids(placed); if (starter) gridsAdded = placed.x.length + placed.y.length; }
   else if (placed && mode === 'merge') {
     const gx = mergeLines(tx.s.grids?.x, placed.x), gy = mergeLines(tx.s.grids?.y, placed.y);
     gridsAdded = gx.added + gy.added;
     tx.setGrids({ x: gx.lines, y: gy.lines });
   }
   const name = String(form.name || '').trim() || (list.find((b) => b.id === id)?.name) || 'Building ' + id.slice(1);
+  if (starter) tx.setLevels([tx.s.levels[0]]);   // F1 follow-up: the starter's top level (4 000) goes
   if (Array.isArray(result.levels) && result.levels.length) tx.setLevels(mergeLevels(tx.s.levels, result.levels.map((l) => ({ name: l.name, z: l.z + xf.t[2] })), name));
   let members = 0, holes = 0, cleats = 0;
   // F1 step 4: the engine's host_id (a member's id there) → m3weldTo (that member's id here); no host_id → no link (loose, item 28)
@@ -337,7 +354,7 @@ export function applyBuilding(tx, result, spec, opts = {}) {
   if (i >= 0) list[i] = entry; else list.push(entry);
   tx.s.m3buildings = list;
   delete tx.s.m3building;
-  return { id, name, members, cleats, holes, replaced: old.length, gridsAdded, gridsSkipped, grids: mode, origin: xf.origin, rotation: xf.deg };
+  return { id, name, members, cleats, holes, replaced: old.length, gridsAdded, gridsSkipped, grids: mode, starter, origin: xf.origin, rotation: xf.deg };
 }
 
 export function removeBuilding(tx, id) {

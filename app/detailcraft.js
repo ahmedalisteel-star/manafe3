@@ -66,6 +66,7 @@ import { mountViewCube, mountAxisIcon } from './viewcube.js';
 import { t as tr, has as hasKey } from './i18n.js';   // t() of the language files, named tr here: t is a common local name in this file
 import { catalog as langCatalog } from './i18n.js';
 import { dcProblems, anchorOf } from './problems-detailcraft.js';   // 0.7.1 → 0.8: the shell's Problems (docs/0.8-PROBLEMS-SPEC.md)
+import { selectAssemblyKey } from './manafe3/select-assembly-ui.js';   // Manafe3 (changed file, F1 follow-up 2026-12-03): the A key
 import { f1Problems } from './manafe3/f1-outputs.js';   // Manafe3 (F1 step 6): the detailing entries (their own Problems source)
 import { elevDepthOf } from './elevdepth.js';   // DC.132: the depth of an elevation
 import { readNum } from './numtext.js';   // 0.6 DF.3: arithmetic in number boxes
@@ -1407,6 +1408,7 @@ async function start(root) {
       return;
     }
     if (e.key === 'Delete' || e.key === 'Backspace') { if (selected().length) { e.preventDefault(); deleteSelection(); } return; }
+    if (k === 'a' && selectAssemblyKey(e)) return;   // Manafe3 (changed file, F1 follow-up 2026-12-03): A / Shift+A = Select assembly
     const tools = { v: 'select', b: 'beam', c: 'column', r: 'brace', p: 'plate', f: 'footing', s: 'stair', m: 'move' };
     if (tools[k]) { e.preventDefault(); setTool(tools[k]); }
   });

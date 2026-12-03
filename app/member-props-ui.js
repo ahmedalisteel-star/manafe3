@@ -10,6 +10,7 @@ import { getProfile, plateName, holeFaces } from './profiles.js';
 import { nodeName } from './model.js';
 import { shopRefusal } from './shop.js';
 import { builtUpBlock, makeBuiltUpButton } from './manafe3/builtup-ui.js';   // Manafe3 (changed file, MANAFE3-CHANGES.md): the built-up section editor
+import { selectAssemblyBlock } from './manafe3/select-assembly-ui.js';   // Manafe3 (changed file, F1 follow-up 2026-12-03): Select assembly
 
 export function mountMemberProps(ctx) {
   const { ST, print, edit, deleteSelection, addEndPlates, addShearTabs, addBasePlate, phaseField, field, numIn, textIn, selectIn, profileOptions, materialOptions, positionOptions, ROW_START, xfBlock } = ctx;
@@ -34,6 +35,7 @@ export function mountMemberProps(ctx) {
     // Manafe3 (changed file, MANAFE3-CHANGES.md): the built-up section editor, or the button that makes one
     if (m.bu) out.push(builtUpBlock(m, { edit, marks: ST.marks, built: ST.built }));
     else if (['beam', 'column', 'brace'].includes(m.type)) out.push(el('div', { className: 'dc-actions' }, makeBuiltUpButton(m, { edit, getProfile: (n) => getProfile(n, ST.model.state.profiles) })));
+    out.push(...selectAssemblyBlock(m));   // Manafe3 (changed file, F1 follow-up 2026-12-03): Select assembly
     const ends = el('div', { className: 'dc-props dc-block' }, el('p', { className: 'dc-sub' }, tr('app.member.ends')));
     for (const end of ['start', 'end']) {
       const row = el('div', { className: 'dc-xyz' }, ...[0, 1, 2].map((k) => numIn(m[end][k], (v) => { const pt = [...m[end]]; pt[k] = v; upd(tr('app.undo.move.' + end), { [end]: pt }); }, { id: 'dc-' + end + k })));

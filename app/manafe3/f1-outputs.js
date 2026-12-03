@@ -14,8 +14,11 @@
  *     - item 13: one per rafter holding a roof-rod end, with the assembly mark of its first piece
  *     - NOT MODELLED: one, the wind-column top clips (PL10x150 + 2 x M16, F2)
  *   f1SheetNotes(state, built, marks) → [line]   the same facts for the first GA sheet
+ *   f1AsmNotes(parts, partMark) → [line]   an assembly sheet's flags (F1 follow-up, user 2026-12-03): one line per part mark
+ *     of the assembly's parts: NOT ATTACHED (item 28), a long cleat NOT DESIGNED (item 22), a cap plate NOT DESIGNED;
+ *     none for an assembly without such a part
  */
-import { NOT_ATTACHED, ITEM13_NOTE, PLATE_ROLES, distToPart } from './attach.js';
+import { NOT_ATTACHED, NOT_DESIGNED, ITEM13_NOTE, PLATE_ROLES, distToPart } from './attach.js';
 import { buildingOfMember, buildingsOf } from './peb-building.js';
 
 export const Q8_GAP = 5;   // mm: the PL8 cleat weld (engine, item 24)
@@ -87,4 +90,16 @@ export function f1SheetNotes(state, built, marks) {
   if (F.builtUp.length) out.push(`NOT DRAWN (assembly drawings in F3): ${F.builtUp.join(', ')}`);
   if (F.clips.length) out.push(`NOT MODELLED: ${CLIP_NOTE} at ${F.clips.length} wind-column tops`);
   return out;
+}
+
+/** An assembly sheet's F1 flags: the parts' build flags (attach.js f1Flags), one line per part mark and flag, sorted by mark. */
+export function f1AsmNotes(parts, partMark) {
+  const lines = new Map();
+  for (const p of parts || []) {
+    const mark = partMark.get(p.id) || p.id;
+    if (p.m3na) lines.set(mark + '|1', `${mark}: ${NOT_ATTACHED}`);
+    if (p.m3long) lines.set(mark + '|2', `${mark}: long cleat, ${NOT_DESIGNED}; check NOT EVALUATED (item 22)`);
+    else if (p.m3nd) lines.set(mark + '|2', `${mark}: cap plate, ${NOT_DESIGNED}`);
+  }
+  return [...lines].sort((a, b) => a[0].localeCompare(b[0], 'en', { numeric: true })).map(([, s]) => s);
 }
