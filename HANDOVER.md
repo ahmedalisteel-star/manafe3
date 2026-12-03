@@ -2314,6 +2314,15 @@ manafe3.py starts both (stdlib only; runs `uv sync` on first use)
    now** (user 2026-12-02). F1 step 6's FAILS rows (`design_run.cleat_fail_rows`) call `analyse_building` again for
    `building_stability_braces`. Cost: UI smoke Design Check 125 → 157 s, `test_check_building_1` 222 → 393 s. Fix later: pass
    the analysis Design Check already has; an identical-rows test is required (as the `cfs_checks._column_Pr` speed item).
+   **DONE 2026-12-03 (user decision the same day; awaiting the user's approval):** `check_building` keeps its AISC frame-line
+   results (`evaluate` -> `_solve`: the same `analyse_frame_line` call, step 0.10, p_delta, fy) and passes them to
+   `cleat_fail_rows(..., line_results)`; `building_analysis.analysis_with_lines` builds the building analysis from them (a
+   line not given is solved as before; ECP-only runs and callers without lines solve as before; no STAAD text on reused
+   lines). Design results byte-identical before / after (whole result JSON) on building1, apex, sized and post-and-beam
+   (339 / 358 / 342 / 315 rows; 0 / 10 / 10 / 0 FAILS cleats). Time, direct `check_building`, fresh process each, ENG04-PC:
+   building1 234 -> 151 s, apex 185 -> 122 s, sized 149 -> 106 s, post-and-beam 268 -> 200 s (the cleat phase 81 -> 2,
+   63 -> 2, 47 -> 2, 101 -> 37 s). Test `engine/tests/test_item33_reuse.py` (3, slow; the analysis value for value, a
+   missing line solved inside; NEGATIVE CONTROL: moments x 1.5 change the cleat rows). Record: `docs/reports/f2-prep.md`.
 
 **Engine open items from the field test — do NOT fix yet** (user 2026-11-29, the last one 2026-11-30). Sources: [D5] = `DECISIONS-2026-11-29.md` item 5; [5A] / [5B] / [5C] = `REPORT.md` section 5, both in the field-test folder named under "Next task". The [5A] ratios use an ASSUMED wind (V 45 m/s, exposure C; REPORT's introduction).
 - **Blank roof panel:** it silently applies the strict uplift rule to 466 members [D5; 5C row 23]. Proposal: a required input with through-fastened pre-selected; the R table stays VERIFIED False until the user confirms it [D5].

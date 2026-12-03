@@ -134,6 +134,27 @@ about 7 GB of 16.
 - **For the next smoke run:** if timing matters, set the power plan to High performance (needs your OK: it is a system
   setting) or compare against a cold `/peb/design` run on the same day instead of a figure from an earlier day.
 
+**Open item 33 fixed (user decision 2026-12-03, step 2).** Design Check keeps its AISC frame-line results and the
+flange-brace cleat forces reuse them (`building_analysis.analysis_with_lines`, `design_run.cleat_fail_rows(..., line_results)`);
+an ECP-only run or a caller without lines solves as before.
+
+Results before (`98b5ae3b`) / after, the UI's settings (AISC, prismatic, check), `check_building` in a fresh process for
+each building, one at a time, ENG04-PC:
+
+| Building | Rows | Whole result JSON | FAILS cleat rows | Total time | Cleat phase |
+|---|---|---|---|---|---|
+| building1 | 339 -> 339 | identical | 0 | 234.3 -> **150.7 s** | 81.4 -> 1.9 s |
+| apex | 358 -> 358 | identical | 10 | 185.0 -> **122.2 s** | 62.6 -> 2.0 s |
+| sized | 342 -> 342 | identical | 10 | 148.9 -> **106.2 s** | 47.2 -> 2.1 s |
+| post-and-beam | 315 -> 315 | identical | 0 | 268.2 -> **200.4 s** | 101.4 -> 36.7 s |
+
+"Identical" = the whole result (rows, ratios, statuses, fix options, summary, calc) compared as sorted JSON text. The
+post-and-beam cleat phase keeps 37 s: its building analysis still builds the two end-rafter frames and the wind columns,
+which Design Check's frame evaluation does not have. UI smoke (building1 from the Building dialog): Design Check
+**373 s (a94d3be7) -> 220 s**, 352 rows, every step ok. Engine tests **381 -> 384** (+3 `test_item33_reuse.py`, slow):
+the full cached run gave 383 passed + 1 failed in that new file, a fault in the test (the line it dropped was a "same as"
+line, never solved on its own); fixed and rerun: 3 passed. App files unchanged (app suite not rerun).
+
 ---
 
 ## 3. N9 detailing table (draft for approval)

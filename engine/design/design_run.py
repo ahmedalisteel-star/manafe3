@@ -253,14 +253,17 @@ def cleat_rows(out: dict) -> list[dict]:
     return rows
 
 
-def cleat_fail_rows(b, out: dict, li) -> list[dict]:
+def cleat_fail_rows(b, out: dict, li, line_results: dict | None = None) -> list[dict]:
     """F1 build step 6 (user 2026-12-02, answer 8): one row per FAILS cleat — the cleat checks with the flange-brace forces
     (connections.stability_braces, as the step 3 record), its governing U as the ratio, and the fix options the cleat checks
-    already give (options only: the model is not resized, N11). Not a verified result (the cleat rules are VERIFIED False)."""
-    from ..analysis.building_analysis import analyse_building
+    already give (options only: the model is not resized, N11). Not a verified result (the cleat rules are VERIFIED False).
+    line_results (open item 33, user 2026-12-03): the AISC frame-line results Design Check already has ({0-based line:
+    result}); the building analysis reuses them instead of solving every frame line a second time. None: solve as before."""
+    from ..analysis.building_analysis import analyse_building, analysis_with_lines
     from ..connections.joints import joint_list
     from ..connections.stability_braces import building_stability_braces
-    r = building_stability_braces({"joints": joint_list(b, out)}, out, analyse_building(b, li), li, b=b)
+    an = analysis_with_lines(b, li, line_results) if line_results else analyse_building(b, li)
+    r = building_stability_braces({"joints": joint_list(b, out)}, out, an, li, b=b)
     rows = []
     for x in r["cleats"]["cleats"]:
         if not str(x.get("status", "")).startswith("FAILS"):
@@ -363,9 +366,12 @@ def check_building(b: BuildingInput, li, settings: DesignSettings, progress=lamb
     out = peb_building(b)
     z = explicit(b.sizes)
     rows, calc, frames, service = [], {}, {}, []
+    aisc_lines = None            # open item 33: the AISC frame-line results, reused for the flange-brace cleat forces
     for code in settings.codes:
         progress(f"Main frames, {code}: analysing every distinct frame line…")
         ev = evaluate(b, li, z, code=code, stability=settings.stability, limits=limits, workers=workers)
+        if code == "AISC":
+            aisc_lines = {k - 1: l["result"] for l in ev["lines"] for k in l["lines"]}
         r, c = frame_rows(ev, code)
         rows += r
         calc.update(c)
@@ -382,7 +388,7 @@ def check_building(b: BuildingInput, li, settings: DesignSettings, progress=lamb
     calc.update(c)
     rows += cleat_rows(out)   # F1 step 6: every NOT EVALUATED cleat is a row (no ratio)
     progress("Cleats with the flange-brace forces…")
-    rows += cleat_fail_rows(b, out, li)   # F1 step 6 (answer 8): every FAILS cleat is a row, with the fix options
+    rows += cleat_fail_rows(b, out, li, aisc_lines)   # F1 step 6 (answer 8): every FAILS cleat is a row, with the fix options
     # the governing ratio per member: main frames by the governing code; the rest by their only code
     gov = {}
     for row in rows:

@@ -14,6 +14,7 @@ Every output carries NOT FOR ISSUE: nothing here is a verified design (Phase 4 d
 
 from __future__ import annotations
 
+import copy
 from concurrent.futures import ProcessPoolExecutor
 
 from ..peb.building import BuildingInput, peb_building, resolve
@@ -104,8 +105,18 @@ def analyse_building(b: BuildingInput, li: LoadsInput, *, p_delta: bool = True, 
                                  lambda: _analyse_building(b, li, p_delta=p_delta, step=step, workers=workers, limits=limits))
 
 
+def analysis_with_lines(b: BuildingInput, li: LoadsInput, line_results: dict) -> dict:
+    """Open item 33 (user 2026-12-03): the building analysis with its frame lines taken from line_results {0-based line
+    index: analyse_frame_line result} that the caller already has, i.e. Design Check's AISC frame evaluation
+    (design.sizing.evaluate -> _solve: the same _line_setup at step 0.10 = TAPER_STEP with fy, the same analyse_frame_line
+    with p_delta True). A line missing from line_results is solved here as in analyse_building. Default limits, as the
+    cleat rows always used. Not cached; a reused line carries no STAAD text (nothing downstream of Design Check reads it).
+    engine/tests/test_design_run.py checks the result against analyse_building, value for value."""
+    return _analyse_building(b, li, solved_lines=line_results)
+
+
 def _analyse_building(b: BuildingInput, li: LoadsInput, *, p_delta: bool = True, step: float = TAPER_STEP, workers: int | None = None,
-                      limits: ServiceLimits | None = None) -> dict:
+                      limits: ServiceLimits | None = None, solved_lines: dict | None = None) -> dict:
     li.check()
     b.check()
     b, _ = resolve(b)                                   # steel span, explicit bays: every line below uses them
@@ -120,13 +131,16 @@ def _analyse_building(b: BuildingInput, li: LoadsInput, *, p_delta: bool = True,
         _, fl = _line_setup(b, li, i, sec, step)
         same_as[i] = first_of.setdefault(_signature(fl), i)
     unique = sorted(set(same_as.values()))
-    jobs = [(b, li, i, sec, step, p_delta) for i in unique]
+    given = solved_lines or {}                               # open item 33: lines the caller has already solved
+    todo = [i for i in unique if i not in given]
+    jobs = [(b, li, i, sec, step, p_delta) for i in todo]
+    solved = {i: copy.deepcopy(given[i]) for i in unique if i in given}
     n = analysis_workers(workers, len(jobs))                 # explicit > MANAFE3_WORKERS > one per job up to CPUs - 1
     if n > 1:
         with ProcessPoolExecutor(max_workers=n) as ex:
-            solved = dict(zip(unique, ex.map(_solve_line, jobs)))
+            solved.update(zip(todo, ex.map(_solve_line, jobs)))
     else:
-        solved = {i: _solve_line(j) for i, j in zip(unique, jobs)}
+        solved.update({i: _solve_line(j) for i, j in zip(todo, jobs)})
     frames = []
     for i in lines:
         f = {"line": str(i + 1), "x": b.frame_xs()[i], "kind": "frame", "same_as": str(same_as[i] + 1)}
