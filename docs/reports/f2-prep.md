@@ -230,7 +230,7 @@ projection and the grout (D6).
 
 ### 3.6 Decisions F2a needs on this table
 
-- **D1** Flush plate height: **closed 2026-12-03, = member depth** (section 4).
+- **D1** Flush plate height: **closed 2026-12-03 (user): the member depth measured in the plate's own plane, rounded up to 5 mm** - splice 320, building1 ridge 325, apex end-frame ridge 475 (section 4).
 - **D2** End-plate hole for M24: **closed 2026-12-03, 27** (AISC J3.3M, VERIFIED False until the page is confirmed).
 - **D3** Washer standard: **closed 2026-12-03, one ISO 7089 under the ISO 4032 nut** (section 4).
 - **D4** Anchor holes: DG 1 Table 2.3 (39.7 / 33.3) or BSA-pub d + 4 (24 / 20).
@@ -272,9 +272,13 @@ projection and the grout (D6).
 ISO 4014 (partly threaded) or ISO 4017 (fully threaded): whichever is made in that length; the engine checks the thread
 in the shear plane ("threads included"), so either is covered.
 
-**Flush plate height = member depth, applied (Claude's arithmetic):** rafter splice (normal cut) **320**; building1 ridge
-320 (the vertical cut through the 1:10 rafter makes the section 320 / 0.995 = 321.6 deep in the plate; **question:** 320
-or 321.6 -> 325?); apex end-frame ridges 470 (472.4 on the cut; same question).
+**Flush plate height (user rule 2026-12-03): the member depth measured in the plate's own plane, rounded up to 5 mm.**
+Applied (Claude's arithmetic, VERIFIED False): rafter splice, normal cut: 320 -> **320**; building1 ridge, vertical cut
+through the 1:10 rafter: 320 / 0.995 = 321.6 -> **325**; apex end-frame ridges: 470 / 0.995 = 472.4 -> **475**.
+
+**N10 table APPROVED by the user 2026-12-03** as redone above (M24 knee 60, splice / building1 ridge 70, M20 apex ridge
+60, M16 clip 40, or 50 with an 8 mm plate washer); VERIFIED False until the washer and nut sizes are confirmed from a
+catalogue.
 
 **Checks for the build:** L against the grip in the 3D bolt solids (head, plies, washer, nut); negative control: a bolt
 5 mm shorter must fail the 2-thread projection.
