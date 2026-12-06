@@ -53,6 +53,36 @@ The cached suite is not 8-14 min: `test_design_run.py` (1 391 s) and the other m
 **Rule (user 2026-11-25): a fully uncached run is REQUIRED before any upstream merge into main and once a week:**
 `powershell -ExecutionPolicy Bypass -File .\end-work.ps1 -NoCache -Message "..."` (or `-NoCache -DryRun`).
 Record: `docs/reports/test-speedup.md`, `docs/reports/f2-prep.md`.
+**F2 step 1 DONE (2026-12-06, branch `f2-step1` merged into `fast-track`): the column part list**
+(`engine/connections/parts.py`, tests `engine/tests/test_parts.py`). Record, sketches and old -> new tables:
+`docs/reports/f2-prep.md` section 9. User decisions 2026-12-06:
+- **Frame-base rods 100 x 120 (along the depth x across), the DEFAULT, used as a minimum** (`BaseSettings.frame_rods`;
+  each spacing = max(the rule, the setting); `None` = the rule), washer 63.5 x 63.5 x 7.9. **Old -> new
+  (`test_building_1_bases`, building 1 placeholder frames, the test's small pedestal 600 x 500 x 700):** the end-frame
+  bases F1 / F5 DESIGNED -> DESIGNED WITH ANCHOR REINFORCEMENT - DEVELOPMENT NOT EVALUATED, 17.7.2 shear breakout U 0.984
+  -> 1.010; counts DESIGNED 10 / WITH REINFORCEMENT 6 -> 6 / 10. The three longhand tests stay on the rule; new default by
+  hand: inside-plate t 9.055 -> 8.999, St 37 11.120 -> 11.052, interaction 0.885 -> 0.878. On the buildings (no pedestal)
+  only t_inside moves (9.63 -> 9.56 interior); plates stay 12.
+- **D4, hole 27 and the bolt lengths unchanged, VERIFIED False** until the user checks the DG 1 / J3.3M pages and the
+  washer catalogue. Stiffener corner clip 20 approved. The knee end plate belongs to the RAFTER assembly; the column gets
+  the holes and bolts.
+- **K1 (a), stepped top:** only the column's inner part (web + inner flange) is extended above the roof line, from a step
+  at q = 100 (from the outer flange face) to the inner face; column top at the inner face = the end plate top rounded up
+  to 5 (building1 / apex 6 130, +80.5), the taper continued. The outer part (q 0 - 100) is closed by a cap at the roof line;
+  the eave strut and sheeting unchanged (67.7 clear). Column mass old -> new: end 299.08 -> 301.57, interior -> 301.51 kg.
+- **K2 (b):** the rafter end plate lies on the tapered inner flange (1.657 deg); rafter start cut 0.1 -> 0.129304; gap
+  16.6 -> 0; end plate 655 for detailing (design 650). The existing end plate check with this geometry (report only):
+  every U slightly lower, t 18 -> 18 (f2-prep 9.8); design values unchanged.
+- **Option A:** the outer cap is the outer end of the top stiffener (PL15 interior / PL12 end), one plane with the top
+  stiffener pair, top flush with the rafter top flange face (2.5 / 1 mm off the flange centreline, Claude's judgement,
+  VERIFIED False). Inner cap PL12. Cap welds 5 mm all round "J2.4 MINIMUM, NOT DESIGNED" (the outer cap's takes the
+  stiffener's 10 mm on interior knees: for the user's confirmation, f2-prep 9.9).
+- Knee stiffeners parallel to and in line with the rafter flanges; the bottom pair follows the haunch flange at 9.88 deg
+  (not 1:10, the haunch web tapers). Diagonal outer-top to inner-bottom corner (42.96 deg, cos 0.732 vs 0.7084 designed).
+- **Proved detailing-only:** the Design result (`check_building`, building1-sized) with the K1 / K2 detail on the generator
+  output equals the plain run byte for byte (`test_design_result_identical_with_knee_detail`, negative control included).
+- The app does not draw these parts yet (F2 step 2 onward). **NEXT: F2 step 2** (the plan in f2-prep section 8), after the
+  user's word.
 - **Detailing only: no new connection design checks.** A part the engine does not size takes a detailing-rule size and reads NOT DESIGNED on the drawings, BOM, NC and IFC. An engine-sized part keeps its real status (DESIGNED / FAILS / NOT EVALUATED). Drawings stay NOT FOR ISSUE. Reuse DetailCraft.
 - **F1** = field-test 4(a), below. **F2** = step 7 core, geometry only: knee / ridge / splice end plates, base plates, stiffeners, cap plates, the wind-column top clip PL10x150 + 2 × M16, holes, bolts with washers, weld rows, all attached to their member's assembly; items 18, 19 and 20. Parts: F2a part list, F2b parts and outputs, F2c items 18 / 20, F2d item 19, the gap test and closing every clash and gap on building1, building1-apex and TEST-WH-30x45. **F3** = built-up assembly sheets for columns and rafters (upstream `assemblySheet` extended; 7f in `shop.js`).
 - **Rough size (Claude's estimate, not a commitment):** F1 3–4 (as in `docs/reports/fast-track-f1.md`), F2 7–10, F3 5–7 sessions; 14 and 13 B not estimated.
@@ -2269,6 +2299,11 @@ manafe3.py starts both (stdlib only; runs `uv sync` on first use)
      outside the column. The column has no top plate, and the rafter's flange starts past the column. **Solve it with the F2
      knee detail, not by moving the strut** (user 2026-12-01): in normal PEB knees, the eave-strut clip lands on the column
      cap plate or on the outer flange, extended at the knee. Proposal from the user's practice, VERIFIED False.
+     **F2 step 1 numbers (2026-12-06, `engine/peb/secondary.py` geometry, Claude's reading):** the eave strut (C200x65,
+     centred on s = 0, bottom on the roof line) spans y -52.2 ... +32.3; its PL8 cleat (at the back of the web) spans
+     **y -58.2 ... -32.3, wholly outside the column's outer face (y 0): no column steel behind it.** The F2 outer cap (option
+     A, q 0 - 100, top on the roof line) now carries the strut itself. Idea (user 2026-12-06), not built: **the outer cap
+     extended outward to host the cleat.** Not fixed in F2 step 1.
    - **PL8 cleat weld load: never use the lower value to reduce a weld** (user 2026-12-01). In build step 3, the largest PL8
      weld load before brace forces fell from **478.43 to 385.83 N/mm** (building1) ONLY because the governing eave-strut cleats
      (CL2, 4, 57 and 59) are now NOT EVALUATED. When F2 details them, the demand returns to about 478. Apex 475.73 → 385.97,

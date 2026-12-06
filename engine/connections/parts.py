@@ -10,12 +10,23 @@ What it lists, per column base (frame columns and wind columns, building_bases r
                    DG 1 Table 2.3 by the next inch rod size up (D4 open, VERIFIED False)
     plate washers  1 per rod, on the plate, WELDED to it (user 2026-11-11); its hole is BLANK (no N9 value)
     weld rows      column to plate (the welds result: type, leg, lengths); each plate washer to the plate (leg BLANK)
+and, per frame column with a DESIGNED knee end plate result (user decisions 2026-12-06, docs/reports/f2-prep.md 9):
+    column top     K1 (a): the web + inner flange raised from q = 100 (the step, clear of the eave strut) to the inner face,
+                   the column top at the inner face = the end plate top rounded up to 5 (building1: 6 130, +80.5), the
+                   inner flange's taper continued; q 0 - 100 lowered by the outer cap's thickness (reported, with the
+                   column length and weight old -> new; the column itself, not a part)
+    inner cap      PL12 x bf over the extension, NOT DESIGNED; weld 5 all round, "J2.4 MINIMUM, NOT DESIGNED"
+    outer cap      option A: the outer end of the top stiffener, its thickness (PL15 interior / PL12 end), top on the roof
+                   line (the eave strut bears on it); weld max(5, the stiffener's flange weld), NOT DESIGNED
+    stiffeners     top pair from the step to the inner flange, top flush with the rafter top flange face (2.5 / 1 mm off
+                   the flange centreline, Claude's judgement); bottom pair in line with and parallel to the rafter's bottom
+                   flange; clip 20; t, bs and weld legs from the end plate result
+    diagonal       the pair from the result (interior knees), outer-top corner to inner-bottom corner
+    holes / bolts  8 x hole 27 in the inner flange on the TILTED plate's rows (K2 (b): the plate lies on the tapered
+                   flange); 8 x M24 8.8 x L (N10), ISO 4032 nut, one ISO 7089 washer; column assembly (user 2026-12-06)
+    rafter detail  the K2 end cut and the end plate 655 (the rafter assembly's; listed, not a column part)
 NOT MODELLED (listed with the reason; never given an invented size):
     anchor rods                 D6: no length (no pedestal: embedment NOT EVALUATED, N13)
-    knee column parts           the column-flange holes, transverse stiffeners and diagonal of every frame column: the
-                                knee geometry findings K1 / K2 (docs/reports/f2-prep.md section 9) need the user's decision
-    frame-column cap plates     wanted by the user (2026-12-06, NOT DESIGNED, footprint = the column); its level depends
-                                on K1 and its thickness proposal waits for the user's approval
 
 Axes: Manafe3 model axes (X along the building, Y across the span, Z up; mm). A column's plan orientation comes from ONE
 function, depth_frame(): the section hangs from the member line along (-cos r, -sin r), r = the member's rotation
@@ -32,6 +43,12 @@ VERIFIED = {
     "dg1_hole_and_plate_washer": False,      # D4: DG 1 Table 2.3, next inch rod size up, copied from the upstream app
     "base_plate_level": False,               # plate top = the column start level; the app's baseplate connection decides
     "depth_frame_rule": False,               # (-cos r, -sin r), read from the generator's conventions
+    "cap_weld_j2_4_minimum": False,          # 5 mm = AISC J2.4 minimum by the thinner part (memory; Unverified sources)
+    "outer_cap_weld_from_stiffener": False,  # the outer cap welds take the top stiffener's legs (Claude's reading)
+    "top_stiffener_flush_offset": False,     # 2.5 / 1 mm off the flange centreline (Claude's judgement, option A)
+    "n10_bolt_lengths": False,               # ISO 7089 / 4032 sizes from memory until the catalogue
+    "knee_hole_27": False,                   # AISC J3.3M, until the user checks the page
+    "diagonal_corners": False,               # outer-top to inner-bottom corner (Claude's reading of "corner to corner")
 }
 
 
@@ -90,8 +107,9 @@ def base_parts(base: dict, member: dict, weld: dict | None) -> tuple[list[dict],
     return [plate] + washers, rows
 
 
-def column_parts(out: dict, bases_result: dict, welds_result: dict | None = None) -> dict:
-    """The column part list of a building: every column base's parts and weld rows, and what is NOT MODELLED (why)."""
+def column_parts(out: dict, bases_result: dict, welds_result: dict | None = None, endplates_result: dict | None = None) -> dict:
+    """The column part list of a building: every column base's parts and weld rows, every frame column's knee parts
+    (with an end plate result), and what is NOT MODELLED (why)."""
     mem = {m["id"]: m for m in out["members"] if m.get("id")}
     wby = {w["joint"]: w for w in (welds_result or {}).get("bases", [])}
     parts, welds, not_modelled = [], [], []
@@ -109,17 +127,344 @@ def column_parts(out: dict, bases_result: dict, welds_result: dict | None = None
                                  "why": "no welds result given"})
         not_modelled.append({"what": "anchor rods", "host_id": m["id"], "joint": base["joint"],
                              "why": "D6: no rod length (no pedestal: the embedment is NOT EVALUATED, N13)"})
+    kby = {k["joint"]: k for k in (endplates_result or {}).get("joints", []) if k.get("type") == "knee"}
+    slope = float(out["input"]["roof_slope"])
+    holes, bolts, tops, rafters = [], [], [], []
     for m in out["members"]:
         if m.get("role") != "column":
             continue
-        not_modelled.append({"what": "knee column parts (column-flange holes, transverse stiffeners, diagonal)", "host_id": m["id"],
-                             "why": "knee geometry findings K1 / K2 wait for the user's decision (docs/reports/f2-prep.md section 9)"})
-        not_modelled.append({"what": "frame-column cap plate", "host_id": m["id"],
-                             "why": "its level depends on K1; its thickness proposal waits for the user's approval"})
+        jid = f"F{m.get('frame_line')}-K{m.get('side')}"
+        k = kby.get(jid)
+        raf = mem.get(f"F{m.get('frame_line')}-R{m.get('side')}")
+        if k is None or raf is None or k.get("status") != "DESIGNED" or "column_side" not in k:
+            not_modelled.append({"what": "knee column parts (extension, caps, stiffeners, diagonal, holes, bolts)",
+                                 "host_id": m["id"], "joint": jid,
+                                 "why": "no end plate result given" if endplates_result is None else
+                                        f"the knee {jid} has no DESIGNED end plate result"})
+            continue
+        kp = knee_parts(m, raf, k, slope)
+        parts += kp["parts"]
+        welds += kp["welds"]
+        holes += kp["holes"]
+        bolts += kp["bolts"]
+        tops.append(kp["column_top"])
+        rafters.append(kp["rafter"])
     counts: dict[str, int] = {}
     for p in parts:
         counts[p["kind"]] = counts.get(p["kind"], 0) + 1
     counts["anchor_hole"] = sum(len(p.get("holes", [])) for p in parts)
+    counts["knee_hole"] = len(holes)
+    counts["bolt"] = len(bolts)
     counts["weld"] = len(welds)
-    return {"banner": BANNER, "designed": False, "parts": parts, "welds": welds, "not_modelled": not_modelled,
+    return {"banner": BANNER, "designed": False, "parts": parts, "welds": welds, "holes": holes, "bolts": bolts,
+            "column_tops": tops, "rafter_details": rafters, "not_modelled": not_modelled,
             "counts": counts, "verified": dict(VERIFIED)}
+
+
+# ---- knee column parts (F2 step 1, user 2026-12-06: K1 (a) stepped top, K2 (b) tilted end plate 655, option A) --------
+#: N10 (user 2026-12-03, APPROVED lengths, VERIFIED False until the catalogue): ISO 7089 washer t, ISO 4032 nut m, pitch
+N10 = {24.0: {"washer_t": 4.0, "nut_m": 21.5, "pitch": 3.0}}
+STEP_Q = 100.0           # user 2026-12-06: the column top steps at q = 100 from the outer flange face (eave strut clear)
+INNER_CAP_T = 12.0       # user 2026-12-06: inner cap PL12, NOT DESIGNED
+CAP_WELD = 5.0           # user 2026-12-06: cap welds 5 mm fillet all round
+CAP_WELD_MARK = "J2.4 MINIMUM, NOT DESIGNED"
+CLIP = 20.0              # user 2026-12-06: stiffener corner clip
+RHO = 7850e-9            # kg / mm3, as builtup.js
+
+
+def _up5(v: float) -> float:
+    return math.ceil(v / 5.0 - 1e-9) * 5.0
+
+
+def bolt_length(grip: float, db: float) -> float | None:
+    """N10 (user 2026-12-03): L = grip + one ISO 7089 washer + ISO 4032 nut + 2 threads, rounded up to 5. VERIFIED False
+    until the washer / nut sizes are confirmed from a catalogue. None for a size without N10 values."""
+    n = N10.get(float(db))
+    return None if n is None else _up5(grip + n["washer_t"] + n["nut_m"] + 2 * n["pitch"])
+
+
+class ColumnPlane:
+    """A frame column in its frame plane: q = distance from the column line (outer flange face) into the building, along
+    depth_frame()'s depth; z up. The flanges follow the app's drawing (app/manafe3/builtup.js segmentPlates): a flange's
+    mid-line runs from the segment start to the end cut; the end face is x = end + k q (k = the roof slope here)."""
+
+    def __init__(self, m: dict, slope: float):
+        sec = m["section"]
+        segs = sec["segments"]
+        s = segs[-1]
+        self.m, self.slope = m, float(slope)
+        self.z0, self.eave = float(m["start"][2]), float(m["end"][2])
+        self.x1 = sum(float(g["length"]) for g in segs)
+        self.x0 = self.x1 - float(s["length"])
+        self.ks = float(sec.get("cut_start", 0.0)) if len(segs) == 1 else 0.0
+        self.k = -float(sec.get("cut_end", 0.0))
+        self.tt, self.tb, self.tw = float(s["tf_top"]), float(s["tf_bot"]), float(s["tw"])
+        self.bf = float(s["bf_top"])
+        self.hw0, self.hw1 = float(s["hw_start"]), float(s["hw_end"])
+        v0, v1 = self.tt + self.hw0 + self.tb / 2, self.tt + self.hw1 + self.tb / 2
+        self.A = (v0, self.z0 + self.x0 - self.ks * v0)     # inner flange mid-line ends (q, z)
+        self.C = (v1, self.z0 + self.x1 + self.k * v1)
+        dq, dz = self.C[0] - self.A[0], self.C[1] - self.A[1]
+        ln = math.hypot(dq, dz)
+        self.kq = dq / dz
+        self.n = (dz / ln, -dq / ln)                        # unit normal towards +q
+        self.d_top = self.tt + self.hw1 + self.tb
+
+    def face_line(self, face: int) -> tuple[float, float]:
+        """(a, b) of q = a + b z for the inner flange's outer face (+1, the end plate seat) or inner face (-1)."""
+        q0 = self.A[0] + face * self.n[0] * self.tb / 2
+        z0 = self.A[1] + face * self.n[1] * self.tb / 2
+        return q0 - self.kq * z0, self.kq
+
+    def inner_q(self, z: float, face: int) -> float:
+        a, b = self.face_line(face)
+        return a + b * z
+
+    def roof(self, q: float) -> float:
+        return self.eave + self.slope * q
+
+    def meet(self, face: int, off: float = 0.0) -> tuple[float, float]:
+        """Where the inner flange face meets the line z = roof(q) + off."""
+        a, b = self.face_line(face)
+        q = (a + b * (self.eave + off)) / (1 - b * self.slope)
+        return q, self.roof(q) + off
+
+
+def _line_face(p, d, ab) -> tuple[float, float]:
+    """The point of the line p + t d on the line q = a + b z."""
+    a, b = ab
+    t = (a + b * p[1] - p[0]) / (d[0] - b * d[1])
+    return p[0] + t * d[0], p[1] + t * d[1]
+
+
+def column_kg(m: dict, e: float = 0.0, step: float | None = None, drop: float = 0.0) -> float:
+    """Gross plate mass of a built-up column as the app weighs it (builtup.js plateWeights: web outline x tw, flanges
+    b x t x mid-line length), with the K1 top on the last segment: q >= step raised by e along the end cut, q < step
+    lowered by drop. e = drop = 0, step None: the generator's column."""
+    sec = m["section"]
+    segs = sec["segments"]
+    k = -float(sec.get("cut_end", 0.0))
+    kg, x = 0.0, 0.0
+    for i, s in enumerate(segs):
+        L = float(s["length"])
+        tt, tb, tw = float(s["tf_top"]), float(s["tf_bot"]), float(s["tw"])
+        hw0, hw1 = float(s["hw_start"]), float(s["hw_end"])
+        last = i == len(segs) - 1
+        ks = float(sec.get("cut_start", 0.0)) if i == 0 else 0.0
+        x0 = lambda q: x - ks * q
+        x1 = (lambda q: x + L + k * q) if last else (lambda q: x + L)
+
+        def to_top(q0, q1):
+            """Length fraction t at which the line (x0(q0), q0) -> (x1(q1), q1) reaches the raised top x1(q) + e."""
+            if not (last and e):
+                return 1.0
+            xa, xb = x0(q0), x1(q1)
+            return (x + L + e + k * q0 - xa) / ((xb - xa) - k * (q1 - q0))
+        wb0, wb1 = tt + hw0, tt + hw1
+        t = to_top(wb0, wb1)
+        pin = (x0(wb0) + t * (x1(wb1) - x0(wb0)), wb0 + t * (wb1 - wb0))
+        pts = [(x0(tt), tt), (x0(wb0), wb0), pin]
+        pts += ([(x1(step) + e, step), (x1(step) - drop, step), (x1(tt) - drop, tt)] if last and step is not None
+                else [(x1(tt), tt)])
+        area = abs(sum(pts[j][0] * pts[(j + 1) % len(pts)][1] - pts[(j + 1) % len(pts)][0] * pts[j][1]
+                       for j in range(len(pts)))) / 2
+        top_len = x1(tt / 2) - (drop if last and step is not None else 0.0) - x0(tt / 2)
+        v0, v1 = tt + hw0 + tb / 2, tt + hw1 + tb / 2
+        bot_len = to_top(v0, v1) * math.hypot(x1(v1) - x0(v0), v1 - v0)
+        kg += (area * tw + top_len * float(s["bf_top"]) * tt + bot_len * float(s["bf_bot"]) * tb) * RHO
+        x += L
+    return kg
+
+
+def knee_geometry(col: dict, raf: dict, knee: dict, slope: float) -> dict:
+    """K1 / K2 set-out of one knee in the column's frame plane (q, z), from the generator geometry and the end plate
+    result. Detailing only: the end plate's design values (t, rows, bolts) are the result's, unchanged."""
+    cp = ColumnPlane(col, slope)
+    th = math.atan(slope)
+    rs = raf["section"]["segments"][0]
+    d_r = float(rs["hw_start"]) + float(rs["tf_top"]) + float(rs["tf_bot"])
+    side = next(iter(knee["sides"].values()))
+    rows = side["rows"]
+    pf, de = float(rows["pfo"]), float(rows["de"])
+    ext = pf + de
+    alpha = math.atan(cp.kq)                               # K2: the plate lies on the tapered inner flange
+    beta = th + alpha
+    d_plane = d_r / math.cos(beta)
+    tf_t, tf_b = float(rs["tf_top"]) / math.cos(beta), float(rs["tf_bot"]) / math.cos(beta)
+    T = cp.meet(+1)                                        # the rafter top flange face (roof line) on the seat
+    pu = (math.sin(alpha), math.cos(alpha))
+    at = lambda s: (T[0] + s * pu[0], T[1] + s * pu[1])
+    length = _up5(d_plane + 2 * ext)                       # user 2026-12-06: 655 for detailing
+    top = at(ext)
+    z_top_in = _up5(top[1])                                # K1: column top at the inner face = the plate top, up 5
+    e = z_top_in - cp.roof(cp.d_top)
+    old_bottom = T[1] - (d_r / math.cos(th) + ext)         # the plumb plate of the design geometry
+    return {"cp": cp, "theta": th, "alpha": alpha, "T": T, "pu": pu, "d_plane": d_plane,
+            "plate": {"length": length, "width": float(side["bp"]), "t": float(knee["t"]), "top": top,
+                      "bottom": at(ext - length), "ext_top": ext, "ext_bottom": length - ext - d_plane},
+            "row_s": [pf, -tf_t - pf, -(d_plane - tf_b) + pf, -d_plane - pf], "gauge": float(side["g"]),
+            "z_top_in": z_top_in, "extension": e, "cut_old": slope, "cut_new": math.tan(beta),
+            "gap_old": T[0] - cp.inner_q(old_bottom, +1), "old_bottom_z": old_bottom}
+
+
+def knee_parts(col: dict, raf: dict, knee: dict, slope: float) -> dict:
+    """The column's knee parts (K1 inner extension + stepped top, both caps, stiffeners, diagonal, holes, bolts) and the
+    rafter's K2 detail. Sizes come from the end plate result (column_side); positions from knee_geometry()."""
+    g = knee_geometry(col, raf, knee, slope)
+    cp, th = g["cp"], g["theta"]
+    c, s_ = math.cos(th), math.sin(th)
+    dep, wid = depth_frame(col)
+    x0, y0 = float(col["start"][0]), float(col["start"][1])
+    P = lambda q, z, w=0.0: [_r(x0 + q * dep[0] + w * wid[0]), _r(y0 + q * dep[1] + w * wid[1]), _r(z)]
+    D = lambda dq, dz: [_r(dq * dep[0]), _r(dq * dep[1]), _r(dz)]
+    W = [_r(wid[0]), _r(wid[1]), 0.0]
+    cs = knee["column_side"]
+    ts = cs["transverse_stiffeners"]
+    t_st, bs = float(ts["t"]), float(ts["bs"])
+    leg_f, leg_w = float(ts["weld"]["to_flange"]["leg"]), float(ts["weld"]["to_web"]["leg"])
+    st_status = ts["weld"].get("status", "DESIGNED")
+    tf_raf = float(raf["section"]["segments"][0]["tf_top"])
+    host, jid = col["id"], knee["joint"]
+    flags = ["NOT FOR ISSUE", "detailing geometry (user 2026-12-06): the analysis and design values are unchanged"]
+    common = {"host_id": host, "joint": jid, "designed": False, "not_for_issue": True, "material": col.get("material")}
+    parts, welds = [], []
+    up = (c, s_)                                           # along the roof slope (q, z)
+
+    def plate(pid, kind, t, length, width, centre, ldir, extra=None, status="NOT DESIGNED"):
+        p = {"id": pid, "kind": kind, **common, "status": status, "profile": f"PL{t:g}x{width:g}", "t": t,
+             "length": _r(length), "width": width, "centre": centre, "length_dir": ldir, "width_dir": W,
+             "flags": list(flags)}
+        p.update(extra or {})
+        parts.append(p)
+        return p
+
+    def weld(wid_, between, leg, length, note, status="NOT DESIGNED", wtype="fillet"):
+        welds.append({"id": wid_, "kind": "weld", "between": between, "type": wtype, "leg": leg,
+                      "length": None if length is None else _r(length), "site": False, "status": status, "note": note})
+
+    # K1: the column top (the column itself; reported, not a separate part)
+    e, step = g["extension"], STEP_Q
+    drop = t_st / c
+    top = {"host_id": host, "joint": jid, "step_q": step, "extension": _r(e), "z_top_inner_face": g["z_top_in"],
+           "outer_drop": _r(drop), "z_top_outer_face": _r(cp.eave - drop),
+           "inner_face_length": [_r(cp.roof(cp.d_top) - cp.z0), _r(g["z_top_in"] - cp.z0)],
+           "outer_face_length": [_r(cp.eave - cp.z0), _r(cp.eave - drop - cp.z0)],
+           "kg": [round(column_kg(col), 2), round(column_kg(col, e, step, drop), 2)],
+           "web_depth_top": [_r(cp.hw1), _r(cp.hw1 + (cp.hw1 - cp.hw0) / (cp.C[1] - cp.A[1]) * e)],
+           "note": "K1 (a): web + inner flange raised from q = 100 to the inner face, the taper continued (one plane for "
+                   "the end plate); q 0 - 100 cut below the roof line by the outer cap (the eave strut sits on it)"}
+    # inner cap PL12 over the extension
+    qi = cp.meet(+1, e)[0]
+    Li = (qi - step) / c
+    qm = (qi + step) / 2
+    ic = plate(f"{jid}-CAPI", "cap_plate", INNER_CAP_T, Li, cp.bf,
+               P(qm, cp.roof(qm) + e + INNER_CAP_T / 2 / c), D(*up), {"cap": "inner"})
+    weld(f"{jid}-WCI", [ic["id"], host], CAP_WELD, 2 * Li + 2 * cp.bf, f"inner cap all round: {CAP_WELD_MARK}")
+    # outer cap = the outer end of the top stiffener (option A): t of the stiffener, top on the roof line
+    oc = plate(f"{jid}-CAPO", "cap_plate", t_st, step / c, cp.bf, P(step / 2, cp.roof(step / 2) - t_st / 2 / c), D(*up),
+               {"cap": "outer", "note": "option A (user 2026-12-06): the outer cap is the outer end of the top stiffener "
+                                         "and takes its thickness; the eave strut bears on it"})
+    weld(f"{jid}-WCO", [oc["id"], host], max(CAP_WELD, leg_f), 2 * step / c + 2 * cp.bf,
+         f"outer cap all round: {CAP_WELD_MARK}; leg = max(5, the top stiffener's designed flange weld {leg_f:g}) "
+         "because the cap is the stiffener's outer end (Claude's reading, VERIFIED False)")
+    # top stiffener pair: one plane with the outer cap, top flush with the rafter top flange face (the roof line)
+    q_end, z_end = cp.meet(-1, -t_st / 2 / c)
+    Lt = (q_end - step) / c
+    qt = (q_end + step) / 2
+    off = cp.tw / 2 + bs / 2
+    for k, w in enumerate((-off, off)):
+        p = plate(f"{jid}-STT{k + 1}", "stiffener", t_st, Lt, bs, P(qt, cp.roof(qt) - t_st / 2 / c, w), D(*up),
+                  {"level": "top", "clip": CLIP, "offset_from_flange_centre": _r(t_st / 2 - tf_raf / 2),
+                   "note": "top flush with the rafter top flange face (option A): its centre is "
+                           f"{t_st / 2 - tf_raf / 2:g} mm below the flange centreline (Claude's judgement, VERIFIED False)"},
+                  status=st_status)
+        weld(f"{jid}-WTF{k + 1}", [p["id"], host], leg_f, bs - CLIP, "top stiffener to the inner flange (designed leg)", st_status)
+        weld(f"{jid}-WTW{k + 1}", [p["id"], host], leg_w, Lt - CLIP, "top stiffener to the web (designed leg)", st_status)
+        weld(f"{jid}-WTC{k + 1}", [p["id"], oc["id"]], None, bs, "top stiffener to the outer cap at the step: BLANK, NOT DESIGNED")
+    # bottom stiffener pair: in line with and parallel to the rafter's bottom flange (user 2026-12-06)
+    rseg = raf["section"]["segments"][0]
+    S = ((float(raf["start"][0]) - x0) * dep[0] + (float(raf["start"][1]) - y0) * dep[1], float(raf["start"][2]))
+    r_ax, n_dn = (c, s_), (s_, -c)
+    hp = (float(rseg["hw_end"]) - float(rseg["hw_start"])) / float(rseg["length"])
+    v = float(rseg["tf_top"]) + float(rseg["hw_start"]) + float(rseg["tf_bot"]) / 2
+    p0 = (S[0] + v * n_dn[0], S[1] + v * n_dn[1])
+    d = (r_ax[0] + hp * n_dn[0], r_ax[1] + hp * n_dn[1])
+    dl = math.hypot(*d)
+    d = (d[0] / dl, d[1] / dl)
+    a_out = _line_face(p0, d, (cp.tt, 0.0))
+    a_in = _line_face(p0, d, cp.face_line(-1))
+    Lb = math.hypot(a_in[0] - a_out[0], a_in[1] - a_out[1])
+    mid = ((a_in[0] + a_out[0]) / 2, (a_in[1] + a_out[1]) / 2)
+    bottom_angle = math.degrees(math.atan2(d[1], d[0]))
+    for k, w in enumerate((-off, off)):
+        p = plate(f"{jid}-STB{k + 1}", "stiffener", t_st, Lb, bs, P(mid[0], mid[1], w), D(*d),
+                  {"level": "bottom", "clip": CLIP, "angle_deg": _r(bottom_angle),
+                   "note": "in line with and parallel to the rafter's bottom flange; the haunch flange lands at this angle, "
+                           "not 1:10 (the haunch web tapers)"}, status=st_status)
+        weld(f"{jid}-WBF{k + 1}", [p["id"], host], leg_f, 2 * (bs - CLIP), "bottom stiffener to both flanges (designed leg)", st_status)
+        weld(f"{jid}-WBW{k + 1}", [p["id"], host], leg_w, Lb - 2 * CLIP, "bottom stiffener to the web (designed leg)", st_status)
+    # panel-zone diagonal pair (where the result has one): the outer-top corner to the inner-bottom corner
+    diag = (cs.get("panel_zone") or {}).get("diagonal_stiffener")
+    dg = None
+    if diag:
+        c1 = (cp.tt, cp.roof(cp.tt) - t_st / c)            # outer flange inner face x the outer cap's underside
+        nup = (-d[1], d[0])                                # normal to the bottom stiffener, upwards
+        p_top = (p0[0] + t_st / 2 * nup[0], p0[1] + t_st / 2 * nup[1])
+        c2 = _line_face(p_top, d, cp.face_line(-1))        # inner flange inner face x the bottom stiffener's top
+        Ld = math.hypot(c2[0] - c1[0], c2[1] - c1[1])
+        ang = math.degrees(math.atan2(c1[1] - c2[1], c2[0] - c1[0]))
+        dt, dbs = float(diag["t"]), float(diag["pair_bs"])
+        dd = ((c2[0] - c1[0]) / Ld, (c2[1] - c1[1]) / Ld)
+        dleg_e, dleg_w = float(diag["weld"]["ends"]["leg"]), float(diag["weld"]["web"]["leg"])
+        for k, w in enumerate((-(cp.tw / 2 + dbs / 2), cp.tw / 2 + dbs / 2)):
+            p = plate(f"{jid}-DG{k + 1}", "diagonal_stiffener", dt, Ld, dbs,
+                      P((c1[0] + c2[0]) / 2, (c1[1] + c2[1]) / 2, w), D(*dd),
+                      {"corners": [P(*c1), P(*c2)], "angle_deg": _r(ang), "cos_theta_detailed": _r(math.cos(math.radians(ang))),
+                       "cos_theta_design": diag.get("cos_theta"), "note": "corner to corner, ends cut to fit at the shop"},
+                      status=diag["weld"].get("status", "DESIGNED"))
+            weld(f"{jid}-WDE{k + 1}", [p["id"], host], dleg_e, 2 * dbs, "diagonal ends (designed leg)", diag["weld"].get("status", "DESIGNED"))
+            weld(f"{jid}-WDW{k + 1}", [p["id"], host], dleg_w, Ld, "diagonal to the web (designed leg)", diag["weld"].get("status", "DESIGNED"))
+        dg = {"angle_deg": _r(ang), "length": _r(Ld)}
+    # holes in the column inner flange on the tilted plate's rows, and the bolts (column assembly, user 2026-12-06)
+    bolt = knee["bolt"]
+    nrm = (-math.cos(g["alpha"]), math.sin(g["alpha"]))
+    holes, bolts = [], []
+    L_b = bolt_length(g["plate"]["t"] + cp.tb, bolt["d"])
+    for i, sr in enumerate(g["row_s"]):
+        q, z = g["T"][0] + sr * g["pu"][0], g["T"][1] + sr * g["pu"][1]
+        for j, w in enumerate((-g["gauge"] / 2, g["gauge"] / 2)):
+            holes.append({"id": f"{jid}-H{i + 1}{j + 1}", "kind": "knee_hole", "host_id": host, "joint": jid,
+                          "at": P(q, z, w), "axis": D(*nrm), "d": bolt["hole"], "through": cp.tb, "row": i + 1})
+            bolts.append({"id": f"{jid}-B{i + 1}{j + 1}", "kind": "bolt", "host_id": host, "joint": jid, "assembly": "column",
+                          "label": f"{bolt['label']} {bolt['grade']} x {L_b:g}" if L_b else None, "d": bolt["d"],
+                          "grade": bolt["grade"], "length": L_b, "at": P(q, z, w), "axis": D(*nrm),
+                          "nut": "ISO 4032", "washer": "one ISO 7089 under the nut", "standard": "ISO 4014 / 4017",
+                          "grip": g["plate"]["t"] + cp.tb, "flags": ["N10 lengths VERIFIED False until the catalogue",
+                                                                       "hole 27 (J3.3M) VERIFIED False"]})
+    pl = g["plate"]
+    rafter = {"host_id": raf["id"], "joint": jid, "assembly": "rafter (user 2026-12-06)",
+              "end_cut": [_r(g["cut_old"]), round(g["cut_new"], 6)], "plate_angle_deg": round(math.degrees(g["alpha"]), 4),
+              "end_plate": {"profile": f"PL{pl['t']:g}x{pl['width']:g}", "length": pl["length"], "t": pl["t"],
+                            "width": pl["width"], "top": P(*pl["top"]), "bottom": P(*pl["bottom"]),
+                            "ext_top": _r(pl["ext_top"]), "ext_bottom": _r(pl["ext_bottom"])},
+              "depth_in_plate_plane": _r(g["d_plane"]), "gap": [_r(g["gap_old"]), 0.0],
+              "note": "K2 (b): the end plate lies on the tapered inner flange; detailing only, design values unchanged"}
+    return {"parts": parts, "welds": welds, "holes": holes, "bolts": bolts, "column_top": top, "rafter": rafter,
+            "diagonal": dg, "geometry": g}
+
+
+def apply_knee_detail(out: dict, lst: dict) -> dict:
+    """A copy of the generator output whose frame columns and rafters carry the K1 / K2 detailing (member["detail"]).
+    The analysis and Design never read it (engine/tests/test_parts.py proves the Design result is byte-identical)."""
+    import copy
+    o = copy.deepcopy(out)
+    tops = {t["host_id"]: t for t in lst.get("column_tops", [])}
+    rafs = {r["host_id"]: r for r in lst.get("rafter_details", [])}
+    for m in o["members"]:
+        if m.get("id") in tops:
+            t = tops[m["id"]]
+            m["detail"] = {"top_step_q": t["step_q"], "top_extension": t["extension"], "top_outer_drop": t["outer_drop"]}
+        elif m.get("id") in rafs:
+            r = rafs[m["id"]]
+            m["detail"] = {"cut_start": r["end_cut"][1], "end_plate_length": r["end_plate"]["length"]}
+    return o

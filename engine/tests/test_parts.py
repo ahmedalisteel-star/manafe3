@@ -57,6 +57,7 @@ def test_depth_frame_four_rotations():
 def sized():
     from engine.analysis.building_analysis import analyse_building
     from engine.connections.joints import building_joints
+    from engine.connections.endplates import building_endplates
     from engine.connections.welds import building_welds
     from engine.peb.building import BuildingInput, peb_building, resolve
     from engine.peb.builtup_frame import BuiltUpSizes
@@ -70,7 +71,9 @@ def sized():
     jr = building_joints(b0, li, analysis=an, out=out)
     bs = building_bases(jr, out, BaseSettings(), analysis=an)
     wr = building_welds(jr, out, an, bs, base_settings=BaseSettings(), li=li)
-    return {"out": out, "an": an, "jr": jr, "bs": bs, "wr": wr, "list": P.column_parts(out, bs, wr)}
+    ep = building_endplates(jr, out)
+    return {"b": b, "li": li, "out": out, "an": an, "jr": jr, "bs": bs, "wr": wr, "ep": ep,
+            "list": P.column_parts(out, bs, wr), "full": P.column_parts(out, bs, wr, ep)}
 
 
 def _part(lst, pid):
@@ -117,14 +120,16 @@ def test_depth_direction_against_the_generator(sized):
 @pytest.mark.slow
 def test_counts_welds_and_not_modelled(sized):
     lst = sized["list"]
-    assert lst["counts"] == {"base_plate": 16, "plate_washer": 64, "anchor_hole": 64, "weld": 16 + 64}
+    assert lst["counts"] == {"base_plate": 16, "plate_washer": 64, "anchor_hole": 64, "knee_hole": 0, "bolt": 0, "weld": 16 + 64}
     w = {r["id"]: r for r in lst["welds"]}
     assert (w["F2-BA-W1"]["leg"], w["F2-BA-W1"]["length"], w["F2-BA-W1"]["lengths"]["flanges"], w["F2-BA-W1"]["lengths"]["web"]) == (5.0, 1388.0, 788.0, 600.0)
     assert (w["WF1-B-W1"]["lengths"]["flanges"], w["WF1-B-W1"]["lengths"]["web"], w["WF1-B-W1"]["length"]) == (588.0, 600.0, 1188.0)
     assert w["F2-BA-WW1"]["leg"] is None and "BLANK" in w["F2-BA-WW1"]["note"]
     what = [n["what"] for n in lst["not_modelled"]]
-    assert what.count("anchor rods") == 16 and what.count("frame-column cap plate") == 10
+    assert what.count("anchor rods") == 16
+    # negative control: no end plate result -> every knee's column parts listed NOT MODELLED, no cap / stiffener / hole
     assert sum(1 for x in what if x.startswith("knee column parts")) == 10
+    assert not any(p["kind"] in ("cap_plate", "stiffener", "diagonal_stiffener") for p in lst["parts"])
     assert all(p["not_for_issue"] and not p["designed"] for p in lst["parts"])
 
 
@@ -164,3 +169,122 @@ def test_negative_controls(sized):
     lst = P.column_parts(sized["out"], bad, sized["wr"])
     assert lst["counts"]["base_plate"] == 6                               # the 6 wind-column bases only
     assert sum(1 for n in lst["not_modelled"] if n["what"] == "base plate") == 10
+
+
+
+# ---- knee column parts: K1 (a) stepped top, K2 (b) tilted end plate 655, option A, caps (user 2026-12-06) ---------------
+# Hand values for building1-sized (and apex: same columns and haunch). Column BU 300-475x6 200x10, eave 6 000, roof 1:10.
+# The app draws the inner flange mid-line from (q 315, z 0) to (q 490, z 6 049) (builtup.js segmentPlates, run 2026-12-06:
+# bot flange a [0, -315], c [6049, -490]); its outer face (the end plate seat) is 5 sqrt(1 + kq^2) further out:
+# kq = 175/6049 = 0.028930, q = 320.002 + 0.028930 z; at the eave inner corner z 6 049.5 -> q 495.017.
+# alpha = atan(kq) = 1.6571 deg; the rafter start cut tan(atan 0.1 + alpha) = (0.1 + 0.02893) / (1 - 0.002893) = 0.129304.
+# Rafter depth in the plate plane 495 / cos(7.3678 deg) = 499.12; plate up5(499.12 + 2 x 76 = 651.12) = 655.
+# The seat meets the roof line at (495.017, 6 049.502); plate top = +76 along the plate: z 6 049.502 + 76 cos alpha =
+# 6 125.47 -> column top at the inner face up5 = 6 130, extension 6 130 - 6 049.5 = 80.5.
+# Rows along the plate (s): +40, -(10/0.991743 = 10.08) - 40 = -50.08, -(499.12 - 10.08) + 40 = -449.04, -539.12;
+# z = 6 049.502 + s cos alpha: 6 089.48, 5 999.44, 5 600.65, 5 510.61.
+# Old plumb plate bottom z 6 049.5 - 497.47 - 76 = 5 476.0: seat there q = 320.002 + 0.02893 x 5 476 = 478.43 -> gap
+# 495.017 - 478.43 = 16.59 (NEGATIVE CONTROL: the plumb plate of the design geometry; the tilted plate lies on the seat).
+# Caps: inner (497.35 - 100) / cos 5.7106 = 399.33 x 200 x 12; outer 100 / cos = 100.50 x 200 x (15 interior / 12 end).
+# Top stiffener PL15 (interior): mid-plane z = roof - 7.5/cos; it meets the inner flange's INNER face q = 310.0 + kq z at
+# q = (310.0 + 0.02893 (6 000 - 7.537)) / (1 - 0.002893) = 484.76 -> length (484.76 - 100) / cos = 386.68.
+# Bottom stiffener: the haunch bottom flange rises 175 over 2 400 against the rafter axis: 5.7106 + atan(175/2400) =
+# 5.7106 + 4.1705 = 9.881 deg (not 1:10).
+# Column mass: old 299.08 kg (the APP's own plateWeights, JavaScript, run 2026-12-06 - an independent implementation);
+# new, longhand: + web (487.33 - 100) x 80.5 x 6 + inner flange 80.53 x 200 x 10 - outer part (90 x drop x 6 + drop x 200 x
+# 10), drop = t / cos: end frames 12.06 -> +2.49 kg, interior 15.08 -> +2.43 kg.
+# Bolt N10: grip 18 + 10 = 28, + 4 + 21.5 + 2 x 3 = 59.5 -> 60.
+
+
+def _knee(lst, jid, kind=None):
+    return [p for p in lst["parts"] if p["joint"] == jid and (kind is None or p["kind"] == kind)]
+
+
+@pytest.mark.slow
+def test_knee_set_out_by_hand(sized):
+    full = sized["full"]
+    mem = {m["id"]: m for m in sized["out"]["members"] if m.get("id")}
+    cp = P.ColumnPlane(mem["F2-CA"], 0.1)
+    assert cp.inner_q(0.0, +1) == pytest.approx(320.002, abs=1e-3) and cp.inner_q(6049.5, +1) == pytest.approx(495.017, abs=1e-3)
+    r = next(x for x in full["rafter_details"] if x["joint"] == "F2-KA")
+    assert r["end_cut"] == [0.1, pytest.approx(0.129304, abs=1e-6)] and r["plate_angle_deg"] == pytest.approx(1.6571, abs=1e-4)
+    assert (r["depth_in_plate_plane"], r["end_plate"]["length"], r["end_plate"]["profile"]) == (pytest.approx(499.12, abs=0.01), 655.0, "PL18x250")
+    assert r["end_plate"]["top"][2] == pytest.approx(6125.47, abs=0.01) and r["gap"][0] == pytest.approx(16.59, abs=0.01)
+    top = next(x for x in full["column_tops"] if x["host_id"] == "F2-CA")
+    assert (top["z_top_inner_face"], top["extension"], top["step_q"]) == (6130.0, 80.5, 100.0)
+    assert top["inner_face_length"] == [6049.5, 6130.0] and top["outer_face_length"] == [6000.0, pytest.approx(6000 - 15 / math.cos(math.atan(0.1)), abs=1e-3)]
+    holes = [h for h in full["holes"] if h["joint"] == "F2-KA"]
+    assert sorted({h["at"][2] for h in holes}, reverse=True) == pytest.approx([6089.48, 5999.44, 5600.65, 5510.61], abs=0.01)
+    assert len(holes) == 8 and all(h["d"] == 27.0 for h in holes) and {h["at"][0] for h in holes} == {5950.0, 6050.0}
+    b = next(x for x in full["bolts"] if x["joint"] == "F2-KA")
+    assert (b["label"], b["length"], b["assembly"]) == ("M24 8.8 x 60", 60.0, "column")
+    c = {p["id"]: p for p in _knee(full, "F2-KA")}
+    assert (c["F2-KA-CAPI"]["profile"], c["F2-KA-CAPI"]["length"]) == ("PL12x200", pytest.approx(399.33, abs=0.01))
+    assert (c["F2-KA-CAPO"]["profile"], c["F2-KA-CAPO"]["length"]) == ("PL15x200", pytest.approx(100.50, abs=0.01))
+    assert c["F2-KA-STT1"]["length"] == pytest.approx(386.68, abs=0.01) and c["F2-KA-STT1"]["offset_from_flange_centre"] == 2.5
+    assert c["F2-KA-STB1"]["angle_deg"] == pytest.approx(9.881, abs=1e-3)
+    e1 = {p["id"]: p for p in _knee(full, "F1-KA")}
+    assert e1["F1-KA-CAPO"]["profile"] == "PL12x200" and e1["F1-KA-STT1"]["offset_from_flange_centre"] == 1.0
+    assert not _knee(full, "F1-KA", "diagonal_stiffener") and len(_knee(full, "F2-KA", "diagonal_stiffener")) == 2
+    # side B is the mirror of side A about the mid-span
+    assert c["F2-KA-CAPI"]["centre"][1] + next(p for p in full["parts"] if p["id"] == "F2-KB-CAPI")["centre"][1] == pytest.approx(24000.0, abs=1e-3)
+
+
+@pytest.mark.slow
+def test_knee_weights_counts_welds(sized):
+    full = sized["full"]
+    tops = {x["host_id"]: x for x in full["column_tops"]}
+    web = (487.33 - 100) * 80.5 * 6
+    fl = 80.53 * 200 * 10
+    for host, drop in (("F1-CA", 12 / math.cos(math.atan(0.1))), ("F2-CA", 15 / math.cos(math.atan(0.1)))):
+        longhand = (web + fl - (90 * drop * 6 + drop * 200 * 10)) * 7850e-9
+        old, new = tops[host]["kg"]
+        assert old == pytest.approx(299.08, abs=0.01) and new - old == pytest.approx(longhand, abs=0.02)
+    assert full["counts"] == {"base_plate": 16, "plate_washer": 64, "cap_plate": 20, "stiffener": 40, "diagonal_stiffener": 12,
+                              "anchor_hole": 64, "knee_hole": 80, "bolt": 80, "weld": full["counts"]["weld"]}
+    w = {x["id"]: x for x in full["welds"]}
+    assert (w["F2-KA-WCI"]["leg"], w["F2-KA-WCI"]["status"]) == (5.0, "NOT DESIGNED") and "J2.4 MINIMUM, NOT DESIGNED" in w["F2-KA-WCI"]["note"]
+    assert w["F2-KA-WCO"]["leg"] == 10.0 and w["F1-KA-WCO"]["leg"] == 5.0          # max(5, the stiffener's flange weld)
+    assert w["F2-KA-WTC1"]["leg"] is None and (w["F2-KA-WTF1"]["leg"], w["F2-KA-WTF1"]["status"]) == (10.0, "DESIGNED")
+    assert not [n for n in full["not_modelled"] if n["what"].startswith("knee")]
+    assert all(p["not_for_issue"] and not p["designed"] for p in full["parts"])
+
+
+@pytest.mark.slow
+def test_knee_negative_controls(sized):
+    # a knee whose end plate result is not DESIGNED: its column parts NOT MODELLED, the others still listed
+    ep = json.loads(json.dumps(sized["ep"]))
+    next(k for k in ep["joints"] if k["joint"] == "F2-KA")["status"] = "FAILS"
+    lst = P.column_parts(sized["out"], sized["bs"], sized["wr"], ep)
+    assert not _knee(lst, "F2-KA") and _knee(lst, "F2-KB")
+    assert [n["joint"] for n in lst["not_modelled"] if n["what"].startswith("knee")] == ["F2-KA"]
+    # the gap of the plumb plate (16.59) vs the plate on the seat: the hole axes are normal to the seat, not horizontal
+    h = next(x for x in sized["full"]["holes"] if x["joint"] == "F2-KA")
+    assert h["axis"][1] == pytest.approx(-math.cos(math.atan(175 / 6049)), abs=1e-3) and h["axis"][2] == pytest.approx(0.029, abs=1e-3)
+
+
+@pytest.mark.slow
+def test_design_result_identical_with_knee_detail(sized, monkeypatch):
+    """Item-33 style: the Design result (check_building) with the generator output carrying the K1 / K2 detailing equals
+    the plain one, byte for byte. NEGATIVE CONTROL: the same extension written into a field Design reads (the column's
+    last segment length) changes the Design weight."""
+    import copy
+    from engine.api import DesignSettingsIn
+    from engine.design import design_run as dr
+    full = sized["full"]
+    settings = lambda: dr.DesignSettings(**DesignSettingsIn(code_basis="AISC").model_dump())
+    plain = dr.check_building(sized["b"], sized["li"], settings())
+    real = dr.peb_building
+    seen = []
+
+    def detailed(b):
+        o = P.apply_knee_detail(real(b), full)
+        seen.append(sum(1 for m in o["members"] if "detail" in m))
+        return o
+    monkeypatch.setattr(dr, "peb_building", detailed)
+    with_detail = dr.check_building(sized["b"], sized["li"], settings())
+    assert seen and all(n == 20 for n in seen)                                   # 10 columns + 10 rafters carried it
+    assert json.dumps(with_detail, sort_keys=True, default=str) == json.dumps(plain, sort_keys=True, default=str)
+    leak = copy.deepcopy(sized["out"])
+    next(m for m in leak["members"] if m.get("id") == "F2-CA")["section"]["segments"][-1]["length"] += 80.5
+    assert dr.building_weight(leak)["kg"] != dr.building_weight(sized["out"])["kg"]

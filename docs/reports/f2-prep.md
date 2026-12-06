@@ -637,7 +637,9 @@ After the column (not detailed yet, same pattern):
 | A1-A12 / B1-B9 | 6 (weld presentation), 7 (marks, materials); contents not on this PC | Claude cannot say which item answers which; bring them before step 6 |
 | N9 row approvals | 1-5 | parts without an approved row are NOT MODELLED |
 
-## 9. F2 step 1 - column parts (2026-12-06): STOPPED at the stop rule, nothing committed to `fast-track`
+## 9. F2 step 1 - column parts (2026-12-06)
+
+Status: 9.1 - 9.5 are the first round (stopped at the stop rule); 9.6 - 9.10 the user's decisions and what was built.
 
 User decisions 2026-12-06:
 - rods 100 along x 120 across with the washer 63.5 x 63.5 x 7.9;
@@ -767,9 +769,121 @@ column parts and the frame cap plates are listed NOT MODELLED with these reasons
   - Negative controls: frame_rods None -> 80 x 100 holes; a flipped rotation -> y -160; rods that do not fit -> 10 frame
     bases NOT MODELLED.
 - `engine/tests/test_baseplates.py`: `RULE()` for the 4 rule-longhand calls; `test_building_1_bases` left as it was and
-  FAILING (9.2).
-- Not run: the full engine suite, the app suite, the UI smoke (step stopped before them).
-- The last full run is still the one at `b11012b3`: engine 384, app 29 of 29, UI smoke ok.
+  FAILING (9.2). (Superseded: 9.6, decision 1.)
+
+### 9.6 The user's decisions (2026-12-06, three rounds)
+
+1. **Frame rods 100 x 120 as the default (a minimum), option (a).** `test_building_1_bases` takes the new values; old -> new:
+   the end-frame bases F1 / F5 go DESIGNED -> DESIGNED WITH ANCHOR REINFORCEMENT - DEVELOPMENT NOT EVALUATED, 17.7.2 shear
+   breakout U 0.984 -> 1.010; counts DESIGNED 10 / WITH REINFORCEMENT 6 -> 6 / 10 (building 1, placeholder frames, the
+   test's small pedestal 600 x 500 x 700). The three longhand tests stay on the rule (`RULE()`); a new test
+   (`test_new_default_frame_rods_by_hand`) works the new default by hand: inside-plate t 9.055 -> 8.999, St 37 11.120 ->
+   11.052 (ratio sqrt((56/106)/(46/86)) = 0.99383), interaction 0.885 -> 0.878 (hef' 173.33 -> 166.67, ANco 270 400 ->
+   250 000, psi_ed 0.93077 -> 0.928: breakout x 1.01677, 90.35 -> 91.87).
+2. **K1 option (a), then the stepped top.** Only the INNER part of the column (web + inner flange) is extended above the
+   roof line, from a step at q = 100 (from the outer flange face) to the inner face; the column top at the inner face =
+   the end plate top rounded up to 5 mm (6 130; +80.5). The outer part (q 0 - 100) is closed by a second cap at the roof
+   line; the eave strut and sheeting do not change. Detailing only: the analysis, the member lengths it uses and every
+   design value unchanged (proved: 9.9).
+3. **K2 option (b).** The rafter end plate lies on the column's tapered inner flange: 1.657 deg from plumb; the rafter
+   start cut 0.1 -> 0.129304 (5.71 -> 7.37 deg from the rafter normal); gap 16.6 -> 0 (N3: <= 1 mm). End plate **655**
+   for detailing (651.1 needed to keep 76 above and below; the bottom extension becomes 79.9). Design values unchanged.
+4. **Caps:** inner cap PL12 over the extension; outer cap (q 0 - 100) top on the roof line. Both NOT DESIGNED; welds 5 mm
+   fillet all round, marked "J2.4 MINIMUM, NOT DESIGNED" (J2.4 in Unverified sources, VERIFIED False).
+5. **Option A (stiffener and outer cap in one plane at the roof line):** the outer cap is the outer end of the top
+   stiffener and takes its thickness (PL15 interior, PL12 end frames); from the step to the inner flange the stiffener
+   pair runs in the same plane, top flush with the rafter top flange face. Its centre is then **2.5 mm (PL15) / 1 mm
+   (PL12) below the flange centreline: Claude's judgement, VERIFIED False.**
+6. **Knee transverse stiffeners parallel to and in line with the rafter flanges** (confirmed).
+7. **The eave strut cleat with no column steel behind it** goes to HANDOVER open item 28 (not fixed now).
+
+Corrected value: the plumb plate's gap is **16.6 mm**, not 15.3 (9.4 used the analysis taper 175 / 6 000; the drawn
+flange runs 175 over 6 049 to the cut top).
+
+### 9.7 Stepped top (approved 2026-12-06)
+
+```
+                                         inner cap PL12, top 6142.1 at the inner face, parallel to the roof
+                              +==========================+   (sheeting underside there 6250.7 -> 108 clear)
+   eave strut C200x65         |  extension 80.5           |##|  end plate top 6125.5
+   (unchanged)    ___         |  web + inner flange only  |##|
+           ______/   \___     | web edge at y = 100       |##|
+   cleat  |  C200 on the  |   |   (step)                  |##|
+   PL8 -> | outer cap     | 67.7 clear                    |##|
+ =========|===============|===+----- roof line (1:10) -----|##|===== rafter top flange
+   y -58  -52   0        32.3 100                        497.3
+          outer cap (= the top stiffener's outer end), y 0..100, TOP ON THE ROOF LINE: the strut bears on it
+```
+
+Eave strut (from `secondary.py`: section centred on s = 0, bottom on the roof line): y -52.2 ... +32.3; its cleat y -58.2
+... -32.3. Clear to the extension 67.7. Column mass per column (the app's own weighing, builtup.js plateWeights: old 299.08
+kg): end frames 299.08 -> 301.57 (+2.49, outer drop 12.06), interior 299.08 -> 301.51 (+2.43, outer drop 15.08); 10
+columns (4 end, 6 interior) +24.5 kg. Caps: inner PL12 399.3 x 200 (7.52 kg), outer 100.5 x 200 (PL12 1.89 / PL15 2.37 kg).
+
+### 9.8 The existing end plate check with the detailed geometry (report only; design values stay as they are)
+
+Inputs changed: the plate on the seat (cut 0.1 -> 0.1293; depth in the plate plane 497.5 -> 499.1, the bolt-row levers
+1.65 longer) and plate 655. All 10 knees of each fixture stay DESIGNED; **plate t 18 -> 18**; bolts M24 8.8, welds 8 / 5
+unchanged. **No value went up.**
+
+| Largest over the knees | Sized old -> new | Apex old -> new |
+|---|---|---|
+| Bolts, top in tension (-M) | 0.8640 -> 0.8611 | 0.8458 -> 0.8430 |
+| Bolts, bottom in tension (+M) | 0.5859 -> 0.5841 | 0.5779 -> 0.5761 |
+| Plate bending -M / +M | 0.6993 -> 0.6969 / 0.4743 -> 0.4727 | 0.6846 -> 0.6822 / 0.4678 -> 0.4662 |
+| Prying -M / +M | 0.9389 -> 0.9358 / 0.6367 -> 0.6348 | 0.9191 -> 0.9161 / 0.6280 -> 0.6261 |
+| Bolt shear / bearing | 0.5468 -> 0.5468 | 0.5468 -> 0.5468 |
+| Web shear weld | 0.5443 -> 0.5415 | same |
+| Stiffener weld to flange | 0.9947 -> 0.9905 | same |
+| Stiffener t_req (stock unchanged) | 13.50 -> 13.44 (PL15) | 13.17 -> 13.11 |
+| Panel zone (diagonal still needed) | 1.2503 -> 1.2462 | 1.2240 -> 1.2200 |
+| Diagonal end weld | 0.5336 -> 0.5257 | 0.4776 -> 0.4697 |
+| Yp | 4 736.8 -> 4 753.2 | same |
+
+- de kept 36 at both ends in the table (as designed). With the real bottom edge 39.9: +M prying about 0.632; bolt
+  shear 0.466 if the bottom edge governs.
+- The unstiffened column-side checks (above 1, closed by the stiffeners) drop about 0.3 % (largest 16.79 -> 16.74).
+- What this cannot close: the existing check models the joint only through the cut angle; VERIFIED False.
+- Script and output (not committed): `D:\Manafe3-pending\f2s1\ep-tilt.py`, `ep-tilt.txt`.
+
+### 9.9 What was built (F2 step 1, branch `f2-step1`)
+
+- `engine/connections/parts.py`, per frame column with a DESIGNED knee end plate result:
+  - **column top** (reported, the column itself): step q 100, extension 80.5, top 6 130 at the inner face, outer part
+    lowered by the outer cap's thickness (12.06 / 15.08), lengths and mass old -> new (9.7);
+  - **inner cap** PL12 x 200 x 399.3 and **outer cap** PL12 / PL15 x 200 x 100.5 (option A), welds 5 "J2.4 MINIMUM,
+    NOT DESIGNED"; the outer cap's weld takes max(5, the top stiffener's designed flange weld) = 10 on interior knees,
+    because it is the stiffener's outer end (Claude's reading, VERIFIED False; the user said 5 for both caps - see below);
+  - **top stiffener pair** from the step to the inner flange (PL15 interior: 386.7 long), top flush with the roof line;
+    the joint to the outer cap at the step: weld BLANK, NOT DESIGNED;
+  - **bottom stiffener pair** in line with and parallel to the rafter's bottom flange: **9.88 deg, not 1:10** - the
+    haunch web tapers 475 -> 300 over 2 400, so its bottom flange lands at 5.71 + 4.17 deg (467.5 long, clip 20);
+  - **diagonal pair** (interior knees, PL12 x 90): outer-top corner to inner-bottom corner, 629.6 long at 42.96 deg;
+    cos theta 0.732 detailed against 0.7084 in the design (As_req needs cos theta: the detailed angle needs less area);
+  - **8 holes 27** in the inner flange on the tilted plate's rows (z 6 089.48, 5 999.44, 5 600.65, 5 510.61; axes normal
+    to the seat) and **8 bolts M24 8.8 x 60** (N10: 28 + 4 + 21.5 + 6 = 59.5 -> 60), ISO 4032 nut, one ISO 7089 washer,
+    column assembly;
+  - **rafter detail** (the rafter assembly's, listed, not a column part): end cut 0.1 -> 0.129304, end plate PL18 x 250
+    x 655, its top and bottom points, gap 16.59 -> 0;
+  - `apply_knee_detail(out, list)`: the generator output with `detail` on the 10 columns and 10 rafters.
+- Tests `engine/tests/test_parts.py` (11): the set-out, caps, stiffeners, holes, bolts, side B mirror, weights against
+  the app's own weighing (299.08) and a longhand difference, counts, welds; negative controls (no end plate result -> NOT
+  MODELLED; one knee not DESIGNED -> only that knee NOT MODELLED; the plumb plate's 16.59 gap); and the **item-33-style
+  Design test**: `check_building` on building1-sized with the detailing on the generator output equals the plain run
+  byte for byte (both AISC, the API defaults); NEGATIVE CONTROL: the same 80.5 written into a field Design reads (the
+  column's last segment length) changes the Design weight.
+- The app does not draw the extension, the caps or the tilted plate yet (F2 step 2 onward).
+
+**Departure from the user's words, for confirmation:** "cap plate welds (both caps): 5 mm". The outer cap is also the
+top stiffener's outer end (option A); on interior knees the stiffener's flange weld is designed at 10 mm, so the outer
+cap's weld is listed at max(5, 10) = 10 there (5 on the end frames). Say if it should be 5.
+
+### 9.10 Unverified sources (this step)
+
+- AISC 360-16 Table J2.4 minimum fillet (5 mm for a thinner part over 6 up to 13 mm): from memory, through
+  `bimsteelauto_connections.min_weld_size` (not read from the printed table here).
+- ISO 7089 M24 washer 4 mm, ISO 4032 M24 nut 21.5 mm, M24 pitch 3: memory (N10, VERIFIED False until the catalogue).
+- The eave strut geometry read from `engine/peb/secondary.py` (section centred on its line, cleat at the back).
 
 ## Not closed by this report
 
