@@ -468,7 +468,7 @@ members, clashes 432 / 4 shown, Design Check 157 s, 352 rows). Deliberate faults
   5); knee transverse stiffeners 12 mm (J10.7 force: J10.1 flange bending governs), no panel-zone diagonal needed; shear
   max 0.80 (compression-side bolts).
 - **Building 1, sized frames (fixture):** 25 DESIGNED; 4E, M24 8.8, plate 18; flange fillets 8, web 5; interior knees
-  transverse stiffeners 16 mm and a **panel-zone diagonal pair 12 mm** (Vu 701.3 > φVpanel 562.7: As = 138.6 × 10³ /
+  transverse stiffeners 16 mm (superseded 2026-11-15 (42af8a78): 90 x 15) and a **panel-zone diagonal pair 12 mm** (Vu 701.3 > φVpanel 562.7: As = 138.6 × 10³ /
   (0.9 × 355 × 0.708) = 612 mm²); at the ridge and splices the **flush top side governs** (four-bolt flush).
 - Tests (`test_endplates.py`, 9): DG 16 arithmetic longhand (2729.94 / 3614.82), extended rows by hand, the full-strength
   flange weld (8 mm, 736.07 kN) and the CJP switch, J2.4 by the thinner part, the CONCURRENT pair (never max M with max T
