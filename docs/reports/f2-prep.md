@@ -433,6 +433,210 @@ fixes"), after the user's review of 2026-11-12.**
   guide; engine flag `dg1_table_2_3` False).
 - That a 16.5 mm slot is too narrow to weld and inspect well (judgement, no reference).
 
+## 7. Base plate questions (user 2026-12-06; report only, no code)
+
+### 7.1 Where the hole 39.7 and the plate washer 63.5 x 63.5 x 7.9 come from (D4, the user decides after checking the page)
+
+Yes: they are the DG 1 values for a **7/8 in rod**, used for M20 on purpose. The rule is "a metric rod takes the next inch
+size up" (accepted by the user 2026-11-11, `engine/connections/baseplates.py` module docstring: "holes / plate washers AISC
+DG 1 Table 2.3 (the next inch rod size up)"). M20 = 20 mm is larger than 3/4 in (19.05), so the 7/8 in row is used.
+
+Where the numbers are in the engine:
+
+- `engine/connections/baseplates.py`, the comment above the table: "AISC DG 1 2nd ed. Table 2.3 [rod, hole, min. washer
+  dimension, min. washer thickness], inches - as tabulated in the upstream app (app/connections.js DG1_TABLE_2_3), NOT
+  re-read from the printed guide (VERIFIED False)".
+- `DG1_TABLE_2_3 = ((0.75, 1 + 5 / 16, 2, 0.25), (0.875, 1 + 9 / 16, 2.5, 5 / 16), (1, 1 + 13 / 16, 3, 0.375), ...)`.
+- `dg1_row(d_rod)`: the first row with rod x 25.4 >= d_rod - 0.5.
+- The flag: `VERIFIED["dg1_table_2_3"] = False`.
+- Upstream source: `app/connections.js` `DG1_TABLE_2_3` and `dg1Row` ("a metric rod takes the next inch size up").
+  Upstream has one more row (2-1/2 in), which the engine dropped.
+
+**Unverified sources, VERIFIED False:** the table below is DG 1 2nd ed. Table 2.3 / AISC Manual Table 14-2 as Claude
+remembers it. It matches the engine's copy; neither was read from the printed page.
+
+| Rod | Row used | Hole | Plate washer (min. side x min. t) | Note |
+|---|---|---|---|---|
+| 3/4 in (19.05) | 3/4 | 1-5/16 in = **33.3** | 2 in x 1/4 in = **50.8 x 6.4** | the row below M20 |
+| **M20** (engine today) | 7/8 (next inch size up) | 1-9/16 in = **39.7** | 2-1/2 in x 5/16 in = **63.5 x 7.9** | 19.7 mm clearance on the diameter |
+| M20 if the 3/4 row were used | 3/4 | 33.3 | 50.8 x 6.4 | rod 20 > 19.05: outside the row; 13.3 clearance |
+| 7/8 in (22.2) | 7/8 | 39.7 | 63.5 x 7.9 | |
+| **M24** (engine rule) | 1 in (next inch size up) | 1-13/16 in = **46.0** | 3 in x 3/8 in = **76.2 x 9.5** | 22 mm clearance |
+| M24 if the 7/8 row were used | 7/8 | 39.7 | 63.5 x 7.9 | rod 24 > 22.2: outside the row |
+| 1 in (25.4) | 1 | 46.0 | 76.2 x 9.5 | |
+
+The 50 x 50 x 6 washer in 7.2 is close to the 3/4 in row (50.8 x 6.4). Under it, a 39.7 hole leaves (50 - 39.7) / 2 =
+5.2 mm of washer on each side of the hole (Claude's arithmetic). D4 stays open.
+
+### 7.2 Rods at 100 along the depth x 120 across (60 each side of the web centre), plate 370 x 250 (Claude's arithmetic, VERIFIED False; nothing changed)
+
+Column d 320, bf 200, tf 10, tw 6; 5 mm fillets on the web and flanges; hole 39.7 in both cases (D4 open). Rod centres
+at x = +-50 (along d), y = +-60 (across); plate edges at x = +-185, y = +-125; web faces y = +-3; flange inner faces
+x = +-150.
+
+| Distance | Today (80 x 100), washer 63.5 | 100 x 120, washer 63.5 x 63.5 x 7.9 | 100 x 120, washer 50 x 50 x 6 |
+|---|---|---|---|
+| Rod to plate edge, across (y) | 75 | **65** (125 - 60) | 65 |
+| Rod to plate edge, along (x) | 145 | **135** (185 - 50) | 135 |
+| Hole edge to plate edge, across / along | 55.2 / 125.2 | 45.2 / 115.2 | 45.2 / 115.2 |
+| Washer to washer, along (same side of the web) | 16.5 | **36.5** (100 - 63.5) | **50** (100 - 50) |
+| Washer to washer, across the web | 36.5 | 56.5 (120 - 63.5) | 70 (120 - 50) |
+| Washer to web weld toe | 10.3 | **20.3** (60 - 3 - 31.75 - 5) | **27** (60 - 3 - 25 - 5) |
+| Washer to flange weld toe | 73.3 | **63.3** (150 - 50 - 31.75 - 5) | **70** (150 - 50 - 25 - 5) |
+| Washer to plate edge, across / along | 43.3 / 113.3 | **33.3 / 103.3** (65 - 31.75; 135 - 31.75) | **40 / 110** (65 - 25; 135 - 25) |
+| Rod spacing >= 4 d = 80 (engine rule) | 80 / 100 | 100 / 120: yes | yes |
+| Fits between the flanges (s/2 + c <= d/2 - tf) | 40 + 45 = 85 <= 150 | 50 + 45 = 95 <= 150: yes | yes |
+
+Not evaluated here (no code run):
+- The rods move 10 mm further from the web: rod to web face 47 -> 57. That raises the inside-rod plate bending (today t
+  needed 7.2-9.6 against 12 supplied).
+- Every washer stays inside the flange width: rod y 60 + 31.75 = 91.75 < 100 (50 x 50: 85 < 100).
+- With 120 across, c = 45 (rod centre to a steel face) is not the governing clearance any more: the rod centre is 57 from
+  the web face.
+
+### 7.3 The plate stock lists the engine uses
+
+| Used for | Thicknesses (mm) | File |
+|---|---|---|
+| End plates, transverse and diagonal stiffeners | 12, 15, 16, 18, 20, 22, 25, 30, 35, 40, 50 | `engine/connections/endplates.py` line 93, `EndPlateSettings.plate_stock` |
+| Shear lug (welds step) | 12, 15, 16, 18, 20, 22, 25, 30, 35, 40, 50 | `engine/connections/welds.py` line 98, `WeldSettings.plate_stock` |
+| Base plates | 12, 16, 20, 25, 30, 32, 35, 40, 45, 50, 60, 70 | `bimsteelauto_connections/baseplate.py` `DEFAULT_PLATE_PALETTE` (the pinned library), used in `engine/connections/baseplates.py` line 372 |
+| Built-up member flanges and webs (sizing, not connections) | 6, 8, 10, 12, 14, 16, 18, 20, 22, 25 | `engine/design/sizing.py` line 47, `PLATES` |
+
+The base plate list has no 15 or 18 mm, while the end plate list has both. Cap plates (PL10) and the wind-column top clip
+(PL10) are not taken from any list (user value / step 5d).
+
+## 8. F2 build plan (proposal, no code; user 2026-12-06)
+
+Basis:
+- Step 7 decisions 1-8, N1-N13, and section 3 of this report.
+- The last full run, at `b11012b3` (2026-12-06): engine 384 passed (2 541 s, cached runner), app 29 of 29 files, UI smoke
+  6 steps ok.
+- Every step:
+  - one stop-rule step;
+  - the full engine suite after an engine change, the app suite and the UI smoke after an app change;
+  - every changed expected value reported old -> new before it is edited;
+  - commit when green, on `fast-track`;
+  - no merge into main.
+
+Column parts first. "Blocked by" names the user's open inputs:
+- J3.3M = the AISC J3.3M page (hole 27);
+- CAT = the washer / nut catalogue (N10 lengths);
+- D4 = anchor hole and plate washer;
+- D5 = the clip slot plate washer;
+- D6 = anchor rod length;
+- A / B = the user's A1-A12 / B1-B9.
+
+A value not yet confirmed can still be modelled when its row is approved: it carries VERIFIED False and NOT FOR ISSUE. A
+part with no approved size is NOT MODELLED (N9).
+
+1. **Engine part list for the column parts** (`engine/connections/parts.py`, `POST /peb/connections`, N1; converts
+   results only, no new design).
+   - Parts, per frame column:
+     - base plate (`app_params` already in the base result);
+     - 4 anchor holes;
+     - 4 plate washers;
+     - knee column-flange holes;
+     - transverse stiffener pair at both rafter flange levels;
+     - the diagonal pair (interior knees);
+     - the wind-column cap plate (existing, F1);
+     - weld rows.
+   - Each part carries its member id, assembly host, position in model axes (one conversion function, CLAUDE.md), status
+     and flags.
+   - Decisions: approve the N9 rows for these parts (3.3, 3.4, 3.5).
+   - Tests:
+     - positions longhand from the column coordinates for one end and one interior column;
+     - counts against the engine results (10 base plates, 40 rod holes; 20 stiffener pairs (4 x PL12 + 6 x PL15 knees x 2
+       levels); 6 diagonal pairs);
+     - negative control: a building with no knee stiffeners gives none.
+   - Blocked by: the N9 approval only. D4 can stay flagged.
+2. **Base plate and anchor holes in the app**: DetailCraft's own `baseplate` connection with the engine's parameters
+   (decision 2a; the anchor bolt plan comes with it), attached to the column assembly.
+   - Parts: plate 370 x 250 x 12 (sized) / 375 x 300 x 12 (placeholder), 4 holes, 4 plate washers welded to the plate
+     (user 2026-11-11), the column weld 5 mm all round.
+   - Decisions:
+     - **D4** (hole 39.7 / 33.3, washer 63.5 / 50.8);
+     - the rod layout (80 x 100 today, or 100 x 120, 7.2);
+     - **D6**: until it is decided, the anchor rods are NOT MODELLED (holes only), or rods without a length are refused.
+   - Tests:
+     - plate outline and the 4 hole centres against 6.1 / 7.2 longhand;
+     - hole and washer from the engine row, not hard-coded;
+     - the BOM base-plate row and weight (370 x 250 x 12 x 7.85e-6 = 8.71 kg gross);
+     - negative control: a placeholder building gives 375 x 300.
+   - Blocked by: D4 (holes and washers flagged until decided), D6 (rods).
+3. **Knee, column side**: holes in the column outer flange matching the knee end plate, the transverse stiffeners (PL12
+   end knees, PL15 interior, 90 wide, full depth 469.2, corner clip 20) and the diagonal pair (PL12, interior knees), with
+   their weld rows (stiffener to flange 5 or 10, to web 5; diagonal 5).
+   - Decisions: confirm the corner clip 20 (a Claude default).
+   - Tests:
+     - stiffener positions at the rafter flange levels (in the cut plane, 1/cos as in `detailing.py`);
+     - holes in line with the end plate rows (h_rows 532.4 / 442.4);
+     - a zero-overlap check against the column flanges and web (N3, locally);
+     - negative control: one stiffener moved 2 mm is caught.
+   - Blocked by: J3.3M (hole 27, flagged until confirmed).
+4. **Knee end plate and its bolts**: plate 18 x 250 x 650 (4E, d / cos + 2 x 76), 8 x M24 8.8 x 60 with an ISO 4032 nut
+   and one ISO 7089 washer under the nut (N10), welds 8 (flanges) / 5 (web).
+   - **Decision: which assembly owns the knee end plate.** Claude's reading: the RAFTER (it is welded to the rafter end
+     and bolted to the column flange, which carries only holes). If so this step adds to the column only the holes and the
+     bolts, and the plate itself comes with the rafter parts after step 8.
+   - Tests:
+     - bolt length = grip 28 + 4 + 21.5 + 6 -> 60;
+     - BOM bolt / nut / washer counts per knee (8 / 8 / 8);
+     - negative control: a 55 mm bolt is refused (projection < 2 threads).
+   - Blocked by: J3.3M (hole), CAT (lengths VERIFIED False until the catalogue).
+5. **Cap plates**: the wind-column cap plate PL10 x 190 x 356 exists (F1, NOT DESIGNED; user CONFIRMED PL10 2026-11-05);
+   its weld size is blank (**D8**). Frame columns: the engine has no frame-column cap plate (the knee end plate closes the
+   column top in a vertical-plate knee).
+   - **Decision:** is a frame-column cap plate wanted? Today it would be NOT MODELLED (no size in N9).
+   - Tests: the cap plate weld row appears only when D8 is given; negative control: blank D8 -> "weld NOT DESIGNED" note,
+     no invented leg.
+   - Blocked by: D8 (and a size, if a frame cap plate is wanted).
+6. **Welds as rows**: every column part gets its weld rows (type, leg, length, faces, shop / site) on the part and in the
+   assembly BOM.
+   - Decisions: how welds appear (symbols on assembly sheets or a weld list only: an A / B topic).
+   - Tests: weld lengths longhand (base weld 788 + 600 = 1 388 mm per frame base, from the weld result); negative control:
+     a part with no weld result gets no row.
+   - Blocked by: A / B (presentation); the rows themselves are not blocked.
+7. **Attach every column part to the column assembly, marks and flags**: the F1 attach hook (attachTo + weld rows); part
+   marks; status and NOT DESIGNED / NOT FOR ISSUE flags carried to BOM, NC header and IFC (decision 6).
+   - Tests:
+     - Select assembly on F2-CA lists the column plus every new part (count from the BOM);
+     - the BOM row of the column assembly old -> new (reported first);
+     - every other assembly unchanged (negative control: the sheet hashes of the other 40+ sheets);
+     - no new clash on the column parts (N3 locally; full closure is F2d).
+   - Blocked by: A / B (marks, materials).
+8. **One-column preview on the existing upstream assembly sheet, NOT FOR ISSUE**: F2-CA (interior frame column) on
+   DetailCraft's `assemblySheet` as it is today (F3 extends it later).
+   - It shows the column with its base plate, anchor holes, stiffeners, diagonal, knee holes, weld rows and the BOM; the
+     title block is forced to NOT FOR ISSUE and the sheet cannot be set to "For fabrication".
+   - Tests:
+     - the F2-CA sheet hash old -> new (reported first);
+     - every other sheet unchanged;
+     - the forced banner;
+     - a UI smoke step that opens the sheet;
+     - negative control: an end column (F1-CA, PL12 stiffeners, no diagonal) differs from F2-CA in exactly those parts.
+   - Blocked by: nothing beyond the earlier steps; the user reviews the sheet in the browser before the rafter parts start.
+
+After the column (not detailed yet, same pattern):
+- rafter parts: knee end plate (if step 4 assigns it there), splice and ridge plates with the flush height rule (320 /
+  325 / 475), their bolts;
+- the wind-column top clip (PL10 x 150, its height **D7**, slot plate washer **D5**);
+- the complete BOM bolt list (decision 5);
+- F2c items 18 / 20;
+- F2d item 19 and the clash and gap closure on building1, building1-apex and TEST-WH-30x45 (local only, N12).
+
+**Blocking matrix:**
+
+| Input | Steps it blocks | Without it |
+|---|---|---|
+| AISC J3.3M page | 3, 4 | hole 27 modelled, VERIFIED False |
+| Washer / nut catalogue | 4 | lengths 60 / 70 / 60 / 40 modelled, VERIFIED False |
+| D4 anchor hole / plate washer | 2 | 39.7 / 63.5 x 7.9 modelled flagged, or wait |
+| D5 slot plate washer | wind-column clip (after 8) | clip slots without a plate washer, NOT MODELLED washer |
+| D6 anchor rod length | 2 (rods) | holes only, rods NOT MODELLED |
+| A1-A12 / B1-B9 | 6 (weld presentation), 7 (marks, materials); contents not on this PC | Claude cannot say which item answers which; bring them before step 6 |
+| N9 row approvals | 1-5 | parts without an approved row are NOT MODELLED |
+
 ## Not closed by this report
 
 - What clock speed the 191 s smoke ran at (not sampled then).
