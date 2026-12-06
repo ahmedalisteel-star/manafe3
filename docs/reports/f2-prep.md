@@ -637,6 +637,140 @@ After the column (not detailed yet, same pattern):
 | A1-A12 / B1-B9 | 6 (weld presentation), 7 (marks, materials); contents not on this PC | Claude cannot say which item answers which; bring them before step 6 |
 | N9 row approvals | 1-5 | parts without an approved row are NOT MODELLED |
 
+## 9. F2 step 1 - column parts (2026-12-06): STOPPED at the stop rule, nothing committed to `fast-track`
+
+User decisions 2026-12-06:
+- rods 100 along x 120 across with the washer 63.5 x 63.5 x 7.9;
+- D4, hole 27 and the bolt lengths kept as they are, flagged VERIFIED False;
+- the 20 mm stiffener corner clip approved;
+- the knee end plate belongs to the RAFTER assembly (the column gets the holes and the bolts);
+- frame-column cap plate: yes, NOT DESIGNED, footprint = the column, thickness proposed below.
+
+### 9.1 The existing base plate check with rods 100 x 120 (no pedestal, as the buildings are; old -> new)
+
+Run with the existing code, only the frame-base rod spacing changed (scratch wrapper, no repo change):
+
+| Fixture | Bases | Rods | t needed, inside-rod plate | t bearing / DG 1 | t supplied | Status | Rod steel U max |
+|---|---|---|---|---|---|---|---|
+| building1-sized | F1 / F5 -BA | 80 x 100 -> 100 x 120 | 8.05 -> 7.99 | 12 -> 12 | 12 -> 12 | unchanged (PLATE DESIGNED - ANCHORS NOT EVALUATED) | 0.2803 -> 0.2803 |
+| building1-sized | F1 / F5 -BB | same | 7.20 -> 7.15 | 12 | 12 | unchanged | 0.2803 |
+| building1-sized | F2-F4 A / B | same | 9.63 -> 9.56 | 12 | 12 | unchanged | 0.5296 |
+| building1-apex | F1 / F5 -BA | same | 8.05 -> 7.99 | 12 | 12 | unchanged | 0.2751 |
+| building1-apex | F1 / F5 -BB | same | 7.20 -> 7.15 | 12 | 12 | unchanged | 0.2751 |
+| building1-apex | F2-F4 A / B | same | 9.62 -> 9.56 | 12 | 12 | unchanged | 0.5189 |
+
+The plate gets thinner, not thicker. The model is t ~ sqrt(lever / b_eff), with b_eff = (2 lever + s_along) / 2:
+- 80 x 100: lever 47, b_eff 87, 47/87 = 0.540;
+- 100 x 120: lever 57, b_eff 107, 57/107 = 0.533;
+- so 9.63 x sqrt(0.533 / 0.540) = 9.56 (Claude's longhand; matches the engine).
+
+Wind-column bases keep the rule (65 x 90).
+
+### 9.2 What moved past the stop rule (why this step stopped)
+
+The engine now uses 100 x 120 as the frame-base DEFAULT (`BaseSettings.frame_rods`, a minimum: each spacing = max(the rule,
+the setting), so M27+ keep the rule). On the buildings (no pedestal) nothing changes beyond 9.1. **With a pedestal, the
+existing test `test_baseplates.py::test_building_1_bases` (building 1, PLACEHOLDER frames, the test's small pedestal 600 x
+500 x 700) changes status:**
+
+| Bases | Old (80 x 100) | New (100 x 120) | Governing |
+|---|---|---|---|
+| F1-BA, F1-BB, F5-BA, F5-BB (end frames) | DESIGNED | **DESIGNED WITH ANCHOR REINFORCEMENT - DEVELOPMENT NOT EVALUATED** (1 hairpin) | 17.7.2 shear breakout U 0.984 -> 1.010 |
+| F2-F4 A / B (interior frames) | WITH ANCHOR REINFORCEMENT (1 hairpin) | same (1 hairpin) | U 1.795 -> 1.841 |
+| Counts | DESIGNED 10, WITH REINFORCEMENT 6 | **DESIGNED 6, WITH REINFORCEMENT 10** | |
+
+Why: the rods move 10 mm towards the pedestal edge in the shear direction. The edge distance along the column depth goes
+(600 - 80) / 2 = 260 -> (600 - 100) / 2 = 250 (Claude's arithmetic; the breakout itself is the library's).
+
+Three more existing tests (`test_baseplates.py`: no pedestal, small pedestal, St 37) pin longhand on the RULE layout (lever
+46, b_eff 86). They now build their settings with `RULE()` = `BaseSettings(frame_rods=None)`, so their expected values are
+unchanged. Under the new default their values would be:
+- inside-plate t 9.055 -> 8.999;
+- the small-pedestal interaction 0.885 -> 0.878;
+- the St 37 t 11.120 -> 11.052.
+
+**Decision for the user:**
+- (a) accept 100 x 120 as the default and the old -> new above: the slow test's counts become DESIGNED 6 / WITH
+  REINFORCEMENT 10;
+- (b) keep the rule as the default and set 100 x 120 per building;
+- (c) another layout.
+
+### 9.3 N9 rows for the column parts (for approval)
+
+| Part | Size / value | Source | Status in the part list |
+|---|---|---|---|
+| Frame base plate | 370 x 250 x 12 S355JR (sized; 375 x 300 x 12 on placeholder frames) | engine (plate rule, t from the checks) | MODELLED |
+| Frame anchor holes | 4 x 39.7 at 100 (along d) x 120 (across) | user 2026-12-06 (layout); D4 rule, VERIFIED False | MODELLED |
+| Frame plate washers | 63.5 x 63.5 x 7.9, welded to the plate; washer hole **blank**; washer weld **blank** | DG 1 by the next inch size (D4), user 2026-11-11 (welded) | MODELLED, hole and weld leg blank |
+| Wind-column base plate | 370 x 200 x 12, 4 x 33.3 at 65 x 90, washers 50.8 x 6.3 | engine rule | MODELLED |
+| Column to base plate weld | 5 mm double fillets, both faces of both flanges and the web (frame 788 + 600 = 1 388 mm; wind 588 + 600 = 1 188) | engine (welds) | MODELLED (weld row) |
+| Anchor rods | M20 / M16 ISO 4.6 headed, length **blank** | D6 | NOT MODELLED |
+| Knee column-flange holes | 8 x 27 (M24) in line with the rafter end plate rows | J3.3M VERIFIED False | NOT MODELLED: K1 / K2 (9.4) |
+| Knee bolts (on the column, user 2026-12-06) | 8 x M24 8.8 x 60, ISO 4032 nut, one ISO 7089 washer under the nut | N10 approved, VERIFIED False | NOT MODELLED: K1 / K2 |
+| Transverse stiffeners | PL12 end knees / PL15 interior, bs 90, full depth 469.2, corner clip 20 (approved); welds 5 / 5 (end), 10 / 5 (interior) | engine | NOT MODELLED: K1 (the top pair sits at the rafter top flange level = the column top today) |
+| Panel-zone diagonal pair | PL12, bs 90, interior knees; welds 5 | engine | NOT MODELLED: K1 / K2 |
+| Frame-column cap plate | footprint = the column top (d 495 x bf 200 on the sized frames, on the roof slope), NOT DESIGNED; thickness **proposal below**; weld **blank** | user 2026-12-06 (wanted) | NOT MODELLED: K1 and the thickness approval |
+
+**Cap plate thickness proposal (Claude, for the user's approval).** It depends on K1:
+
+- **PL12 if the column is extended above the rafter (K1 option a)**, so the cap plate only closes the column top.
+  - 12 is the smallest plate in the engine's end-plate / stiffener stock, so no new thickness is added to the shop list.
+  - It is thicker than the column flange (tf 10), so the cap-to-flange fillet is sized by the flange.
+  - The wind-column cap is PL10, a user value for a 150-wide flange.
+- **If the column stays cut on the roof line (no extension)**, the cap plate sits at the rafter top flange level. It then
+  is the top transverse stiffener and must be at least the stiffener: **PL12 on the end frames, PL15 on the interior
+  frames**.
+
+### 9.4 Knee geometry findings (found while setting out the column parts; need the user's decision)
+
+Building1-sized, interior knee F2-KA: rafter d 495 on a 1:10 slope (cos 0.995); 4E end plate 18 x 250 x 650; bolt rows
+40 beyond each flange face; extension 76. Claude's arithmetic from the generator geometry (`builtup_frame.py`: column
+line = the OUTER flange face, outer flange straight, inner flange tapered web 300 -> 475 over 6 000 mm; the column top
+follows the roof line; the rafter starts at the column inner face with its top flange face on the roof line):
+
+- **K1 - the top bolt row and the top extension are above the column top.** The column top at its inner face is z 6
+  049.5, the rafter's top flange face. The 4E top (tension under -M, the gravity case) row is 40 mm above it (z 6 089.5),
+  and the plate top is at z 6 125.5. There is no column flange there to bolt to: 2 of the 8 bolts and the 76 mm
+  extension have nothing behind them. Options:
+  - (a) extend the frame columns above the roof line by at least the extension (column top at the inner face >= z 6 126;
+    the cap plate then closes the extended top; the purlin / sheeting clearance over it must be checked);
+  - (b) make the knee's top side flush (4E bottom only, or a flush top): a knee re-design, engine values change (stop rule);
+  - (c) another knee type.
+- **K2 - the plumb end plate does not sit on the tapered column flange.** The column's inner flange face leans 175 / 6 000
+  (1.67 deg). The plate face is plumb at y 495 and touches the column only at the eave. At the plate bottom (z 5 476) the
+  flange face is at y = 320 + 175 x 5 476 / 6 000 = 479.7, a **15.3 mm wedge gap** (N3 allows 1 mm). Options:
+  - (a) a straight (untapered) inner flange over the knee zone (the column ends in a short prismatic segment);
+  - (b) the rafter end plate cut to the column taper (not plumb);
+  - (c) a tapered shim (not usual practice).
+
+Both also apply to the apex fixture and to every tapered column in the generator. Until the user decides, the knee
+column parts and the frame cap plates are listed NOT MODELLED with these reasons.
+
+### 9.5 What was built (on the local branch `f2-step1`, NOT on `fast-track`, not pushed)
+
+- `engine/connections/parts.py` (new): `depth_frame` (the one rotation reading), `base_parts`, `column_parts`. For each
+  column base:
+  - the base plate with its 4 anchor holes, and 4 plate washers;
+  - weld rows: the column weld, and the washer welds (leg blank);
+  - NOT MODELLED entries: rods (D6), knee column parts (K1 / K2), frame cap plates (K1 + thickness).
+- `engine/connections/baseplates.py`:
+  - `BaseSettings.frame_rods = (100, 120)` (a minimum);
+  - `frame_rod_layout()` (refuses a layout that does not fit between the flanges).
+- `engine/tests/test_parts.py` (new, 7 tests, all passing). Hand-worked positions:
+  - F2-BA centre (6000, 160, -6), holes (6060, 110) ... (5940, 210), edge 135 / 65;
+  - F2-BB centre (6000, 23840);
+  - WF1 centre (58, 6000), holes (25.5, 5955) ...
+  - Checked against the generator's own cap plates and rafter starts: the base plate centres are the cap plate centres,
+    and the rafter starts sit at 495 from the column line.
+  - Base welds longhand (1 388 / 1 188).
+  - t_inside by the longhand ratio.
+  - Negative controls: frame_rods None -> 80 x 100 holes; a flipped rotation -> y -160; rods that do not fit -> 10 frame
+    bases NOT MODELLED.
+- `engine/tests/test_baseplates.py`: `RULE()` for the 4 rule-longhand calls; `test_building_1_bases` left as it was and
+  FAILING (9.2).
+- Not run: the full engine suite, the app suite, the UI smoke (step stopped before them).
+- The last full run is still the one at `b11012b3`: engine 384, app 29 of 29, UI smoke ok.
+
 ## Not closed by this report
 
 - What clock speed the 191 s smoke ran at (not sampled then).

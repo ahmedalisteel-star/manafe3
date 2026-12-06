@@ -106,8 +106,14 @@ def test_hairpins_do_not_fix_a_pryout_failure():
     assert _with_reinforcement([({"name": "c"}, chk(with_pryout))], st) is None
 
 
+
+def RULE(**kw) -> BaseSettings:
+    """The spacing RULE (the longhand in this file's docstring: rods 80 x 100 for M20). The user's frame-base default
+    frame_rods 100 x 120 (2026-12-06) is tested by hand in test_parts.py."""
+    return BaseSettings(frame_rods=None, **kw)
+
 def test_no_pedestal_plate_designed_anchors_not_evaluated():
-    r = design_base(_joint(), SEC, "S355", BaseSettings())
+    r = design_base(_joint(), SEC, "S355", RULE())
     assert r["status"] == "PLATE DESIGNED - ANCHORS NOT EVALUATED" and any("pedestal" in m for m in r["missing"])
     assert WASHER_NOTE in r["notes"] and r["rod"]["label"] == "M20" and r["plate_grade"] == "S355JR"
     assert r["anchor_type"].startswith("headed") and r["anchor_grade_source"]["checked_against_source"] is False
@@ -124,7 +130,7 @@ def test_no_pedestal_plate_designed_anchors_not_evaluated():
 
 
 def test_small_pedestal_anchor_reinforcement_first():
-    r = design_base(_joint(), SEC, "S355", BaseSettings(pedestal=SMALL))
+    r = design_base(_joint(), SEC, "S355", RULE(pedestal=SMALL))
     assert r["status"] == "DESIGNED WITH ANCHOR REINFORCEMENT - DEVELOPMENT NOT EVALUATED"
     assert r["rod"]["label"] == "M20" and r["hef"] == 300
     ar = r["anchor_reinforcement"]
@@ -133,7 +139,7 @@ def test_small_pedestal_anchor_reinforcement_first():
     assert u["interaction"] == pytest.approx(0.885, abs=1e-3)
     assert any("developed" in m for m in r["missing"])                       # the development is stated, never a pass
     # negative control: reinforcement switched off → FAILS, naming shear breakout and the reinforcement first
-    off = design_base(_joint(), SEC, "S355", BaseSettings(pedestal=SMALL, anchor_reinforcement=False))
+    off = design_base(_joint(), SEC, "S355", RULE(pedestal=SMALL, anchor_reinforcement=False))
     assert off["status"] == "FAILS" and any("shear breakout" in f and f.split(": ", 1)[1].startswith("anchor reinforcement") for f in off["fixes"])
     json.dumps(r, allow_nan=False)
 
@@ -151,7 +157,7 @@ def test_not_evaluated_cases():
 
 
 def test_st37_plate_from_the_ecp_values():
-    r = design_base(_joint(), SEC, "St 37", BaseSettings())
+    r = design_base(_joint(), SEC, "St 37", RULE())
     assert r["plate_grade"] == "St 37" and r["status"] == "PLATE DESIGNED - ANCHORS NOT EVALUATED"
     upl = next(c for c in r["cases"] if c["name"] == "max uplift")
     # Fy 2.40 t/cm² × 98.0665 = 235.36 MPa: t = √(4 × 12 242.75 × 46 / (0.9 × 235.36 × 86)) = 11.120 mm
