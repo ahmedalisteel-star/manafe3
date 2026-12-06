@@ -324,6 +324,115 @@ topics F2a must have decided. Bring every item of A1–A12 / B1–B9 that covers
 
 ---
 
+## 6. Step 3: the frame base plate, and 370 x 250 / PL15 against HANDOVER's 375 x 300 / 16 (report only, 2026-12-06)
+
+No code changed in this step.
+
+### 6.1 Frame base plate of building1-sized (and apex): plan, mm
+
+Column BU, base section d 320, bf 200, tf 10, tw 6 (fixture sizes: hw_base 300, bf 200, tf 10, tw_column 6). Plate
+370 x 250 x 12 S355JR; 4 x M20 ISO 4.6 headed rods inside the flanges, 2 each side of the web; holes 39.7; plate washers
+63.5 x 63.5 x 7.9 welded to the plate; column-to-plate weld 5 mm double fillets all round (engine values, section 3.3).
+
+```
+ y (across the frame: plate B = 250)
+ ^
+ |  +-------------------------------------------------------------------+   -+-
+ |  |                                                                   |    | 25  plate edge to flange tip
+ |  |   +-----+                                               +-----+   |   -+-
+ |  |   |     |                                               |     |   |    |
+ |  |   |  F  |                                               |  F  |   |    | 50  flange tip to rod row
+ |  |   |  L  |           [O]-------------80------------[O]   |  L  |   |   -+-
+ |  |   |  A  |            |                              |   |  A  |   |    | 50  rod row to web centre
+ |  |   |  N  |============|===========WEB tw 6===========|===|  N  |   |   -+-  web centreline
+ |  |   |  G  |            |                              |   |  G  |   |    | 50
+ |  |   |  E  |           [O]----------------------------[O]   |  E  |   |   -+-
+ |  |   |     |                                               |     |   |    | 50
+ |  |   |     |                                               |     |   |    |
+ |  |   +-----+                                               +-----+   |   -+-
+ |  |                                                                   |    | 25
+ |  +-------------------------------------------------------------------+   -+-
+ +-------------------------------------------------------------------------------> x (along the column depth)
+    |<-25->|<10>|<---- 110 ---->|<----- 80 ----->|<---- 110 ---->|<10>|<-25->|
+    |<------------------------------- N = 370 ------------------------------->|
+           |<--------------------------- d = 320 --------------------------->|
+ (not to scale; [O] = rod, hole 39.7, plate washer 63.5 square; 25 + 10 + 110 + 80 + 110 + 10 + 25 = 370;
+  25 + 50 + 50 + 50 + 50 + 25 = 250)
+```
+
+| Distance | Value | Arithmetic (Claude's, VERIFIED False) | Against |
+|---|---|---|---|
+| Plate edge to flange outer face (along d) | 25 | (370 - 320) / 2 | engine rule PLATE_MARGIN 25 |
+| Plate edge to flange tip (across) | 25 | (250 - 200) / 2 | same rule |
+| Rod centre to plate edge, across | 75 | 125 - 50 | 3.75 d of the M20 rod |
+| Rod centre to plate edge, along d | 145 | 185 - 40 | |
+| Hole edge to plate edge, across / along | 55.2 / 125.2 | 75 - 39.7/2; 145 - 39.7/2 | |
+| Rod centre to flange inner face | 110 | (320/2 - 10) - 40 | fits: s/2 + c = 40 + 45 = 85 <= 150 |
+| Rod centre to web face | 47 | 100/2 - 6/2 | >= c = 45 (washer/2 + 8 assumed weld + 5, rounded up to 5) |
+| Plate washer edge to web face / to the 5 mm weld toe | 15.3 / 10.3 | 47 - 63.5/2; 15.3 - 5 | |
+| Washer edge to washer edge, along d (same side of the web) | **16.5** | 80 - 63.5 | see weld access |
+| Washer edge to washer edge, across the web | 36.5 | 100 - 63.5 (web and both 5 mm welds inside it: 20.5 occupied) | |
+| Washer edge to plate edge, across | 43.3 | 75 - 63.5/2 | |
+| Rod spacing along d / across | 80 / 100 | 4 d = 80 (ACI 318-19 17.9.1, engine rule); tw + 2c = 96 -> 100 | |
+| Plate thickness | 12 | needed 7.2 / 8.05 / 9.63 (inside-rod plate bending, engine) | palette minimum 12 |
+
+**Weld access (Claude's reading, VERIFIED False):**
+- Column to plate: 25 mm of plate beyond every flange face and tip, so a 5 mm fillet has 20 mm of plate beyond its toe.
+  The web fillets run between the rod pairs; they are shop welds, made before the washers exist.
+- **Plate washers welded to the base plate (user 2026-11-11), a site weld after the nuts are set:** the two washers on the
+  same side of the web are only **16.5 mm apart**, and each washer is 10.3 mm from the web weld toe. A fillet along the
+  facing edges in a 16.5 mm slot is hard to make and to inspect. Options, for your decision (no change made):
+  (a) weld each washer on its three open sides only; (b) a larger rod spacing along d, e.g. 100 (s/2 + c = 95 <= 150, still
+  fits between the flanges; the plate size does not change); (c) one plate washer bar across both rods of a side.
+- Nut and socket: M20 nut 30 across flats / 34.6 across corners, socket about 45 diameter (memory); nut centre 47 from the
+  web face and 80 from the next nut, so the socket clears the web weld and the next nut.
+
+**Is this normal PEB practice?** (memory only, see "Unverified sources") Pinned PEB column bases with 4 rods inside the
+flanges, 2 each side of the web, a plate a little larger than the column footprint and a 12 mm minimum plate are the
+common pinned-base detail; plates are often 20-50 mm beyond the flanges, so 25 is at the small end but normal. A plate
+**width equal to the flange width** is not what the engine gives here: the flange is 200 and the plate 250. The 250-wide
+flange belongs to the PLACEHOLDER frames (and the 30 x 45 field-test building), whose plate is then 300 wide (6.2). A plate
+flush with the flange tips would leave no room outside the flange fillet; the engine never does that (25 margin).
+
+### 6.2 Why 370 x 250 and PL15, where HANDOVER records 375 x 300 and 16
+
+**Base plate 375 x 300 vs 370 x 250: different sections, the same rule. Nothing changed.**
+- HANDOVER line 419 (Phase 5 step 2, 2026-11-11) is for **building 1 with PLACEHOLDER frames**
+  (`default_sizes(24000)`: bf 250, tf 12, hw_base 300, so d = 324, tw 8).
+- The F2 table (section 3.3) is for the **sized fixture** (bf 200, tf 10, d 320, tw 6).
+- The rule has been the same since `641a2b23` (2026-11-11): inside layout, N = up5(d + 2 x 25), B = up5(bf + 2 x 25).
+  - Placeholder: up5(324 + 50) = 375 and up5(250 + 50) = 300.
+  - Sized: up5(320 + 50) = 370 and up5(200 + 50) = 250.
+- Rerun today on the current engine (scratch script, not committed):
+  - building 1 with placeholder sizes: 10 frame bases **375 x 300 x 12**, rods 80 x 100;
+  - the same `layout_geometry` call on the sized section: **370 x 250**.
+  - The wind-column bases are 370 x 200 in both (same wind-column section).
+
+**Interior-knee stiffener 16 vs 15: the stiffener width rule changed in `42af8a78` (2026-11-15, "Phase 5 step 4 review
+fixes"), after the user's review of 2026-11-12.**
+- HANDOVER line 471 ("16 mm") is the step 3 record of the sized fixture (`0600ea37` / `203c797f`, 2026-11-12).
+- Old rule: bs = floor5(min(max(bf/3 - tw/2, 50), (bf - tw)/2)) = floor5(63.7) = **60**. The pair carries the J10.7 area
+  As_req = Rst / (0.9 Fy) = 603.67 kN / (0.9 x 355) = 1 889 mm², so t >= 1 889 / (2 x 60) = 15.7 -> stock **16**.
+  (Old code `203c797f`: `need = As / (2 * bs)`; the stiffener was then HALF depth, d/2. `42af8a78` also made knee
+  stiffeners FULL depth between the flanges, user 2026-11-15: length 469.2.)
+- New rule (the user's review: "near-full width"): bs = floor5((bf - tw)/2 - 5) = **90**.
+  - The area alone then needs 1 889 / 180 = 10.5.
+  - The flange contact governs (bs minus the 20 mm corner clip carries F/2, J4.1): 301.84 kN / (0.9 x 355 x 70) = 13.5
+    -> stock **15**.
+- HANDOVER already records the new result in the step 4 review entry (line ~560: "Interior knees: stiffeners 90 x 15 x
+  469.2"). The step 3 line 471 was not updated. Proposal: add "(superseded by step 4 review: 90 x 15)" to line 471; not done
+  without your OK.
+- Longhand above (Claude's, VERIFIED False). The engine values match it: As_req 1889.4, t_contact 13.5, t 15.
+
+### Unverified sources (memory, not from a document you gave)
+
+- M20 nut 30 across flats, 34.6 across corners; socket outer diameter about 45.
+- "Normal PEB practice": 4 rods inside the flanges for pinned bases, plates 20-50 mm beyond the flanges, 12 mm minimum
+  plate. No manufacturer's manual or standard was consulted.
+- The plate washer 63.5 x 7.9 and hole 39.7 (DG 1 Table 2.3, copied from the upstream app, not read from the printed
+  guide; engine flag `dg1_table_2_3` False).
+- That a 16.5 mm slot is too narrow to weld and inspect well (judgement, no reference).
+
 ## Not closed by this report
 
 - What clock speed the 191 s smoke ran at (not sampled then).
