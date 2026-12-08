@@ -8,7 +8,8 @@
  * Expected values come from the ENGINE's part list (another implementation, Python) or by hand, never from this app code:
  *   base plate F2-BA: the engine's part centre (6000, 160, -6), 370 x 250 x 12 -> the app's upstream baseplate connection
  *     must put its plate there (plate top = the column start, z 0); 4 holes 39.7 at (6000 -+ 60, 160 -+ 50); 4 plate
- *     washers PL7.9 x 63.5 centred z 3.95, welded (not loose); no anchor rod (D6).
+ *     washers PL7.9 x 63.5 centred z 3.95, LOOSE with FIELD WELD (#3, user 2026-12-08) on the column's BOM row, the
+ *     BOM notes, the assembly sheet notes and the NC header; no anchor rod (D6).
  *   column F2-CA (K1 (a)): the app's own weighing of the stepped top = the engine's kg new 301.51 (interior; old 299.08:
  *     both are the APP's plateWeights vs the engine's longhand difference +2.43); its inner face top 6 130 (6 049.5 + 80.5).
  *   rafter F2-RA (K2 (b)): the trimmed web start on the face x = 18.167 + 0.129304 v; the bottom flange keeps its line
@@ -36,7 +37,9 @@ const Bld = await mod('manafe3/peb-building.js');
 const CP = await mod('manafe3/conn-parts.js');
 const { Model, emptyState } = await mod('model.js');
 const { build } = await mod('build.js');
-const { markParts } = await mod('marks.js');
+const { markParts, bomTables } = await mod('marks.js');
+const F1O = await mod('manafe3/f1-outputs.js');
+const NC = await mod('nc1.js');
 const { drawingSet, M3_PREVIEW_STAMP } = await mod('drawings.js');
 const { plateWeights } = await mod('manafe3/builtup.js');
 const { holeGeom } = await mod('drawings.js');
@@ -90,7 +93,17 @@ ok(!built.problems.some((p) => p.hard), 'no hard build problem', built.problems.
   const want = e.holes.map((h) => h.at);
   ok(hs.length === 4 && want.every((w) => hs.some((h) => near(h[0], w[0], 1e-6) && near(h[1], w[1], 1e-6))) && plate.holes.every((h) => h.d === 39.7), 'four holes 39.7 at the engine rods (6000 -+ 60, 160 -+ 50)', hs);
   const ws = built.parts.filter((p) => p.conn === conn.id && /^PL7\.9x63\.5/.test(p.profileName));
-  ok(ws.length === 4 && ws.every((w) => near((w.start[2] + w.end[2]) / 2, 3.95, 1e-6) && !w.loose && w.attachTo === col.id + '.s1.web'), 'four plate washers PL7.9x63.5 at z 3.95, welded into the column', ws.map((w) => [w.start[2], w.loose, w.attachTo]));
+  ok(ws.length === 4 && ws.every((w) => near((w.start[2] + w.end[2]) / 2, 3.95, 1e-6) && w.loose && w.m3fw && w.attachTo === col.id + '.s1.web'), 'four plate washers PL7.9x63.5 at z 3.95, LOOSE, field weld, on the column assembly', ws.map((w) => [w.start[2], w.loose, w.attachTo]));
+  // #3: shown on the column's BOM as loose with FIELD WELD
+  const mk = markParts(built), wm = mk.partMark.get(ws[0].id), row = mk.parts.find((r) => r.mark === wm);
+  const asm = mk.assemblies.find((a) => a.ids.includes(col.id + '.s1.web'));
+  const bt = bomTables(mk, built.bolts);
+  ok(row?.fw && bt.parts.some((r) => r[0] === wm && /LOOSE, FIELD WELD/.test(r[1])) && bt.notes.some((r) => r[0] === wm && /FIELD WELD/.test(r[1])), '#3 the washer row and note read LOOSE, FIELD WELD', [wm, row]);
+  ok(asm && asm.members.includes(wm), '#3 the washers are on the column assembly', asm?.members);
+  ok(F1O.f1AsmNotes(ws, mk.partMark).some((l) => l.startsWith(wm + ':') && /FIELD WELD/.test(l)), '#3 the assembly sheet note');
+  ok(/FIELD WELD/.test(NC.writeNc1(ws[0], { mark: wm, order: 'x', grade: 'S355', count: 1 })), '#3 the NC header');
+  // negative control: the column's own (shop) parts are not flagged
+  ok(!mk.parts.some((r) => r.fw && r.type !== 'plate'), '#3 negative control: no shop part reads FIELD WELD');
   ok(!built.bolts.some((b) => b.conn === conn.id), 'no anchor rods (D6, NOT MODELLED)');
   ok(built.problems.some((p) => p.ref === conn.id && /Anchor rods NOT MODELLED/.test(p.text)), 'the rods are said NOT MODELLED');
 }
@@ -154,6 +167,12 @@ ok(!built.problems.some((p) => p.hard), 'no hard build problem', built.problems.
   ok(w2 < 0.05, 'and with the engine hole points', w2);
   const bs = (st.bolts || []).filter((b) => st.m3conn.B1.bolts.includes(b.id));
   ok(bs.length === 80 && bs.every((b) => b.d === 24 && b.length === 60 && b.kind === 'BOLT'), '80 bolts M24 x 60', bs.length);
+  // #9 (user 2026-12-08): the knee bolts are in the building's field bolt list (the BOM's fasteners table, the report's list)
+  const bt = bomTables(markParts(built), built.bolts).bolts, row = bt.find((r) => r[1] === '24' && r[2] === '60');
+  ok(row && row[3] === '8.8' && row[4] === '80', '#9 the BOM fasteners: M24 x 60 8.8, 80', row);
+  ok(built.bolts.filter((b) => b.loose && b.d === 24 && b.length === 60).length === 80, '#9 all 80 in the built bolts (report, IFC, KISS)');
+  // negative control: the fasteners table without the model's loose bolts has no M24 x 60
+  ok(!bomTables(markParts(built), built.bolts.filter((b) => !b.loose)).bolts.some((r) => r[1] === '24' && r[2] === '60'), '#9 negative control: none without them');
 }
 // ---- 5. knee plates attached ---------------------------------------------------------------------------------------------------
 {
@@ -163,6 +182,56 @@ ok(!built.problems.some((p) => p.hard), 'no hard build problem', built.problems.
   const ep = byName(st, 'F2-KA-EP');
   ok(asm(ep.id) === raf.id + '.s1.web', 'the end plate: in the rafter piece', [asm(ep.id), built.byId.get(ep.id)?.weldProblem]);
   ok(built.byId.get(byName(st, 'F2-KA-CAPI').id).m3nd && !built.byId.get(byName(st, 'F2-KA-STT1').id).m3nd, 'caps NOT DESIGNED, stiffeners not flagged');
+}
+// ---- 5b. #6 (user 2026-12-08): 20 mm clips cut, the ends shaped onto the faces they meet (gaps closed to 1 mm or less) ---------
+{
+  const SP = await mod('manafe3/shaped-plate.js');
+  const { toWorld, toLocal } = await mod('geom.js');
+  const knee = st.members.filter((m) => m.gen === 'peb:B1' && /^F2-KA-(STT|STB|DG)/.test(m.name)).map((m) => built.byId.get(m.id));
+  ok(knee.length === 6 && knee.every((p) => p.profile.kind === 'SPL' && p.profile.bevel), '#6 the 6 F2-KA stiffeners and diagonals are shaped plates', knee.map((p) => p?.profile.kind));
+  // the clips: by hand, a 20 x 20 corner (one edge of length 20 sqrt 2 at 45 deg) at each clipped end, on the web side
+  const clipEdges = (p) => { const o = p.profile.outline; let n = 0; for (let i = 0; i < o.length; i++) { const a = o[i], b = o[(i + 1) % o.length]; if (near(Math.abs(b[0] - a[0]), 20, 1e-3) && near(Math.abs(b[1] - a[1]), 20, 1e-3)) n++; } return n; };
+  ok(knee.every((p) => clipEdges(p) === (/STT/.test(p.name) ? 1 : 2)), '#6 clips: 1 on each top stiffener (its flange end), 2 on each bottom stiffener and diagonal', knee.map((p) => [p.name, clipEdges(p)]));
+  // the web side: a clip's corner lies within 1 mm of the column web face (|u| = tw / 2 in the web's frame)
+  const web = built.byId.get(col.id + '.s1.web');
+  const clipOnWeb = knee.every((p) => { const o = p.profile.outline, i = o.findIndex((q, k) => !p.profile.bevel[k]); const w = toWorld(p.frame, o[i][0], 0, o[i][1] - p.voff, p.voff); return Math.abs(Math.abs(toLocal(web.frame, w, web.voff).u) - web.profile.t / 2) < 1; });
+  ok(clipOnWeb, '#6 the clips are on the web side');
+  // the shaped ends: every end corner (both faces and mid-thickness) ON a face of the steel it meets: the column flanges,
+  // the outer cap, the bottom stiffener (independent: the app's own column / cap / stiffener solids, not the engine)
+  const others = [...built.parts.filter((q) => q.member === col.id && /\.(top|bot)$/.test(q.id)), built.byId.get(byName(st, 'F2-KA-CAPO').id), ...knee.filter((q) => /STB/.test(q.name))];
+  const faceDist = (P, q) => {   // signed distance from P to q's box surface (negative = inside), null when P is not near q
+    const L = toLocal(q.frame, P, q.voff), spl = q.profile.kind === 'SPL';
+    const e = [Math.abs(L.x - q.length / 2) - q.length / 2, Math.abs(L.u) - (spl ? q.profile.t : q.profile.width) / 2, Math.abs(L.v) - (spl ? q.profile.depth : q.profile.depth) / 2];
+    if (Math.max(...e) > 1) return null;
+    const out = Math.hypot(...e.map((x) => Math.max(x, 0)));
+    return out > 0 ? out : Math.max(...e);
+  };
+  let worst = 0, inside = 0, lost = [];
+  for (const p of knee) {
+    const h = p.profile.t / 2;
+    p.profile.outline.forEach((q, i) => {
+      if (!p.profile.bevel[i]) return;
+      for (const u of [-h, 0, h]) {
+        const P = toWorld(p.frame, SP.bevelX(p.profile, i, u), u, q[1] - p.voff, p.voff);
+        const ds = others.filter((o) => o !== p).map((o) => faceDist(P, o)).filter((d) => d !== null);
+        if (!ds.length) { lost.push([p.name, i, u]); continue; }
+        const d = ds.reduce((a, b) => (Math.abs(a) < Math.abs(b) ? a : b));
+        worst = Math.max(worst, Math.abs(d)); if (d < -0.2) inside++;
+      }
+    });
+  }
+  ok(!lost.length && worst <= 0.2 && !inside, '#6 every shaped end corner on the face it meets (<= 0.2 mm: the parts are kept to 0.001 mm; was up to 11.08 square)', { worst, inside, lost: lost.slice(0, 4) });
+  // NEGATIVE CONTROL: the same check on the batch-1 square ends (no bevel) finds the old gaps (bottom 2.59 / 3.04, diagonal 11.08 / 10.45)
+  let sq = 0;
+  for (const p of knee) {
+    const flat = { ...p, profile: { ...p.profile, bevel: p.profile.bevel.map((s) => (s ? [0, 0] : null)) } }, h = p.profile.t / 2;
+    p.profile.outline.forEach((q, i) => { if (!p.profile.bevel[i]) return; for (const u of [-h, h]) { const P = toWorld(p.frame, SP.bevelX(flat.profile, i, u), u, q[1] - p.voff, p.voff); const ds = others.filter((o) => o !== p).map((o) => faceDist(P, o)).filter((d) => d !== null); if (ds.length) sq = Math.max(sq, Math.min(...ds.map(Math.abs))); } });
+  }
+  ok(sq > 4, '#6 negative control: square ends leave a gap > 4 mm somewhere', sq);
+  // weight: the shaped plate weighs its mean face area x t (by hand for STB1: the outline at mid-thickness less two clips)
+  const stb = knee.find((p) => p.name === 'F2-KA-STB1'), eng = enginePart('F2-KA-STB1');
+  const byHand = (eng.length * eng.width - 2 * 200) * eng.t * 7850e-9;   // the bevel is +-, so the mean = the mid-plane area
+  ok(near(stb.weight, byHand, 0.01), '#6 STB1 weight = (L x b - 2 clips) x t x 7850 by hand', [stb.weight, byHand]);
 }
 // ---- 6. the preview sheet ---------------------------------------------------------------------------------------------------------
 {

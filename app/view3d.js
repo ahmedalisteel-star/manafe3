@@ -45,7 +45,8 @@ import { barOf as rcBarOf } from './rc-detail.js';   // 0.9 RC.1
 import { tessellate } from './rc/bars.js';
 import { lassoMode, nextMode, thin } from './lasso-core.js';
 import { snapOffset } from './transform.js';
-import { onMouse, panButton } from './input-mouse.js';   // 0.5 IP.3: the menu style's wheel and buttons (input-detailcraft.js)
+import { onMouse, panButton } from './input-mouse.js';
+import { bevelTriangles } from './manafe3/shaped-plate.js';   // Manafe3 (changed file, F2 #6)   // 0.5 IP.3: the menu style's wheel and buttons (input-detailcraft.js)
 
 const MM = 0.001;
 const SNAP_PX = 18, SNAP_TOUCH = 34, TAP_PX = 5, TAP_TOUCH = 12, LONG_MS = 550;
@@ -1139,6 +1140,14 @@ function transformed(src, m) {
 
 export function partGeometry(p) {
   const pr = p.profile, L = p.length;
+  if (pr.kind === 'SPL' && pr.bevel) {   // Manafe3 (changed file, F2 #6): ends shaped through the thickness — its own triangles (u, v, x)
+    const pos = [];
+    for (const tri of bevelTriangles(pr)) for (const [u, v, x] of tri) pos.push(u, v - p.voff, x);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.computeVertexNormals();
+    return g;
+  }
   if (pr.kind === 'SPL') {   // Manafe3 (changed file): a shaped plate (built-up web) — its outline (x, v) extruded across u by t
     const sh = new THREE.Shape(pr.outline.map(([x, v]) => new THREE.Vector2(-x, v - p.voff)));
     const g = new THREE.ExtrudeGeometry(sh, { depth: pr.t, bevelEnabled: false, steps: 1, curveSegments: 1 });

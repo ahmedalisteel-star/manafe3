@@ -29,7 +29,8 @@ import { centerline2d, BARS } from './rebar.js';
 import { barOf as rcBarOf } from './rc-detail.js';   // 0.9 RC.1
 import { segments as rcSegments } from './rc/bars.js';
 import { t } from './i18n.js';
-import { stepString as S } from './ifc/step.js';   // 0.11 PERF.73: one copy of the string token
+import { stepString as S } from './ifc/step.js';
+import { bevelTriangles } from './manafe3/shaped-plate.js';   // Manafe3 (changed file, F2 #6)   // 0.11 PERF.73: one copy of the string token
 
 const B64 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$';
 
@@ -136,6 +137,10 @@ export function writeIfc(state, built, marks, schedule, { name = state.name || '
   // Z–Y plane (the placement's Z = x along, X = u, Y = v), so the solid gets its own position: profile X' = x, Y' = v, extruded
   // along −u through the thickness from u = t/2.
   const splSolid = (p) => {
+    if (p.bevel) {   // Manafe3 (F2 #6): ends shaped through the thickness: a faceted brep of the same triangles as the 3D view (local X = u, Y = v, Z = x)
+      const faces = bevelTriangles(p).map((tri) => w.add('IFCFACE((' + w.add('IFCFACEOUTERBOUND(' + w.add('IFCPOLYLOOP((' + tri.map((q) => w.pt(q)).join(',') + '))') + ',.T.)') + '))'));
+      return w.add('IFCFACETEDBREP(' + w.add('IFCCLOSEDSHELL((' + faces.join(',') + '))') + ')');
+    }
     const poly = w.add('IFCPOLYLINE((' + [...p.outline, p.outline[0]].map(([x, v]) => w.pt([x, v])).join(',') + '))');
     const prof = w.add('IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,' + S(p.name) + ',' + poly + ')');
     const pos = w.add('IFCAXIS2PLACEMENT3D(' + w.pt([p.t / 2, 0, 0]) + ',' + w.dir([-1, 0, 0]) + ',' + w.dir([0, 0, 1]) + ')');
@@ -162,7 +167,7 @@ export function writeIfc(state, built, marks, schedule, { name = state.name || '
     }
     const mark = marks.partMark.get(part.id) || '';
     const nm = part.name ? part.name : part.role;
-    const id = w.add(part.ifc.toUpperCase() + '(' + S(seed('part' + part.id)) + ',$,' + S(nm) + ',$,' + S(part.profileName) + ',' + lp + ',' + shape([solid], part.endCuts ? 'Clipping' : 'SweptSolid') + ',' + S(mark) + ',' + PRED[part.ifc] + ')');
+    const id = w.add(part.ifc.toUpperCase() + '(' + S(seed('part' + part.id)) + ',$,' + S(nm) + ',$,' + S(part.profileName) + ',' + lp + ',' + shape([solid], part.endCuts ? 'Clipping' : part.profile.bevel ? 'Brep' : 'SweptSolid') + ',' + S(mark) + ',' + PRED[part.ifc] + ')');
     elementOf.set(part.id, { id, st, lp });
     if (!materials.has(part.material)) materials.set(part.material, []);
     materials.get(part.material).push(id);

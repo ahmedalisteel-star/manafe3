@@ -26,6 +26,7 @@ import { toLocal, toWorld, clipLoopV } from './geom.js';
 import { membersOf } from './connections.js';
 import { add3 as add, cross3 as cross, dot3 as dot, scale3 as mul, sub3 as sub } from './geom-vec.js';   // shared helpers (0.11 PERF.74; tools/perf/util-copies.mjs)
 import { pointInRing } from './geom2d.js';   // shared helpers (0.11 PERF.74)
+import { outlineAt } from './manafe3/shaped-plate.js';   // Manafe3 (changed file, F2 #6)
 
 
 /** A solid to check: { ref, id, kind, phase, frame {o, x, u, v}, L, loops (section, centered), voff, cuts, box (obb) }. */
@@ -38,7 +39,7 @@ export function solids(state, built, phases) {
     const w = p.profile.width, d = p.profile.depth;
     const c = add(p.frame.o, add(mul(p.frame.x, p.length / 2), mul(p.frame.v, p.voff)));
     out.push({ ref: p.member ? { kind: 'member', id: p.member } : p.stair ? { kind: 'stair', id: p.stair } : { kind: 'conn', id: p.conn }, id: p.id, kind: 'steel', phase: p.phase || 1, conn: p.conn, member: p.member, stair: p.stair || null,
-      frame: p.frame, L: p.length, loops: p.profile.loops, voff: p.voff, cuts: p.cuts.filter((k) => k.kind === 'cope'), depth: d, lug: !!p.conn && p.id === p.conn + '.lug', segment: p.segment ?? null, outline: p.profile.kind === 'SPL' ? p.profile.outline : null, thick: p.profile.t,
+      frame: p.frame, L: p.length, loops: p.profile.loops, voff: p.voff, cuts: p.cuts.filter((k) => k.kind === 'cope'), depth: d, lug: !!p.conn && p.id === p.conn + '.lug', segment: p.segment ?? null, outline: p.profile.kind === 'SPL' ? p.profile.outline : null, thick: p.profile.t, bevelP: p.profile.bevel ? p.profile : null,
       box: { c, ax: [p.frame.x, p.frame.u, p.frame.v], h: [p.length / 2, w / 2, d / 2] } });
   }
   for (const f of state.footings) {
@@ -126,8 +127,8 @@ function edgeDist(p, loop) {
 }
 /** Manafe3 (changed file, field fix 11): a shaped plate (a tapered web, a cut flange) at station x is the strip between its
  *  outline's edges there — not its bounding box (which reaches the deepest end's depth all along). Centred like loops. */
-function stripAt(S, x) {
-  const vs = [], o = S.outline;
+function stripAt(S, x, u = 0) {
+  const vs = [], o = S.bevelP ? outlineAt(S.bevelP, u) : S.outline;   // Manafe3 (F2 #6): a shaped end moves with u
   for (let i = 0, j = o.length - 1; i < o.length; j = i++) {
     const [xa, va] = o[j], [xb, vb] = o[i];
     if ((x < Math.min(xa, xb)) || (x > Math.max(xa, xb))) continue;
@@ -155,6 +156,13 @@ export function depthIn(S, w) {
   const d0 = w[0] - o[0], d1 = w[1] - o[1], d2 = w[2] - o[2];
   const x = d0 * f.x[0] + d1 * f.x[1] + d2 * f.x[2];
   if (x <= 0 || x >= S.L) return 0;
+  if (S.bevelP) {   // Manafe3 (changed file, F2 #6): a plate with shaped ends: the outline at this u, its depth = to the nearest face
+    const u = d0 * f.u[0] + d1 * f.u[1] + d2 * f.u[2], h = S.thick / 2;
+    if (Math.abs(u) >= h) return 0;
+    const ol = outlineAt(S.bevelP, u), q = [x, d0 * f.v[0] + d1 * f.v[1] + d2 * f.v[2]];
+    if (!inPoly(q, ol)) return 0;
+    return Math.min(h - Math.abs(u), edgeDist(q, ol));
+  }
   const loops = S.outline || S.cuts.length ? loopsAt(S, x) : S.loops;   // Manafe3 (0.11 merge): a shaped plate's strip at x, never its box
   if (!loops.length) return 0;
   const p = [d0 * f.u[0] + d1 * f.u[1] + d2 * f.u[2], d0 * f.v[0] + d1 * f.v[1] + d2 * f.v[2] - S.voff];
@@ -185,11 +193,13 @@ function samples(A, t0, t1, tol) {
   for (let k = 0; k <= n; k++) {
     const x = t0 + (t1 - t0) * k / n;
     if (A.outline) {   // Manafe3 (changed file, field fixes 11-13): a shaped plate is sampled on its own strip at each station (corners, edges, a 3 x 9 grid)
-      const [r] = stripAt(A, x); if (!r) continue;
-      const [u0, v0] = r[0], [u1, v1] = r[2], s2 = Math.min(step, (u1 - u0) / 2, (v1 - v0) / 2);
-      for (let i = 0; i <= 2; i++) for (let j = 0; j <= 8; j++) {
-        const u = i === 0 ? u0 + s2 : i === 2 ? u1 - s2 : (u0 + u1) / 2, v = j === 0 ? v0 + s2 : j === 8 ? v1 - s2 : v0 + (v1 - v0) * j / 8;
-        pts.push(toWorld(A.frame, x, u, v, A.voff));
+      const [r] = stripAt(A, x); if (!r && !A.bevelP) continue;
+      const h = A.thick / 2, s0 = Math.min(step, h);
+      for (let i = 0; i <= 2; i++) {
+        const u = i === 0 ? -h + s0 : i === 2 ? h - s0 : 0;
+        const [ri] = A.bevelP ? stripAt(A, x, u) : [r]; if (!ri) continue;   // Manafe3 (F2 #6): a shaped end's strip at this u
+        const [, v0] = ri[0], [, v1] = ri[2], s2 = Math.min(step, (v1 - v0) / 2);
+        for (let j = 0; j <= 8; j++) { const v = j === 0 ? v0 + s2 : j === 8 ? v1 - s2 : v0 + (v1 - v0) * j / 8; pts.push(toWorld(A.frame, x, u, v, A.voff)); }
       }
       continue;
     }

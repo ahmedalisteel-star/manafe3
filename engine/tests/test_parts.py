@@ -125,6 +125,10 @@ def test_counts_welds_and_not_modelled(sized):
     assert (w["F2-BA-W1"]["leg"], w["F2-BA-W1"]["length"], w["F2-BA-W1"]["lengths"]["flanges"], w["F2-BA-W1"]["lengths"]["web"]) == (5.0, 1388.0, 788.0, 600.0)
     assert (w["WF1-B-W1"]["lengths"]["flanges"], w["WF1-B-W1"]["lengths"]["web"], w["WF1-B-W1"]["length"]) == (588.0, 600.0, 1188.0)
     assert w["F2-BA-WW1"]["leg"] is None and "BLANK" in w["F2-BA-WW1"]["note"]
+    # #3 (user 2026-12-08): plate washers LOOSE, field welded on site; the base plate itself is not
+    pw = [p for p in lst["parts"] if p["kind"] == "plate_washer"]
+    assert len(pw) == 64 and all(p["loose"] and p["field_weld"] for p in pw) and w["F2-BA-WW1"]["site"] is True
+    assert not any(p.get("loose") for p in lst["parts"] if p["kind"] != "plate_washer")
     what = [n["what"] for n in lst["not_modelled"]]
     assert what.count("anchor rods") == 16
     # negative control: no end plate result -> every knee's column parts listed NOT MODELLED, no cap / stiffener / hole
@@ -196,6 +200,11 @@ def test_negative_controls(sized):
 # cut x = -0.1 x 490 = -49 at depth 490 to x = 2 400 at depth 315): 5.7106 + atan(175 / 2 449) = 5.7106 + 4.0870 =
 # 9.798 deg (old 9.881 from the design line 175 / 2 400). Lengths 464.65 / diagonal 616.44 at 42.71 deg: clear_span's
 # own numbers (regression values, not checked by an independent source; VERIFIED False).
+# F2 #6 (user 2026-12-08): the ends SHAPED through the thickness onto the faces (gaps closed): the lengths are now at
+# mid-thickness = the square length + half of each end's old gap: top 385.71 + 1.94 / 2 = 386.68 (= the old mid-plane
+# contact); bottom 464.65 + (2.59 + 3.04) / 2 = 467.46; diagonal 616.44 + (11.08 + 10.45) / 2 = 627.20 (corner to corner).
+# Every end's left gap / overlap (residual) is 0.00; the app test checks each shaped corner against the app's own column
+# solids (test-manafe3-connparts.mjs, 5b).
 # Column mass: old 299.08 kg (the APP's own plateWeights, JavaScript, run 2026-12-06 - an independent implementation);
 # new, longhand: + web (487.33 - 100) x 80.5 x 6 + inner flange 80.53 x 200 x 10 - outer part (90 x drop x 6 + drop x 200 x
 # 10), drop = t / cos: end frames 12.06 -> +2.49 kg, interior 15.08 -> +2.43 kg.
@@ -227,10 +236,17 @@ def test_knee_set_out_by_hand(sized):
     c = {p["id"]: p for p in _knee(full, "F2-KA")}
     assert (c["F2-KA-CAPI"]["profile"], c["F2-KA-CAPI"]["length"]) == ("PL12x200", pytest.approx(399.33, abs=0.01))
     assert (c["F2-KA-CAPO"]["profile"], c["F2-KA-CAPO"]["length"]) == ("PL15x200", pytest.approx(100.50, abs=0.01))
-    assert c["F2-KA-STT1"]["length"] == pytest.approx(385.71, abs=0.01) and c["F2-KA-STT1"]["offset_from_flange_centre"] == 2.5
-    assert c["F2-KA-STB1"]["angle_deg"] == pytest.approx(9.798, abs=1e-3) and c["F2-KA-STB1"]["length"] == pytest.approx(464.65, abs=0.01)
+    assert c["F2-KA-STT1"]["length"] == pytest.approx(386.68, abs=0.01) and c["F2-KA-STT1"]["offset_from_flange_centre"] == 2.5
+    assert c["F2-KA-STB1"]["angle_deg"] == pytest.approx(9.798, abs=1e-3) and c["F2-KA-STB1"]["length"] == pytest.approx(467.46, abs=0.01)
     dg = c["F2-KA-DG1"]
-    assert dg["length"] == pytest.approx(616.44, abs=0.01) and dg["angle_deg"] == pytest.approx(42.71, abs=0.01)
+    assert dg["length"] == pytest.approx(627.20, abs=0.01) and dg["angle_deg"] == pytest.approx(42.71, abs=0.01)
+    # F2 #6: the square ends' gaps (batch 1) kept for the record; the shaped ends leave none; the clips where approved
+    assert c["F2-KA-STT1"]["square_end_gap"] == pytest.approx(1.94, abs=0.01) and c["F2-KA-STB1"]["square_end_gaps"] == pytest.approx([2.59, 3.04], abs=0.01)
+    assert dg["square_end_gaps"] == pytest.approx([11.08, 10.45], abs=0.01)
+    shaped = [p for p in full["parts"] if p["kind"] in ("stiffener", "diagonal_stiffener")]
+    assert shaped and all(max(p["end_gaps"]) <= 1e-3 and p["shape"]["clip"] == 20.0 for p in shaped)
+    assert c["F2-KA-STT1"]["shape"]["clip_ends"] == ["end"] and c["F2-KA-STB1"]["shape"]["clip_ends"] == dg["shape"]["clip_ends"] == ["start", "end"]
+    assert c["F2-KA-STT1"]["shape"]["web_side"] == -c["F2-KA-STT2"]["shape"]["web_side"]
     assert r["trim_start"]["k"] == pytest.approx(0.129304, abs=1e-6) and r["end_plate"]["ext_bottom"] == pytest.approx(78.78, abs=0.01)
     e1 = {p["id"]: p for p in _knee(full, "F1-KA")}
     assert e1["F1-KA-CAPO"]["profile"] == "PL12x200" and e1["F1-KA-STT1"]["offset_from_flange_centre"] == 1.0

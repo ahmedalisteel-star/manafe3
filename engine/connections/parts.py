@@ -8,7 +8,8 @@ What it lists, per column base (frame columns and wind columns, building_bases r
                    its own baseplate connection moved below the built-up column, app/manafe3/engine-base.js; flag below)
     anchor holes   4 per plate, at the base result's rod spacing (frame bases: 100 x 120, user 2026-12-06), hole from
                    DG 1 Table 2.3 by the next inch rod size up (D4 open, VERIFIED False)
-    plate washers  1 per rod, on the plate, WELDED to it (user 2026-11-11); its hole is BLANK (no N9 value)
+    plate washers  1 per rod, on the plate; LOOSE parts, shipped loose and FIELD WELDED to the plate after the rods are set
+                   (user 2026-12-08, #3; replaces "welded" of 2026-11-11); its hole is BLANK (no N9 value)
     weld rows      column to plate (the welds result: type, leg, lengths); each plate washer to the plate (leg BLANK)
 and, per frame column with a DESIGNED knee end plate result (user decisions 2026-12-06, docs/reports/f2-prep.md 9):
     column top     K1 (a): the web + inner flange raised from q = 100 (the step, clear of the eave strut) to the inner face,
@@ -93,11 +94,11 @@ def base_parts(base: dict, member: dict, weld: dict | None) -> tuple[list[dict],
                         "profile": f"PL{g['washer_t']:g}x{g['washer']:g}", "t": g["washer_t"], "length": g["washer"],
                         "width": g["washer"], "centre": [at[0], at[1], _r(z0 + g["washer_t"] / 2)],
                         "length_dir": [depth[0], depth[1], 0.0], "width_dir": [width[0], width[1], 0.0],
-                        "hole": None, "material": base.get("plate_grade"),
+                        "hole": None, "material": base.get("plate_grade"), "loose": True, "field_weld": True,
                         "flags": flags + ["plate washer hole BLANK (no N9 value)"]})
         rows.append({"id": f"{base['joint']}-WW{i + 1}", "kind": "weld", "between": [washers[-1]["id"], plate_id],
                      "type": "fillet", "leg": None, "site": True, "status": "NOT DESIGNED",
-                     "note": "plate washer WELDED to the base plate (user 2026-11-11); weld size BLANK (no N9 value)"})
+                     "note": "plate washer LOOSE, FIELD WELDED to the base plate after the rods are set (user 2026-12-08); weld size BLANK (no N9 value)"})
     plate = {"id": plate_id, "kind": "base_plate", **common, "profile": f"PL{t:g}x{g['B']:g}", "t": t, "length": g["N"],
              "width": g["B"], "centre": [centre[0], centre[1], _r(z0 - t / 2)],
              "length_dir": [depth[0], depth[1], 0.0], "width_dir": [width[0], width[1], 0.0], "holes": holes,
@@ -298,6 +299,27 @@ def clear_span(p, d, h, start_lines, end_lines):
     return t0, t1, t0 - min(ts0), max(ts1) - t1
 
 
+def shaped_span(p, d, h, start_lines, end_lines, n_check: int = 40) -> dict:
+    """F2 #6 (user 2026-12-08): a plate whose mid-line is p + t d (thickness 2h in the plane) with its ENDS SHAPED through
+    the thickness onto the bounding lines, so neither end leaves a gap or overlaps: at a thickness offset u (from the
+    mid-plane, along n = (-d1, d0)) the start is max over the start lines and the end min over the end lines. Stored as the
+    end at u = -h, 0, +h (exact when a corner of two lines lies on the mid-line, as the diagonal's do, or there is one line).
+    Returns t0 / t1 (the ends at u = 0), "start" / "end" = the end's shift along d at u = -h, 0, +h (mm, from the u = 0 end),
+    and "residual" = the largest gap or overlap left at each end (checked at n_check + 1 points across the thickness)."""
+    n = (-d[1], d[0])
+    face = lambda u: (p[0] + u * n[0], p[1] + u * n[1])
+    ts = lambda u: max(_meet(face(u), d, lp, ld) for lp, ld in start_lines)
+    te = lambda u: min(_meet(face(u), d, lp, ld) for lp, ld in end_lines)
+    us = (-h, 0.0, h)
+    a, b = [ts(u) for u in us], [te(u) for u in us]
+    lin = lambda vals, u: vals[1] + (vals[0] - vals[1]) * (-u / h) if u < 0 else vals[1] + (vals[2] - vals[1]) * (u / h)
+    grid = [-h + 2 * h * i / n_check for i in range(n_check + 1)]
+    res0 = max(abs(lin(a, u) - ts(u)) for u in grid)
+    res1 = max(abs(lin(b, u) - te(u)) for u in grid)
+    return {"t0": a[1], "t1": b[1], "start": [a[0] - a[1], 0.0, a[2] - a[1]], "end": [b[0] - b[1], 0.0, b[2] - b[1]],
+            "residual": (res0, res1), "n": n}
+
+
 def column_kg(m: dict, e: float = 0.0, step: float | None = None, drop: float = 0.0) -> float:
     """Gross plate mass of a built-up column as the app weighs it (builtup.js plateWeights: web outline x tw, flanges
     b x t x mid-line length), with the K1 top on the last segment: q >= step raised by e along the end cut, q < step
@@ -406,6 +428,13 @@ def knee_parts(col: dict, raf: dict, knee: dict, slope: float) -> dict:
         welds.append({"id": wid_, "kind": "weld", "between": between, "type": wtype, "leg": leg,
                       "length": None if length is None else _r(length), "site": False, "status": status, "note": note})
 
+    def shape(sh, clip_ends, web_side):
+        """F2 #6: the shaped plate for the app: thickness direction (world), the end shifts along length_dir at the faces
+        (-t/2, 0, +t/2 along thickness_dir), the 20 mm corner clips (user 2026-12-06) at clip_ends on the web side
+        (web_side: +1 / -1 along width_dir)."""
+        return {"thickness_dir": D(*sh["n"]), "ends": {"start": [_r(x) for x in sh["start"]], "end": [_r(x) for x in sh["end"]]},
+                "clip": CLIP, "clip_ends": clip_ends, "web_side": web_side}
+
     # K1: the column top (the column itself; reported, not a separate part)
     e, step = g["extension"], STEP_Q
     drop = t_st / c
@@ -436,13 +465,15 @@ def knee_parts(col: dict, raf: dict, knee: dict, slope: float) -> dict:
     inner_ii = ((a_ii, 0.0), (b_ii, 1.0))                  # the inner flange's inner face (q = a + b z)
     outer_ii = ((cp.tt, 0.0), (0.0, 1.0))                  # the outer flange's inner face
     pm = (step, cp.roof(step) - t_st / 2 / c)              # the top pair's mid-plane at the step (its square start end)
-    _, t1, _, g1 = clear_span(pm, up, t_st / 2, [(pm, (-s_, c))], [inner_ii])   # square start end through pm
-    Lt = t1
-    qt, zt = pm[0] + Lt / 2 * c, pm[1] + Lt / 2 * s_
+    _, _, _, g1 = clear_span(pm, up, t_st / 2, [(pm, (-s_, c))], [inner_ii])   # the square end's gap (batch 1), for the record
+    sh = shaped_span(pm, up, t_st / 2, [(pm, (-s_, c))], [inner_ii])           # F2 #6: the end shaped onto the flange face
+    Lt = sh["t1"] - sh["t0"]
+    qt, zt = pm[0] + (sh["t0"] + sh["t1"]) / 2 * c, pm[1] + (sh["t0"] + sh["t1"]) / 2 * s_
     off = cp.tw / 2 + bs / 2
     for k, w in enumerate((-off, off)):
         p = plate(f"{jid}-STT{k + 1}", "stiffener", t_st, Lt, bs, P(qt, zt, w), D(*up),
-                  {"level": "top", "clip": CLIP, "offset_from_flange_centre": _r(t_st / 2 - tf_raf / 2), "end_gap": _r(g1),
+                  {"level": "top", "clip": CLIP, "offset_from_flange_centre": _r(t_st / 2 - tf_raf / 2),
+                   "shape": shape(sh, ["end"], 1 if w < 0 else -1), "end_gaps": [_r(x) for x in sh["residual"]], "square_end_gap": _r(g1),
                    "note": "top flush with the rafter top flange face (option A): its centre is "
                            f"{t_st / 2 - tf_raf / 2:g} mm below the flange centreline (Claude's judgement, VERIFIED False)"},
                   status=st_status)
@@ -451,15 +482,18 @@ def knee_parts(col: dict, raf: dict, knee: dict, slope: float) -> dict:
         weld(f"{jid}-WTC{k + 1}", [p["id"], oc["id"]], None, bs, "top stiffener to the outer cap at the step: BLANK, NOT DESIGNED")
     # bottom stiffener pair: in line with and parallel to the rafter's bottom flange (user 2026-12-06)
     p0, d = g["rafter_plane"].bottom_line(0.0)             # the drawn bottom flange's mid-line
-    tb0, tb1, gb0, gb1 = clear_span(p0, d, t_st / 2, [outer_ii], [inner_ii])
+    _, _, gb0, gb1 = clear_span(p0, d, t_st / 2, [outer_ii], [inner_ii])     # the square ends' gaps (batch 1), for the record
+    sb = shaped_span(p0, d, t_st / 2, [outer_ii], [inner_ii])                # F2 #6: both ends shaped onto the flange faces
+    tb0, tb1 = sb["t0"], sb["t1"]
     Lb = tb1 - tb0
     mid = (p0[0] + (tb0 + tb1) / 2 * d[0], p0[1] + (tb0 + tb1) / 2 * d[1])
     bottom_angle = math.degrees(math.atan2(d[1], d[0]))
     for k, w in enumerate((-off, off)):
         p = plate(f"{jid}-STB{k + 1}", "stiffener", t_st, Lb, bs, P(mid[0], mid[1], w), D(*d),
-                  {"level": "bottom", "clip": CLIP, "angle_deg": _r(bottom_angle), "end_gaps": [_r(gb0), _r(gb1)],
+                  {"level": "bottom", "clip": CLIP, "angle_deg": _r(bottom_angle), "shape": shape(sb, ["start", "end"], 1 if w < 0 else -1),
+                   "end_gaps": [_r(x) for x in sb["residual"]], "square_end_gaps": [_r(gb0), _r(gb1)],
                    "note": "in line with and parallel to the rafter's bottom flange AS THE APP DRAWS IT (user 2026-12-08, option (a)); "
-                           "not 1:10 (the haunch web tapers); square ends set back so nothing overlaps"}, status=st_status)
+                           "not 1:10 (the haunch web tapers); both ends shaped onto the flange faces (F2 #6)"}, status=st_status)
         weld(f"{jid}-WBF{k + 1}", [p["id"], host], leg_f, 2 * (bs - CLIP), "bottom stiffener to both flanges (designed leg)", st_status)
         weld(f"{jid}-WBW{k + 1}", [p["id"], host], leg_w, Lb - 2 * CLIP, "bottom stiffener to the web (designed leg)", st_status)
     # panel-zone diagonal pair (where the result has one): the outer-top corner to the inner-bottom corner
@@ -476,7 +510,9 @@ def knee_parts(col: dict, raf: dict, knee: dict, slope: float) -> dict:
         dd = ((c2[0] - c1[0]) / L0, (c2[1] - c1[1]) / L0)
         cap_under = ((0.0, cp.eave - t_st / c), (c, s_))
         stb_top = (p_top, d)
-        td0, td1, gd0, gd1 = clear_span(c1, dd, dt / 2, [outer_ii, cap_under], [inner_ii, stb_top])
+        _, _, gd0, gd1 = clear_span(c1, dd, dt / 2, [outer_ii, cap_under], [inner_ii, stb_top])   # square ends (batch 1)
+        sd = shaped_span(c1, dd, dt / 2, [outer_ii, cap_under], [inner_ii, stb_top])   # F2 #6: each end shaped into its corner
+        td0, td1 = sd["t0"], sd["t1"]
         Ld = td1 - td0
         c1, c2 = (c1[0] + td0 * dd[0], c1[1] + td0 * dd[1]), (c1[0] + td1 * dd[0], c1[1] + td1 * dd[1])
         dleg_e, dleg_w = float(diag["weld"]["ends"]["leg"]), float(diag["weld"]["web"]["leg"])
@@ -484,8 +520,9 @@ def knee_parts(col: dict, raf: dict, knee: dict, slope: float) -> dict:
             p = plate(f"{jid}-DG{k + 1}", "diagonal_stiffener", dt, Ld, dbs,
                       P((c1[0] + c2[0]) / 2, (c1[1] + c2[1]) / 2, w), D(*dd),
                       {"corners": [P(*c1), P(*c2)], "angle_deg": _r(ang), "cos_theta_detailed": _r(math.cos(math.radians(ang))),
-                       "cos_theta_design": diag.get("cos_theta"), "end_gaps": [_r(gd0), _r(gd1)],
-                       "note": "corner to corner; square ends set back so nothing overlaps (the end gaps: F2d shapes the ends)"},
+                       "cos_theta_design": diag.get("cos_theta"), "shape": shape(sd, ["start", "end"], 1 if w < 0 else -1),
+                       "end_gaps": [_r(x) for x in sd["residual"]], "square_end_gaps": [_r(gd0), _r(gd1)],
+                       "note": "corner to corner; each end shaped into its corner through the thickness (F2 #6)"},
                       status=diag["weld"].get("status", "DESIGNED"))
             weld(f"{jid}-WDE{k + 1}", [p["id"], host], dleg_e, 2 * dbs, "diagonal ends (designed leg)", diag["weld"].get("status", "DESIGNED"))
             weld(f"{jid}-WDW{k + 1}", [p["id"], host], dleg_w, Ld, "diagonal to the web (designed leg)", diag["weld"].get("status", "DESIGNED"))

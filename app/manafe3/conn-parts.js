@@ -8,7 +8,7 @@
  *   applyConnections(tx, result, buildingId) → summary   ONE undo step (the caller's model.change):
  *     base plates  the app's OWN baseplate connection (DetailCraft buildBasePlate, decision 2a) with the engine's
  *                  parameters; build.js draws an engine base below the column (plate top = the column start), its plate
- *                  washers welded (not loose) and the anchor rods NOT MODELLED (D6) - see build.js, buBasePlate
+ *                  washers LOOSE with FIELD WELD (#3) and the anchor rods NOT MODELLED (D6) - see build.js, buBasePlate
  *     knee         the column's stepped top (bu.top: K1 (a)) and the rafter cut back to the end plate (bu.trim: K2 (b));
  *                  caps, stiffeners and diagonals as plate members welded to the column (m3weldTo); the end plate a plate
  *                  member welded to the rafter, its 8 holes; 8 holes in the column's inner flange (member holes, face
@@ -100,6 +100,20 @@ function plateMember(p, gen, role, xf) {
     start: S.map(r3), end: E.map(r3), rotation: rotationFor(S, E, W), ...(p.status === 'NOT DESIGNED' || p.kind === 'cap_plate' ? { m3nd: true } : {}) };
 }
 
+/** F2 #6: a stiffener / diagonal with shaped ends and corner clips (shaped-plate.js): the member runs over the farthest its
+ *  ends reach, its frame u = the engine's thickness direction, m3spl = the shape. */
+function shapedMember(p, gen, role, xf) {
+  const L = Number(p.length), ld = unit(p.length_dir.map(Number)), sh = p.shape;
+  const sS = sh.ends.start, sE = sh.ends.end, x0 = Math.min(0, sS[0], sS[2]), xe = -x0 + L, xmax = Math.max(xe, xe + sE[0], xe + sE[2]);
+  const s = addv(p.centre, mul(ld, -L / 2 + x0)), e = addv(s, mul(ld, xmax));
+  const S = applyPt(xf, s), E = applyPt(xf, e), T = applyDir(xf, unit(sh.thickness_dir.map(Number))), W = applyDir(xf, unit(p.width_dir.map(Number)));
+  const rotation = rotationFor(S, E, T), F = frame(S, E, rotation);
+  const webV = Math.sign(dot(F.v, W)) * sh.web_side;
+  return { type: 'plate', profile: p.profile, material: p.material || 'S355', name: String(p.id).slice(0, 40), gen, m3role: role, position: 'middle',
+    start: S.map(r3), end: E.map(r3), rotation, m3spl: { t: Number(p.t), b: Number(p.width), L: r3(L), ends: { start: sS, end: sE }, clipEnds: sh.clip_ends, clip: sh.clip, webV },
+    ...(p.status === 'NOT DESIGNED' ? { m3nd: true } : {}) };
+}
+
 export function applyConnections(tx, result, buildingId = null) {
   if (!result || !Array.isArray(result.parts)) throw new Error('The engine returned no connection parts');
   const list = buildingsOf(tx.s);
@@ -154,7 +168,7 @@ export function applyConnections(tx, result, buildingId = null) {
     if (!role) continue;   // base plates and plate washers: the upstream connection's
     const col = byName.get(p.host_id);
     if (!col) { out.missing.push(p.host_id); continue; }
-    tx.addMember({ ...plateMember(p, gen, role, xf), m3weldTo: col.id });
+    tx.addMember({ ...(p.shape ? shapedMember(p, gen, role, xf) : plateMember(p, gen, role, xf)), m3weldTo: col.id });
     out.plates++;
   }
   // the column's knee holes (inner flange, member holes at the flange mid-thickness) and the bolts (column assembly)

@@ -114,7 +114,7 @@ export function weldTarget(part, hostParts, byId, role = 'cleat') {
     }
   } else if (role === 'edge') {
     const mid = part.start.map((s, i) => (s + part.end[i]) / 2), near = nearest(mid, hostParts);
-    if (!near || near.d > (part.profile.b ?? part.profile.width) / 2 + FOOT_TOL) return { problem: 'off' };
+    if (!near || near.d > (part.profile.kind === 'SPL' ? part.profile.depth : (part.profile.b ?? part.profile.width)) / 2 + FOOT_TOL) return { problem: 'off' };   // F2 #6: a shaped plate's width is its depth
     best = near.q;
   } else {
     const t2 = (part.profile.t ?? part.profile.depth) / 2, mid = part.start.map((s, i) => (s + part.end[i]) / 2);

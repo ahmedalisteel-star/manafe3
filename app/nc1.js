@@ -51,6 +51,8 @@ import { STEEL_DENSITY as STEEL_KG_PER_M3 } from './profiles.js';
 import { t } from './i18n.js';
 import { endX } from './geom.js';
 import { NOT_ATTACHED, NOT_DESIGNED } from './manafe3/attach.js';   // Manafe3 (F1 step 6)
+import { FIELD_WELD } from './manafe3/engine-base.js';   // Manafe3 (F2 #3)
+import { bevelNote } from './manafe3/shaped-plate.js';   // Manafe3 (F2 #6)
 
 const f2 = (v) => (Math.abs(v) < 0.005 ? 0 : v).toFixed(2);
 const pad = (s, n = 12) => String(s).padStart(n);
@@ -98,6 +100,8 @@ export function writeNc1(part, info) {
   const lines = ['ST', '** DetailCraft ' + txt(info.mark) + '.nc1'];
   // Manafe3 (changed file, MANAFE3-CHANGES.md; F1 step 6): comment lines (readers skip them) for a generated plate's status
   if (part.m3na) lines.push('** ' + NOT_ATTACHED);
+  if (part.m3fw) lines.push('** ' + FIELD_WELD);   // Manafe3 (F2 #3)
+  if (part.profile.bevel) lines.push('** ' + bevelNote(part.profile));   // Manafe3 (F2 #6): the contour is the mid-thickness one
   if (part.m3nd) lines.push('** ' + NOT_DESIGNED);
   const field = (v) => lines.push('  ' + v);
   field(txt(info.order));

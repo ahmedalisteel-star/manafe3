@@ -20,6 +20,7 @@
  */
 import { NOT_ATTACHED, NOT_DESIGNED, ITEM13_NOTE, PLATE_ROLES, distToPart } from './attach.js';
 import { buildingOfMember, buildingsOf } from './peb-building.js';
+import { FIELD_WELD } from './engine-base.js';
 
 export const Q8_GAP = 5;   // mm: the PL8 cleat weld (engine, item 24)
 export const CLIP_NOTE = 'wind-column top clip PL10x150 + 2 x M16';
@@ -100,6 +101,7 @@ export function f1AsmNotes(parts, partMark) {
     if (p.m3na) lines.set(mark + '|1', `${mark}: ${NOT_ATTACHED}`);
     if (p.m3long) lines.set(mark + '|2', `${mark}: long cleat, ${NOT_DESIGNED}; check NOT EVALUATED (item 22)`);
     else if (p.m3nd) lines.set(mark + '|2', `${mark}: cap plate, ${NOT_DESIGNED}`);
+    if (p.m3fw) lines.set(mark + '|3', `${mark}: ${FIELD_WELD}`);   // F2 #3
   }
   return [...lines].sort((a, b) => a[0].localeCompare(b[0], 'en', { numeric: true })).map(([, s]) => s);
 }

@@ -17,7 +17,8 @@
  */
 import { toLocal, endX } from './geom.js';
 import { t } from './i18n.js';
-import { NOT_ATTACHED, ITEM13_NOTE, longCleatNote } from './manafe3/attach.js';   // Manafe3 (changed file, MANAFE3-CHANGES.md; F1 step 6)
+import { NOT_ATTACHED, ITEM13_NOTE, longCleatNote } from './manafe3/attach.js';
+import { FIELD_WELD } from './manafe3/engine-base.js';   // Manafe3 (F2 #3)   // Manafe3 (changed file, MANAFE3-CHANGES.md; F1 step 6)
 
 const PART_PREFIX = { beam: 'b', column: 'c', brace: 'br', stringer: 'st', plate: 'p' };
 const ASM_PREFIX = { beam: 'B', column: 'C', brace: 'BR', stringer: 'ST', plate: 'P' };
@@ -84,7 +85,7 @@ function partSig(p, v, tol) {
   const holes = p.holes.map((h) => turnHole(h, v, L)).map((h) => [h.face, r(h.x, tol), r(h.y, tol), r(h.d, 0.1)]).sort(cmpArr);
   const cuts = p.cuts.map((c) => turnCut(c, v)).map((c) => [c.kind, c.end, c.side, r(c.length, tol), r(c.depth, tol)]).sort(cmpArr);
   const ends = endTrims(p, v, tol);
-  const shape = p.profile.outline ? [p.profile.outline.map(([x, y]) => [r(x, tol), r(y, tol)])] : [];   // Manafe3: a shaped plate's outline is part of what it is
+  const shape = p.profile.outline ? [p.profile.outline.map(([x, y]) => [r(x, tol), r(y, tol)]), ...(p.profile.bevel ? [p.profile.bevel.map((s) => (s ? [r(s[0], tol), r(s[1], tol)] : 0))] : [])] : [];   // Manafe3 (F2 #6): and its shaped ends   // Manafe3: a shaped plate's outline is part of what it is
   return JSON.stringify([p.type === 'plate' ? 'plate' : p.type, p.profileName.toUpperCase(), p.material.toUpperCase(), r(L, tol), holes, cuts, ...(ends ? [ends] : []), ...shape]);
 }
 function cmpArr(a, b) { for (let i = 0; i < Math.max(a.length, b.length); i++) { if (a[i] < b[i]) return -1; if (a[i] > b[i]) return 1; } return 0; }
@@ -108,7 +109,7 @@ export function markParts(built, { tol = 1, perPhase = false } = {}) {
     // 0.11 PERF.36: a part's own form depends on these fields only; found again by their text after an edit elsewhere
     const had = PART_SIG.get(p);
     if (had && had.tol === tol) { ownSig.set(p.id, had.best); sigOf.set(p.id, phased ? (p.phase || 1) + '|' + had.best : had.best); continue; }
-    const fp = JSON.stringify([p.type, p.profileName, p.profile.kind, p.profile.width, p.profile.depth, p.material, p.length, p.holes.map((h) => [h.face, h.x, h.y, h.d]), p.cuts, p.endCuts || 0, tol, p.profile.outline || 0]);   // Manafe3 (0.11 merge): a shaped plate's outline is part of its form (partSig)
+    const fp = JSON.stringify([p.type, p.profileName, p.profile.kind, p.profile.width, p.profile.depth, p.material, p.length, p.holes.map((h) => [h.face, h.x, h.y, h.d]), p.cuts, p.endCuts || 0, tol, p.profile.outline || 0, p.profile.bevel || 0]);   // Manafe3 (0.11 merge): a shaped plate's outline is part of its form (partSig)
     let best = SIG_CACHE.get(fp);
     if (best === undefined) {
       best = null;
@@ -122,6 +123,7 @@ export function markParts(built, { tol = 1, perPhase = false } = {}) {
   }
   // Manafe3 (F1 step 6, user 2026-12-02): a generated plate that is NOT ATTACHED never shares a part mark with attached ones
   for (const p of parts) if (p.m3na) sigOf.set(p.id, sigOf.get(p.id) + '|' + NOT_ATTACHED);
+  for (const p of parts) if (p.m3fw) sigOf.set(p.id, sigOf.get(p.id) + '|' + FIELD_WELD);   // Manafe3 (F2 #3): a field-welded loose washer keeps its own mark
   // number groups in a stable, readable order
   const groups = new Map();
   for (const p of parts) {
@@ -139,7 +141,7 @@ export function markParts(built, { tol = 1, perPhase = false } = {}) {
     g.mark = pre + counters[pre];
     for (const id of g.ids) partMark.set(id, g.mark);
     partRows.push({ mark: g.mark, type: g.type, profile: g.profile, material: g.material, length: g.length, count: g.ids.length, unitWeight: g.weight, ids: g.ids, phase: g.phase,
-      ...(g.first.m3na ? { na: true } : {}), ...(g.first.m3long ? { long: true } : {}) });   // Manafe3 (F1 step 6)
+      ...(g.first.m3na ? { na: true } : {}), ...(g.first.m3long ? { long: true } : {}), ...(g.first.m3fw ? { fw: true } : {}) });   // Manafe3 (F1 step 6)
   }
 
   // assemblies: every part that is not attached to another is a main part
@@ -205,7 +207,7 @@ export function bomTables(marks, bolts) {
   const kg = (v) => v.toFixed(1);
   const col = (k) => t('marks.col.' + k);
   const parts = [['part-mark', 'type', 'profile', 'material', 'length', 'count', 'unit-weight', 'total-weight'].map(col),
-    ...marks.parts.map((p) => [p.mark, p.na ? p.type + ' - ' + NOT_ATTACHED : p.type, p.profile, p.material, String(Math.round(p.length)), String(p.count), kg(p.unitWeight), kg(p.unitWeight * p.count)])];   // Manafe3 (F1 step 6): the flag in the row
+    ...marks.parts.map((p) => [p.mark, p.na ? p.type + ' - ' + NOT_ATTACHED : p.fw ? p.type + ' - LOOSE, FIELD WELD' : p.type, p.profile, p.material, String(Math.round(p.length)), String(p.count), kg(p.unitWeight), kg(p.unitWeight * p.count)])];   // Manafe3 (F1 step 6): the flag in the row
   const tw = marks.parts.reduce((s, p) => s + p.unitWeight * p.count, 0);
   parts.push([t('marks.total'), '', '', '', '', String(marks.parts.reduce((s, p) => s + p.count, 0)), '', kg(tw)]);
   const asm = [['assembly-mark', 'main-part', 'parts', 'count', 'unit-weight', 'total-weight'].map(col),
@@ -216,6 +218,7 @@ export function bomTables(marks, bolts) {
   const notes = [[col('part-mark'), 'Note'],   // i18n-ignore: Manafe3 words (English for now)
     ...marks.parts.filter((p) => p.na).map((p) => [p.mark, NOT_ATTACHED]),
     ...marks.parts.filter((p) => p.long).map((p) => [p.mark, longCleatNote(p.profile, p.length)]),
+    ...marks.parts.filter((p) => p.fw).map((p) => [p.mark, FIELD_WELD]),
     ...marks.assemblies.filter((a) => a.item13).map((a) => [a.mark, ITEM13_NOTE])];
   return { parts, assemblies: asm, bolts: bl, totalWeight: tw, notes };
 }

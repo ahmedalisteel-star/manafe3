@@ -30,6 +30,7 @@ import { builtUpParts, builtUpEndSection } from './manafe3/builtup-parts.js';   
 import { isConcrete, CONCRETE_NOTE } from './manafe3/materials.js';   // Manafe3: concrete members weigh nothing as steel
 import { CRANE_WARNING } from './manafe3/crane-note.js';   // Manafe3 (field fix 13): crane members are geometry only
 import { weldTarget, weldProblem, f1Flags, EDGE_ROLES } from './manafe3/attach.js';
+import { shapedPlatePart } from './manafe3/shaped-plate.js';   // Manafe3 (F2 #6): knee stiffeners / diagonals with shaped ends and clips
 import { engineBase } from './manafe3/engine-base.js';   // Manafe3 (F2 batch 1): a base plate made by "Connection parts…"   // Manafe3 (F1 steps 4, 6): plates welded to their host member; output flags
 
 export const IFC_CLASS = { beam: 'IfcBeam', column: 'IfcColumn', brace: 'IfcMember', plate: 'IfcPlate', stringer: 'IfcMember' };
@@ -82,7 +83,7 @@ export function build(state, opts = {}) {
       if (fast && !fast.members.has(m.id) && cache.mver.has(m.id)) ver = cache.mver.get(m.id);
       else { const tx = JSON.stringify(m); if (cache.mtext.get(m.id) !== tx) { cache.mtext.set(m.id, tx); cache.mver.set(m.id, ++cache.n); } ver = cache.mver.get(m.id); }
     }
-    if (m.bu) { builtUp.push(m); continue; }   // Manafe3 (0.11 merge): after its version, before the profile table
+    if (m.bu || m.m3spl) { builtUp.push(m); continue; }   // Manafe3 (0.11 merge): after its version, before the profile table; (F2 #6) a shaped plate the same way
     let base = cache && cache.base.get(m.id);
     if (!base || base.ver !== ver) {
       const profile = getProfile(m.profile, state.profiles);
@@ -210,7 +211,7 @@ export function build(state, opts = {}) {
   for (const m of builtUp) {
     const ver = cache ? cache.mver.get(m.id) : null, had = cache && cache.bu && cache.bu.get(m.id);
     if (had && had.ver === ver) { problems.push(...had.problems); for (const part of had.parts) keep(part); buSeen.set(m.id, had); continue; }
-    const r = builtUpParts(m);
+    const r = m.m3spl ? { parts: [shapedPlatePart(m)], problems: [] } : builtUpParts(m);   // Manafe3 (F2 #6)
     problems.push(...r.problems);
     for (const part of r.parts) finish(part);
     if (cache) buSeen.set(m.id, { ver, parts: r.parts, problems: r.problems });
@@ -244,7 +245,7 @@ export function build(state, opts = {}) {
     const madeP = {
       id: p.key, member: null, conn: p.conn, type: 'plate', role: p.role, ifc: 'IfcPlate', name: p.role,
       profile, profileName: profile.name, material: p.material, frame: f, voff: 0, length: f.len, start: p.start, end: p.end,
-      position: 'middle', rotation: p.rotation, holes: [], cuts: [], setback: { start: 0, end: 0 }, attachTo: p.attachTo, loose: !!p.loose,
+      position: 'middle', rotation: p.rotation, holes: [], cuts: [], setback: { start: 0, end: 0 }, attachTo: p.attachTo, loose: !!p.loose, ...(p.m3fw ? { m3fw: true } : {}),   // Manafe3 (changed file, F2 #3): a loose plate washer field welded
       phase: drafts.get(p.attachTo)?.m.phase || 1,
     };
     finish(madeP);

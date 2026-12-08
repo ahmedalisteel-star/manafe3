@@ -61,7 +61,8 @@ import { cleanIdsRecord, cleanIdsRef, idsHash, idsTextStore } from './ids/record
 import { cleanPicture, readPictures, MAX_PICTURES } from './picture.js';   // 0.8 D8.15: reference pictures (a copied area of a sheet)
 import { cleanRc, cleanOne, mergeInto, cleanSettingsRc, MAX_ELEMENTS } from './rc-detail.js';   // 0.9 RC.1: reinforced concrete detailing
 import { t } from './i18n.js';
-import { cleanBuiltUp, buMark } from './manafe3/builtup.js';   // Manafe3 (changed file, MANAFE3-CHANGES.md): built-up members (member.bu)
+import { cleanBuiltUp, buMark } from './manafe3/builtup.js';
+import { cleanSpl } from './manafe3/shaped-plate.js';   // Manafe3 (F2 #6): a plate with shaped ends and clips (member.m3spl)   // Manafe3 (changed file, MANAFE3-CHANGES.md): built-up members (member.bu)
 import { cleanElevDepth, ELEV_DEPTH_MIN, ELEV_DEPTH_MAX } from './elevdepth.js';   // DC.132: how deep an elevation looks
 import { ChunkHistory, chunkJournal, recoverState, recoverExtras, join } from './history/index.js';
 import { openBlock, nextNumber, savedCounter, dropBlocks, idNumbers, narrowIds, maxOf, OLD_LIMIT, FILE_IDS } from './history/ids.js';   // 0.11 DC.27: each session's ids from its own random tag   // 0.10 PERF.21 / PERF.24: undo by change records, autosave that writes what changed
@@ -484,6 +485,7 @@ class Tx {
     if (m.m3role) mem.m3role = cleanText(m.m3role, 20);   // Manafe3 (field fix 16): the generator's role
     if (weldId(m.m3weldTo)) mem.m3weldTo = weldId(m.m3weldTo);   // Manafe3 (F1 step 4): the member a generated plate is welded to (build.js attaches it)
     if (m.m3nd === true) mem.m3nd = true;   // Manafe3 (F1 step 6): a generated plate the engine does not design (NOT DESIGNED)
+    if (cleanSpl(m.m3spl)) mem.m3spl = cleanSpl(m.m3spl);   // Manafe3 (F2 #6)
     checkMember(mem, this._s.profiles);
     this.ensurePhase(mem.phase);
     this._s.members.push(mem);
@@ -502,11 +504,13 @@ class Tx {
     if (patch.phase !== undefined) { next.phase = cleanPhase(patch.phase); if (!next.phase) throw new Error(t('phase.err.number', { max: MAX_PHASE })); this.ensurePhase(next.phase); }
     if ('bu' in patch && !patch.bu) delete next.bu;   // Manafe3: back to a catalog profile
     if ('m3nd' in patch) { if (patch.m3nd === true) next.m3nd = true; else delete next.m3nd; }   // Manafe3 (F1 step 6)
+    if ('m3spl' in patch) { if (cleanSpl(patch.m3spl)) next.m3spl = cleanSpl(patch.m3spl); else delete next.m3spl; }   // Manafe3 (F2 #6)
     if ('m3weldTo' in patch) { if (weldId(patch.m3weldTo)) next.m3weldTo = weldId(patch.m3weldTo); else delete next.m3weldTo; }   // Manafe3 (F1 step 4): null clears the link
     checkMember(next, this._s.profiles);
     if (!next.bu) delete m.bu;
     if (!next.m3weldTo) delete m.m3weldTo;   // Manafe3 (F1 step 4)
     if (!next.m3nd) delete m.m3nd;   // Manafe3 (F1 step 6)
+    if (!next.m3spl) delete m.m3spl;   // Manafe3 (F2 #6)
     Object.assign(m, next);
     this.keys.add('e:members:' + id);
   }
@@ -831,6 +835,7 @@ export function readModel(text) {
       if (m.m3role) mem.m3role = cleanText(m.m3role, 20);   // Manafe3 (field fix 16): the generator's role (flange_brace, rafter …)
       if (weldId(m.m3weldTo)) mem.m3weldTo = weldId(m.m3weldTo);   // Manafe3 (F1 step 4): a link to a member not in the file stays (build.js: loose, with a problem)
       if (m.m3nd === true) mem.m3nd = true;   // Manafe3 (F1 step 6)
+      if (cleanSpl(m.m3spl)) mem.m3spl = cleanSpl(m.m3spl);   // Manafe3 (F2 #6)
       checkMember(mem, s.profiles);
       s.members.push(mem);
     } catch { dropped++; }
