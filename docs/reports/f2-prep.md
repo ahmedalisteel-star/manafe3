@@ -983,6 +983,118 @@ End run (2026-12-08, branch `f2-batch1`): engine 399 passed (396 + 3 new), app 3
 - The plate washer hole, the rod length (D6), the bolt lengths (N10) and hole 27: still VERIFIED False.
 - The preview is not a built-up assembly drawing (Phase 6); NOT FOR ISSUE.
 
+## 11. F2 batch 2 (2026-12-08) - corrections done; rafter end plates and items 18 / 19 / 20 STOPPED
+
+RESUME: rerun full tests, then merge batch 2 corrections; washer marks p2/p3 bug open; rafter end plate / items 18-20 question open; check GitHub 0/2
+
+User 2026-12-08: batch 1 approved (`fast-track` 3ec8a25b); corrections #3, #6, #9, #16, #12; then the rafter end plates,
+items 18 / 19 / 20 and a clash / gap test. Last fully uncached engine run: 2026-12-03 (381 passed, 3 032 s; 5 days, so
+no new one was needed before the batch).
+
+### 11.1 Done
+
+- **#16 Design stays current after Connection parts.** `design.js` `buildingKey` reads `conn-parts.js` `designView`: the
+  building without the connection plates, `bu.top` / `bu.trim`, the holes and base plates Connection parts put in. Tests:
+  `test-manafe3-connparts.mjs` (same key, same Design request, same colours; NEGATIVE CONTROL: a rafter moved 10 mm is
+  still out of date; the test fails 2 checks on the old `design.js`) and the UI smoke (Design, then Connection parts: the
+  out-of-date banner stays hidden and a re-run gives the same summary and table text).
+- **#3 Plate washers LOOSE, FIELD WELD.** Engine `parts.py`: each plate washer `loose: true`, `field_weld: true`, its weld
+  row a site weld "after the rods are set" (leg still BLANK). App: kept loose (as upstream draws them), flagged; the column
+  BOM part row reads `plate - LOOSE, FIELD WELD`, the BOM notes, the assembly sheet notes and the NC header say
+  `LOOSE, FIELD WELD (shipped loose; welded to the base plate on site after the rods are set)`. The washers stay on the
+  column assembly's list (shipped with it). NEGATIVE CONTROL: no shop part reads FIELD WELD.
+- **#9 Knee bolts in the field bolt list.** They were already there: the BOM fasteners table has `M24 x 60 8.8, 80`
+  (building1-sized), the report and the IFC read the same built bolts. Test added; NEGATIVE CONTROL: without the model's
+  loose bolts the row is gone.
+- **#6 Clips cut, ends shaped (F2d for the column knee).** Engine `shaped_span`: each stiffener / diagonal end is shaped
+  through the thickness onto the faces it meets (one face: a bevel; the diagonal's corners: a V with its apex on the
+  mid-plane, where the corner lies). Left gap / overlap at every end: **0.00** (was top 1.94, bottom 2.59 / 3.04,
+  diagonal 11.08 / 10.45). The 20 mm clips at 45 deg on the web side: both ends of the bottom stiffeners and diagonals,
+  the flange end of the top stiffeners (their other end butts the outer cap in its own plane). App: these plates are
+  shaped plates (`member.m3spl`, `app/manafe3/shaped-plate.js`): drawn, clash-checked, exported to IFC (faceted brep),
+  NC (the mid-thickness contour + a note with the end shifts) and marked with their shape. Independent check
+  (`test-manafe3-connparts.mjs` 5b): every shaped end corner (both faces and mid-thickness) lies within 0.2 mm of the face
+  of the app's own column flange, outer cap or bottom stiffener solid; NEGATIVE CONTROL: the same check on square ends
+  finds the old gaps (> 4 mm). STB1 weight = (L x b - 2 clips) x t x 7850 by hand.
+- **#12 (note for F3):** the built-up assembly sheet must draw the tapered web and the stepped column top (the preview
+  draws the web by its bounding box). Also in HANDOVER (F3).
+
+### 11.2 Old -> new (F2 detailing values; no design value, U or section changed)
+
+| Value (building1-sized, F2-KA) | Old | New | Move |
+|---|---|---|---|
+| Top stiffener STT length (now at mid-thickness) | 385.71 | 386.68 | +0.97 |
+| Bottom stiffener STB length | 464.65 | 467.46 | +2.81 |
+| Diagonal DG length (corner to corner) | 616.44 | 627.20 | **+10.76 (ends +5.54 / +5.23 at mid-thickness)** |
+| `end_gap(s)` reported | 1.94; 2.59 / 3.04; 11.08 / 10.45 | 0.00 (old values kept as `square_end_gap(s)`) | - |
+| Weld rows to the web (L - clips) | from the old lengths | from the new lengths | same moves |
+| Plate washers | welded (`loose: false`) | loose, FIELD WELD | #3 |
+
+**Over the 5 mm line: the diagonal (+10.76).** It is the gap you asked to close (11.08 / 10.45): each end moves 5.2 -
+5.5 mm at mid-thickness; the faces stay where they touched. Flagged rather than stopped because it is your correction's own
+size; angle 42.71 deg unchanged.
+
+### 11.3 Decisions taken for review (Claude's, all VERIFIED False)
+
+| # | Decision | Why / what it rests on |
+|---|---|---|
+| 1 | Design's key leaves out exactly what Connection parts adds (its plates by role, `bu.top` / `bu.trim`, the holes and base plates listed in `m3conn`) | no design input changes (#16); any other edit still marks Design out of date |
+| 2 | Loose washers keep their own part mark (FIELD WELD is part of the mark) | a shop-welded and a loose washer are not the same delivery |
+| 3 | The loose washers stay listed on the column assembly | shipped with the column (as upstream); say if they belong on a loose-parts list instead |
+| 4 | Ends shaped exactly (residual 0), not just under 1 mm | the shape is computed, not fitted |
+| 5 | The diagonal ends are a V (two facets) with the apex on the mid-plane | both its corners lie on its centre line (batch 1 set-out) |
+| 6 | Top stiffener: one clip only (flange end); the step end butts the outer cap | the outer cap is the stiffener's own outer end (option A) |
+| 7 | Clip corner points are not moved by the end shaping | the clip's edge then varies by up to the end shift at the faces (5.5 mm on the diagonal) |
+| 8 | The two plates of each pair are opposite hands: separate part marks | the shaped end turns the other way on the other side of the web |
+| 9 | NC: the mid-thickness contour, the end shifts in a comment line | DSTV here carries no bevel; the shop cuts the bevel from the note |
+| 10 | IFC: a faceted brep (`Brep`) for a shaped plate | an extrusion cannot carry a shaped end |
+| 11 | Weight = the mean face area x t | exact for an end that shifts linearly through the thickness |
+| 12 | Reported part length = the length at mid-thickness | it is the length on the centre line the set-out uses |
+
+### 11.4 STOPPED - your word needed
+
+**(2) Ridge and splice end plates - blocked: the flush rule and the engine's design disagree.** The engine checks each
+ridge / splice on two sides (building1-sized, all 15 joints the same): the top side (-M) as DG 16 flush four-bolt, rows
+h 265 / 193 (pf 40, pb 72), and the bottom side (+M) as **4E: rows h 355 / 265 (ridge 356.6 / 266.5 in the plate's plane), an
+extension of 76 mm below the bottom flange** (pfo 40 + de 36); t 18, M24. A flush plate of the member's depth (your D1 rule: splice 320, building1 ridge 325) cannot hold
+the +M row at h 355 (40 mm below the bottom flange). Options:
+- (a) plate = depth + the designed bottom extension: splice 320 + 76 = 396 -> 400; building1 ridge 321.6 + 76.4 = 398 ->
+  400 (Claude's arithmetic, VERIFIED False); 8 bolts per joint (2 flush rows at the top, 2 rows at the bottom). Changes D1.
+- (b) keep the flush plates (320 / 325 / 475) and have the engine design the +M side as flush too: an engine design change
+  (stop rule: values change).
+Nothing of step 2 was built. The apex fixture was not checked here.
+
+**(3) Items 18 and 20 - stop rule.** Moving the flange brace ends (item 20: off the purlin web centre line to bear on one
+web face; item 18: 25 mm clear of the cap plate) changes the brace lengths, which the engine uses in the stability-brace
+checks (U), the CFS checks and the secondary steel weight (`stability_braces.py`, `cfs_checks.py`,
+`secondary_weight.py`). Keeping the engine's work points and shortening the brace only in the app would still change
+pre-F2 app test values (part lengths, weights, BOM). Not started. Your choice: allow those value changes (listed old ->
+new), or a detailing-only rule.
+
+**(3) Item 19 - fixed in a branch patch, NOT merged; it opens new clashes.** The fix (a dense second pass for pairs with
+an element under 2 (tol + 1), depth = depth in one + depth in the other; parallel pairs 3 stations) passes its own test
+(a 2 mm web crossed by a 5 mm plate at 45 deg in 61 alignments: 48 found only by the new pass, 13 by the old; two 2 mm
+webs crossing: depth 2; NEGATIVE CONTROLS: 400 mm clear and a 0.5 mm face overlap give none, 1.5 mm gives 1.5). On
+building1-apex it raises the clashes from 524 to 902 and the check time from 4.5 s to 41 s. The 378 new ones:
+
+| Pair | New | What it is |
+|---|---|---|
+| flange brace x purlin / girt / gable girt / ridge purlin | 60 + 28 + 64 + 12 | item 20 itself |
+| purlin / ridge purlin x sag rod | 72 + 8 | the rods pass the webs where the holes are not modelled |
+| purlin x purlin, girt x girt, gable girt x gable girt / girt, ridge purlin x ridge purlin | 54 + 24 + 26 + 16 + 6 | the lapped Z / C sections overlap 1 - 2 mm at their laps |
+| ridge purlin x ridge tie | 8 | to look at |
+
+These are clashes I cannot close without your rules (sag-rod holes, lap nesting, item 20), so the patch waits:
+`D:\Manafe3-pending\f2b2\item19-clash.patch` and `test-manafe3-clash-thin.mjs` (also committed on `f2-batch2` as WIP,
+after the merge). The 41 s also needs work before it goes into the app.
+
+**(4) The clash / gap test** (building1, building1-sized, apex: no overlap > 1 mm, nothing hidden) depends on (2), (3)
+and item 19: not written.
+
+### 11.5 End run
+
+Interrupted (user pause, 2026-12-08): app 30 of 30 files, UI smoke ok (preview docs/reports/f2-batch2-preview.png); the full engine run was stopped before it finished (test_parts.py alone: 14 passed). Not merged.
+
 ## Not closed by this report
 
 - What clock speed the 191 s smoke ran at (not sampled then).

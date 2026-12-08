@@ -91,6 +91,15 @@ Record: `docs/reports/test-speedup.md`, `docs/reports/f2-prep.md`.
   stamped PREVIEW - NOT FOR ISSUE. Record, old -> new and the 16 decisions for review: `docs/reports/f2-prep.md` section 10.
   End run: engine 399, app 30 of 30, UI smoke ok; preview `docs/reports/f2-batch1-preview.png`.
   **NEXT: F2 steps 6 and 7 (weld rows, marks) after the user's A / B answers.**
+- **F2 batch 2 (2026-12-08, `f2-batch2`; corrections merged into `fast-track`): #16 Design stays current after Connection
+  parts; #3 plate washers LOOSE, FIELD WELD (BOM, notes, NC); #9 knee bolts confirmed in the BOM (test); #6 clips 20 cut
+  and stiffener / diagonal ends shaped onto their faces (gaps 0; STT 386.68, STB 467.46, DG 627.20 - the diagonal +10.76,
+  over the 5 mm line, is the gap closed); #12 F3 note below.** Record, old -> new, 12 decisions for review:
+  `docs/reports/f2-prep.md` section 11. **STOPPED (your word): ridge / splice end plates (the flush D1 height cannot
+  hold the engine's +M 4E bottom row: options in 11.4); items 18 / 20 (brace lengths feed the brace U and weights: stop
+  rule); item 19 (fix ready as a patch but it opens 378 new clashes on apex - sag rods, laps, item 20 - and takes 41 s);
+  the clash / gap test waits for those.** End run interrupted by the user's pause: app 30 / 30, smoke ok, engine not finished; NOT merged.
+- **F3 note (#12, user 2026-12-08):** the built-up assembly sheet must draw the tapered web and the stepped column top.
 - **Proved detailing-only:** the Design result (`check_building`, building1-sized) with the K1 / K2 detail on the generator
   output equals the plain run byte for byte (`test_design_result_identical_with_knee_detail`, negative control included).
 - The app does not draw these parts yet (F2 step 2 onward). **NEXT: F2 step 2** (the plan in f2-prep section 8), after the

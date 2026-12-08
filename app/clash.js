@@ -21,6 +21,12 @@
  * edge midpoints, points just inside each edge and an inner grid) at stations along the stretch where it can meet the other are tested inside the
  * other's true section (with its copes), and the other way round. depth = the largest distance from such a point
  * to the outside of the other part.
+ * Manafe3 (changed file, item 19, F2 batch 2): a thin element (a 2 mm purlin web) can hide an overlap between those samples
+ * (a point of a 2 mm sheet is never more than 1 mm inside it, and the stations can step over a 5 mm leg crossing it). When a
+ * pair has an element thinner than 2 (tol + 1) and the samples find nothing, a dense pass looks again (thinPass): stations
+ * 1 mm apart, points every 2 mm round the section and halfway across the material, kept only inside the other's box; a
+ * point inside both clashes when its depth in one plus its depth in the other is more than tol (two plates face to face
+ * overlapping by d give d; a 2 mm sheet through a 5 mm leg gives up to 3.5). Pairs the samples already find keep their depth.
  */
 import { toLocal, toWorld, clipLoopV } from './geom.js';
 import { membersOf } from './connections.js';
@@ -238,6 +244,100 @@ function sectionPoints(A, tol) {
   A._sec = sec; A._secTol = tol;
   return sec;
 }
+/** Manafe3 (item 19): the thinnest material across a solid's section (mm), from each edge's middle straight across. */
+function thinOf(S) {
+  if (S._thin !== undefined) return S._thin;
+  let best = Infinity;
+  if (S.outline) best = S.thick;
+  else for (const loop of S.loops) for (let i = 0; i < loop.length; i++) {
+    const a = loop[i], b = loop[(i + 1) % loop.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (L < 1e-9) continue;
+    const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], n = [-(b[1] - a[1]) / L, (b[0] - a[0]) / L];
+    for (const sg of [1, -1]) { const q = [m[0] + sg * n[0] * 0.01, m[1] + sg * n[1] * 0.01]; if (!inPoly(q, S.loops[0])) continue; const t = rayExit(m, [sg * n[0], sg * n[1]], S.loops); if (t < best) best = t; }
+  }
+  S._thin = best;
+  return best;
+}
+/** Manafe3 (item 19): points round a section loop every `step` mm, each with the point halfway across the material. */
+function densePoints(S, step) {
+  if (S._dense) return S._dense;
+  const out = [];
+  for (const loop of S.loops) for (let i = 0; i < loop.length; i++) {
+    const a = loop[i], b = loop[(i + 1) % loop.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (L < 1e-9) continue;
+    const n = [-(b[1] - a[1]) / L, (b[0] - a[0]) / L], k = Math.max(1, Math.ceil(L / step));
+    for (let j = 0; j < k; j++) {
+      const m = [a[0] + (b[0] - a[0]) * (j + 0.5) / k, a[1] + (b[1] - a[1]) * (j + 0.5) / k];
+      out.push(m);
+      for (const sg of [1, -1]) { const d = [sg * n[0], sg * n[1]], q = [m[0] + d[0] * 0.01, m[1] + d[1] * 0.01]; if (!inPoly(q, S.loops[0])) continue; const t = rayExit(m, d, S.loops); if (t < Infinity) out.push([m[0] + d[0] * t / 2, m[1] + d[1] * t / 2]); }
+    }
+  }
+  // a 5 mm grid over (u, v), so a station looks only at the points inside the other's slice
+  const G = 5, cells = new Map();
+  for (const q of out) { const k = Math.floor(q[0] / G) + ',' + Math.floor(q[1] / G); const l = cells.get(k); if (l) l.push(q); else cells.set(k, [q]); }
+  S._dense = { G, cells };
+  return S._dense;
+}
+/** Manafe3 (item 19): is world point w inside the box B (grown by g)? */
+function inBox(B, w, g) {
+  const d = sub(w, B.c);
+  for (let k = 0; k < 3; k++) if (Math.abs(dot(d, B.ax[k])) > B.h[k] + g) return false;
+  return true;
+}
+/** Manafe3 (item 19): the dense pass for P's points in Q (see the header): the deepest { depth, at } or null. Only where Q's
+ *  box cuts P's section plane (its 12 edges give the slice's (u, v) box at each station) and only points strictly inside
+ *  Q's box (a face that merely touches costs nothing). */
+function thinPass(P, Q, tol) {
+  const r = reach(P, Q);
+  if (!r) return null;
+  const B = Q.box, f = P.frame, corners = [];
+  for (const sx of [-1, 1]) for (const su of [-1, 1]) for (const sv of [-1, 1]) {
+    const w = add(B.c, add(mul(B.ax[0], sx * B.h[0]), add(mul(B.ax[1], su * B.h[1]), mul(B.ax[2], sv * B.h[2])))), d = sub(w, f.o);
+    corners.push([dot(d, f.x), dot(d, f.u), dot(d, f.v) - P.voff]);
+  }
+  const edges = [];
+  for (let i = 0; i < 8; i++) for (const bit of [1, 2, 4]) if (!(i & bit)) edges.push([corners[i], corners[i | bit]]);
+  const xs = corners.map((c) => c[0]), x0 = Math.max(r[0], Math.min(...xs)), x1 = Math.min(r[1], Math.max(...xs));
+  if (x1 <= x0) return null;
+  let best = null;
+  // parallel prisms do not change along their shared length: 3 stations are enough there (lapped purlins); else 1 mm
+  const parallel = !P.outline && !Q.outline && Math.abs(dot(P.frame.x, Q.frame.x)) > 0.99999;
+  const n = parallel ? 2 : Math.min(4000, Math.ceil(x1 - x0));
+  for (let k = 0; k <= n; k++) {
+    const x = x0 + (x1 - x0) * k / Math.max(n, 1);
+    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+    for (const [a, b] of edges) {
+      const fa = a[0] - x, fb = b[0] - x;
+      if (fa * fb > 0 || fa === fb) continue;
+      const t = fa / (fa - fb), u = a[1] + (b[1] - a[1]) * t, v = a[2] + (b[2] - a[2]) * t;
+      if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v;
+    }
+    if (u0 > u1) continue;
+    let pts;
+    if (P.outline) {   // a shaped plate: its strip at x (and at each u for shaped ends), across u at -h, 0, +h, along v every 2 mm
+      pts = [];
+      const h = P.thick / 2;
+      for (const u of [-h, 0, h]) { const [st] = stripAt(P, x, u); if (!st) continue; const va = st[0][1], vb = st[2][1], m = Math.max(1, Math.ceil((vb - va) / 2)); for (let j = 0; j <= m; j++) pts.push([u, va + (vb - va) * j / m]); }
+    } else {
+      const { G, cells } = densePoints(P, 2);
+      pts = [];
+      const a0 = Math.floor(u0 / G), a1 = Math.floor(u1 / G), b0 = Math.floor(v0 / G), b1 = Math.floor(v1 / G);
+      if ((a1 - a0 + 1) * (b1 - b0 + 1) > cells.size) { for (const l of cells.values()) pts.push(...l); }
+      else for (let a = a0; a <= a1; a++) for (let b = b0; b <= b1; b++) { const l = cells.get(a + ',' + b); if (l) pts.push(...l); }
+    }
+    for (const [u, v] of pts) {
+      if (u < u0 || u > u1 || v < v0 || v > v1) continue;
+      const w = toWorld(f, x, u, v, P.voff);
+      if (!inBox(B, w, -0.01)) continue;
+      const dq = depthIn(Q, w);
+      if (!(dq > 0)) continue;
+      const d = dq + depthIn(P, w);
+      if (d > tol && (!best || d > best.depth)) best = { depth: d, at: w };
+    }
+  }
+  return best;
+}
+
 /** The stretch of A (along its axis) whose box can reach B's box: [t0, t1] or null. */
 function reach(A, B) {
   // B's box corners in A's frame; A's x-range clipped to them, padded by A's own half size
@@ -289,7 +389,11 @@ export function clashCheck(state, built, { tol = 1, phases = null } = {}) {
         if (d > tol && (!best || d > best.depth)) best = { depth: d, at: w };
       }
     }
-    if (best) clashes.push({ a: A.ref, b: B.ref, aPart: A.id, bPart: B.id, depth: Math.round(best.depth * 10) / 10, at: best.at.map((v) => Math.round(v * 10) / 10), kind: A.kind === 'concrete' || B.kind === 'concrete' ? 'concrete' : 'steel' });
+    // Manafe3 (item 19): a thin element can hide an overlap from the samples: look again, densely, only then
+    if (!best && A.kind === 'steel' && B.kind === 'steel' && Math.min(thinOf(A), thinOf(B)) < 2 * (tol + 1)) {
+      for (const [P, Q] of [[A, B], [B, A]]) { const b2 = thinPass(P, Q, tol); if (b2 && (!best || b2.depth > best.depth)) best = { ...b2, thin: true }; }
+    }
+    if (best) clashes.push({ a: A.ref, b: B.ref, aPart: A.id, bPart: B.id, depth: Math.round(best.depth * 10) / 10, at: best.at.map((v) => Math.round(v * 10) / 10), kind: A.kind === 'concrete' || B.kind === 'concrete' ? 'concrete' : 'steel', ...(best.thin ? { pass: 'thin' } : {}) });   // Manafe3 (item 19): found by the dense pass
   }
   clashes.sort((a, b) => b.depth - a.depth);
   return { clashes, pairs, checked: S.length, ms: Date.now() - t0 };
