@@ -23,7 +23,9 @@
  *           where it turns (the bottom flange at the apex kink) a plate per segment with a CJP weld at the kink
  *           (`<member>.s<n>.bot`, `cjp: true`). BOM, NC and IFC follow these parts.
  * Weights are gross: outline area × thickness × 7850 kg/m³ (holes not deducted), as plateWeights in builtup.js.
- * Holes, copes and connections on built-up members come in later phases: they are reported, not built.
+ * Holes (F2 batch 1): a member hole on face 'top' / 'bottom' (x = along the member line from its start, y = across, u) is
+ * drilled in that flange's plate at the point of its mid-line over that x (the knee bolt holes); web holes, copes and
+ * holes off every flange are reported, not built.
  */
 import { frame, add, mul, dot } from '../geom.js';
 import { getProfile, plateName } from '../profiles.js';
@@ -85,7 +87,9 @@ export function builtUpParts(m) {
   const F = frame(m.start, m.end, m.rotation);
   const world = (x, v) => add(add(F.o, mul(F.x, x)), mul(F.v, v));
   const parts = [];
-  if (m.holes?.length) problems.push({ ref: m.id, text: 'Holes on a built-up member are not built yet (Phase 5): ' + m.holes.length + ' left out.' });
+  const flangeHoles = (m.holes || []).filter((h) => h.face === 'top' || h.face === 'bottom'), placed = new Set();   // F2 batch 1
+  const webHoles = (m.holes || []).length - flangeHoles.length;
+  if (webHoles) problems.push({ ref: m.id, text: 'Holes on a built-up member are not built yet (Phase 5): ' + webHoles + ' left out.' });
   if (m.cuts?.length) problems.push({ ref: m.id, text: 'Copes on a built-up member are not built yet: ' + m.cuts.length + ' left out.' });
   const rows = segmentPlates(m.bu, F.len);
   const groups = [];   // shipping pieces: a segment and the shop-joined segments after it (open item 17)
@@ -97,7 +101,7 @@ export function builtUpParts(m) {
     const oneWeb = g.every((r) => Math.abs(r.web.t - g[0].web.t) < TOLJ && r.grade === g[0].grade) && (g[g.length - 1].x1 - g[0].x0) <= MAX_PLATE_LENGTH + TOLJ;
     const webs = oneWeb && g.length > 1
       ? [{ r: g[0], n, t: g[0].web.t, grade: g[0].grade, hw: [g[0].hwStart, ...g.map((r) => r.hwEnd)],
-        outline: [...g.map((r) => r.web.outline[0]), g[g.length - 1].web.outline[1], g[g.length - 1].web.outline[2], ...g.slice().reverse().map((r) => r.web.outline[3])] }]
+        outline: [...g.map((r) => r.web.outline[0]), ...g[g.length - 1].web.outline.slice(1, -1), ...g.slice().reverse().map((r) => r.web.outline[r.web.outline.length - 1])] }]   // F2 batch 1: a stepped end has 6 corners
       : g.map((r) => ({ r, n: r.index + 1, t: r.web.t, grade: r.grade, hw: [r.hwStart, r.hwEnd], outline: r.web.outline }));
     webs.forEach((w, k) => {
       // the web part runs from its outline's smallest x (a plumb end cut reaches behind the segment start) to its largest
@@ -149,13 +153,20 @@ export function builtUpParts(m) {
         }
         const rot = rotationFor(a, c, F.u);
         const p = getProfile(plateName(fl.t, fl.b));
+        // F2 batch 1: the member's holes in this flange plate (x along its mid-line from a, y across = u)
+        const lo = Math.min(fl.a[0], fl.c[0]) - 1e-6, hi = Math.max(fl.a[0], fl.c[0]) + 1e-6;
+        const holes = flangeHoles.filter((h) => (h.face === 'top') === (side === 'top') && !placed.has(h) && h.x >= lo && h.x <= hi)
+          .map((h) => { placed.add(h); return { face: 'plate', x: r3((h.x - fl.a[0]) / (fl.c[0] - fl.a[0]) * fl.length), y: h.y, d: h.d }; });
         parts.push({
           ...common, material: r0.grade, id, type: 'plate', role, ifc: 'IfcPlate', name: role,
           profile: p, profileName: p.name, frame: frame(a, c, rot), voff: 0, length: fl.length, start: a, end: c, look,
           position: 'middle', rotation: rot, attachTo: base + '.web', plateWeight: fl.b * fl.t * fl.length * 1e-9 * STEEL_DENSITY, ...extra,
+          ...(holes.length ? { holes } : {}),
         });
       });
     }
   }
+  const off = flangeHoles.length - placed.size;
+  if (off) problems.push({ ref: m.id, text: 'Holes off every flange plate of a built-up member: ' + off + ' left out.' });
   return { parts, problems };
 }

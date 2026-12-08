@@ -76,9 +76,21 @@ Record: `docs/reports/test-speedup.md`, `docs/reports/f2-prep.md`.
 - **Option A:** the outer cap is the outer end of the top stiffener (PL15 interior / PL12 end), one plane with the top
   stiffener pair, top flush with the rafter top flange face (2.5 / 1 mm off the flange centreline, Claude's judgement,
   VERIFIED False). Inner cap PL12. Cap welds 5 mm all round "J2.4 MINIMUM, NOT DESIGNED" (the outer cap's takes the
-  stiffener's 10 mm on interior knees: for the user's confirmation, f2-prep 9.9).
+  stiffener's 10 mm on interior knees: **accepted by the user 2026-12-06**).
 - Knee stiffeners parallel to and in line with the rafter flanges; the bottom pair follows the haunch flange at 9.88 deg
   (not 1:10, the haunch web tapers). Diagonal outer-top to inner-bottom corner (42.96 deg, cos 0.732 vs 0.7084 designed).
+  **Accepted by the user 2026-12-06:** outer cap weld 10 mm on interior knees, bottom stiffeners 9.88 deg, diagonal
+  42.96 deg. F2 now runs in batches (user 2026-12-06): batch 1 = F2 steps 2, 3, 4, 5 and 8 (preview); 6 and 7 later.
+- **F2 batch 1 DONE (2026-12-08, `f2-batch1` squashed into `fast-track`):** option (a) (user 2026-12-08) - the knee parts
+  follow the rafter as the app DRAWS it, no overlaps: bottom stiffeners 9.88 -> **9.80 deg** (467.47 -> 464.65), top
+  386.68 -> 385.71, diagonal 629.62 / 42.96 -> **616.44 / 42.71 deg**, lower bolt rows 5 600.65 / 5 510.61 -> 5 599.67 /
+  5 509.50, end plate bottom extension 79.88 -> 78.78 (replaces the accepted 9.88 / 42.96: same rule). PEB ›
+  "Connection parts (F2)…" (`POST /peb/connections`, `app/manafe3/conn-parts.js`) draws the base plates (the app's own
+  baseplate connection, below the column, washers welded, rods NOT MODELLED), the stepped column top, the rafter trim,
+  caps, stiffeners, diagonals, the end plate, the knee holes and bolts; Drawings shows ONE preview assembly sheet (F2-CA)
+  stamped PREVIEW - NOT FOR ISSUE. Record, old -> new and the 16 decisions for review: `docs/reports/f2-prep.md` section 10.
+  End run: engine 399, app 30 of 30, UI smoke ok; preview `docs/reports/f2-batch1-preview.png`.
+  **NEXT: F2 steps 6 and 7 (weld rows, marks) after the user's A / B answers.**
 - **Proved detailing-only:** the Design result (`check_building`, building1-sized) with the K1 / K2 detail on the generator
   output equals the plain run byte for byte (`test_design_result_identical_with_knee_detail`, negative control included).
 - The app does not draw these parts yet (F2 step 2 onward). **NEXT: F2 step 2** (the plan in f2-prep section 8), after the

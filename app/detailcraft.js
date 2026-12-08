@@ -1158,6 +1158,8 @@ async function start(root) {
     .then(({ mountUnits }) => mountUnits({ model: () => ST.model, edit, print }))
     .then(() => import('./manafe3/design-ui.js'))   // Manafe3 (changed file, Phase 4 step 9): "Design…" — checks, sizing, 3D colours, calc sheets
     .then(({ mountDesign }) => mountDesign({ model: () => ST.model, edit, print, download, select: (refs) => { setTool('select'); setSelection(refs); }, colorize: (map) => ST.view?.setColors(map) }))
+    .then(() => import('./manafe3/conn-parts-ui.js'))   // Manafe3 (changed file, F2 batch 1): "Connection parts (F2)…"
+    .then(({ mountConnParts }) => mountConnParts({ model: () => ST.model, edit, print }))
     .catch((err) => console.warn('Manafe3: no PEB building / loads / analysis button —', err?.message || err));   // i18n-ignore: a console line
   import('./manafe3/output-ui.js')   // Manafe3: the "Plate list" output (plate cut list CSV)
     .then(({ mountOutputs }) => mountOutputs({ built: () => ST.built, marks: () => ST.marks, name: () => safeName(), download, print }))

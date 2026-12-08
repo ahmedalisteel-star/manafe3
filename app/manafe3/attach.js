@@ -21,7 +21,9 @@ export const NOT_ATTACHED = 'NOT ATTACHED - needs detail (item 28)';
 export const NOT_DESIGNED = 'NOT DESIGNED';
 export const ITEM13_NOTE = 'roof rod position open (item 13) - holes may move';
 export const longCleatNote = (profile, length) => `Long cleat ${profile} x ${Math.round(length)}: flexible, NOT DESIGNED; check NOT EVALUATED (item 22)`;
-export const PLATE_ROLES = new Set(['cleat', 'cap_plate']);
+export const PLATE_ROLES = new Set(['cleat', 'cap_plate', 'knee_cap', 'knee_stiffener', 'knee_diagonal', 'end_plate']);   // F2 batch 1: + the knee plates
+/** F2 batch 1: plates welded edge-on to their host (knee stiffeners and diagonals: weldTarget role 'edge') */
+export const EDGE_ROLES = new Set(['knee_stiffener', 'knee_diagonal']);
 const RAFTER_ROLES = new Set(['rafter', 'end_rafter']);
 const ROD_REACH = 600;   // mm: a roof-rod end this close to a rafter's line is on that rafter
 
@@ -95,8 +97,10 @@ const nearest = (P, hostParts) => { let near = null; for (const q of hostParts) 
 
 /**
  * part: the plate's part; hostParts: every part of the host member; byId: the build's parts by id (to find a part's main part).
- * role 'cleat': the foot is the start end (its middle and both edges). Any other plate (a cap plate) lies on its host: the
- * middle of one of its faces (± t / 2 from its centre) must be on the host's steel.
+ * role 'cleat': the foot is the start end (its middle and both edges). role 'edge' (F2 batch 1, a knee stiffener or diagonal,
+ * welded edge-on between the flanges): its centre must be within half its width (+ FOOT_TOL) of the host's steel. Any other
+ * plate (a cap plate, an end plate) lies on its host: the middle of one of its faces (± t / 2 from its centre) must be on
+ * the host's steel.
  */
 export function weldTarget(part, hostParts, byId, role = 'cleat') {
   let best = null;
@@ -108,6 +112,10 @@ export function weldTarget(part, hostParts, byId, role = 'cleat') {
       if (!near || near.d > FOOT_TOL) return { problem: 'off' };
       if (P === foot[0]) best = near.q;
     }
+  } else if (role === 'edge') {
+    const mid = part.start.map((s, i) => (s + part.end[i]) / 2), near = nearest(mid, hostParts);
+    if (!near || near.d > (part.profile.b ?? part.profile.width) / 2 + FOOT_TOL) return { problem: 'off' };
+    best = near.q;
   } else {
     const t2 = (part.profile.t ?? part.profile.depth) / 2, mid = part.start.map((s, i) => (s + part.end[i]) / 2);
     const faces = [-t2, t2].map((a) => nearest(mid.map((s, i) => s + a * part.frame.v[i]), hostParts)).filter((n) => n && n.d <= FOOT_TOL);

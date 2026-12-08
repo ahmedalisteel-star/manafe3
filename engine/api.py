@@ -274,6 +274,22 @@ def peb_analysis(req: AnalysisRequest) -> dict:
         raise HTTPException(status_code=422, detail=str(e)) from e
 
 
+class ConnectionsRequest(BaseModel):
+    building: BuildingRequest
+    loads: LoadsIn
+
+
+@app.post("/peb/connections")
+def peb_connections(req: ConnectionsRequest) -> dict:
+    """F2 batch 1: the connection part list of a building (column bases, knee parts, holes, bolts, the K1 / K2 member
+    detail) and the parameters of the app's own base plate connections. Runs the analysis; nothing stored. NOT FOR ISSUE."""
+    from .connections.parts import building_connection_parts
+    try:
+        return building_connection_parts(_building_input(req.building), LoadsInput(**req.loads.model_dump()))
+    except (ValueError, BuiltUpError) as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+
 class DefaultsRequest(BaseModel):
     span: float
 

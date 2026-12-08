@@ -885,6 +885,104 @@ cap's weld is listed at max(5, 10) = 10 there (5 on the end frames). Say if it s
 - ISO 7089 M24 washer 4 mm, ISO 4032 M24 nut 21.5 mm, M24 pitch 3: memory (N10, VERIFIED False until the catalogue).
 - The eave strut geometry read from `engine/peb/secondary.py` (section centred on its line, cleat at the back).
 
+## 10. F2 batch 1 - steps 2, 3, 4, 5 and 8 (2026-12-08)
+
+User 2026-12-06: F2 runs in batches; batch 1 = steps 2 - 5 and the one-column preview (8). User 2026-12-08: option (a)
+for the knee set-out; detailing values written this week may move by up to 5 mm / 0.5 deg without a stop (listed here).
+
+### 10.1 Option (a): the knee parts fitted to the rafter as the app draws it, no overlaps
+
+The app draws the haunch's flanges from the rafter's start cut (builtup.js: the first segment's lines run from
+x = 0.1 v); the engine's design line runs from x = 0, 3.5 mm off at the knee. The knee parts now follow the DRAWN
+flanges (`RafterPlane` in `engine/connections/parts.py`), and every stiffener / diagonal is a square-ended rectangle set
+back so no face overlaps another plate (`clear_span`); the gaps left at the ends are listed (`end_gap(s)`), F2d shapes
+the ends. This replaces the accepted 9.88 deg / 42.96 deg (same rule: "in line with the drawn flange").
+
+| Value (building1-sized, interior knee F2-KA) | Old | New | Approved in the option (a) table |
+|---|---|---|---|
+| Bottom stiffener angle | 9.881 deg | **9.798 deg** | yes |
+| Bottom stiffener length | 467.47 | **464.65** | yes |
+| Top stiffener length (lower face to the inner flange) | 386.68 | **385.71** | yes |
+| Diagonal length / angle | 629.62 / 42.96 deg | **616.44 / 42.71 deg** | yes |
+| Lower bolt rows z | 5 600.65 / 5 510.61 | **5 599.67 / 5 509.50** | yes |
+| End plate bottom extension | 79.88 | **78.78** | yes |
+| Rafter depth in the plate plane (detailing list only) | 499.12 | **500.22** (+1.10) | no: within the 5 mm rule |
+| End gaps (new keys) | - | top stiffener 1.94; bottom 2.59 / 3.04; diagonal 11.08 / 10.45 | new |
+
+Unchanged: the end plate 655, the top two bolt rows, the caps, the column top 6 130, the rafter cut 0.129304, every
+design value (the Design result is still byte for byte the plain run: `test_design_result_identical_with_knee_detail`).
+Independent checks: the angle by hand (5.7106 + atan(175 / 2 449)); the top stiffener longhand (lower face, square end
+0.746 past the step); the bottom stiffener and diagonal lengths are `clear_span`'s own (regression values, VERIFIED False).
+
+### 10.2 What was built
+
+Engine:
+- `POST /peb/connections` {building, loads}: generator, analysis, joints, bases, welds, end plates, then the part list
+  (`column_parts`) + `base_connections` (the app's baseplate parameters from each base result's `app_params`, weld =
+  the base weld's designed leg) + `y_shift`. Synchronous, nothing stored (`building_connection_parts`).
+- Rafter detail `trim_start` {a, k}: the rafter's new start face x = a - k d (building1: a 18.167, k 0.129304).
+- Fixtures for the app test: `fixtures/manafe3/building1-sized-result.json`, `building1-sized-connections.json`, tied to
+  the engine by `test_connection_fixtures_match_the_engine`.
+
+App (all in `app/manafe3/` except the hooks listed in MANAFE3-CHANGES.md):
+- **Step 2, base plates:** `conn-parts.js` adds DetailCraft's OWN baseplate connection with the engine's parameters on
+  every column (decision 2a); `engine-base.js` (hooked in build.js `buBasePlate`, only for bases listed in
+  `state.m3conn`): the plate below the column (top = the column start, as the engine lists it), the plate washers
+  welded (not loose), no anchor rods (NOT MODELLED, D6, said in Problems). Checked against the engine's part: centre
+  (6000, 160, -6), the four holes 39.7, the washers at z 3.95. A base plate added by hand stays as upstream draws it
+  (negative control).
+- **Step 3, knee column side:** `bu.top` {step, ext, drop} in `builtup.js` (the web gets the step's two corners, the inner
+  flange runs on along its line to the raised end face, the outer flange stops under the outer cap); the app's own
+  weighing of F2-CA = the engine's 299.08 -> 301.51 kg. Stiffener pairs and diagonals as plate members welded to the
+  column (`attach.js` role 'edge'). 8 holes 27 in the inner flange plate (member holes on face 'bottom';
+  `builtup-parts.js` drills them in the flange plate; web holes are still reported, not built).
+- **Step 4, end plate and bolts:** `bu.trim` {a, k}: the rafter's first segment starts on the end plate's face, its lines
+  unchanged; the end plate PL18 x 250 x 655 as a plate member welded to the rafter (its assembly), mid-plane 9 mm off the
+  seat, 8 holes 27 projected from the engine's hole points; each flange hole lines up with an end plate hole within
+  0.05 mm (test); 8 bolts M24 8.8 x 60 per knee as model bolts, the column's phase.
+- **Step 5, caps:** inner PL12 and outer (the top stiffener's t) as plate members on the column, NOT DESIGNED
+  (role 'knee_cap', flagged m3nd).
+- **Step 8, preview:** the upstream assembly sheet of ONE column (F2-CA) is drawn in Drawings, stamped "PREVIEW - NOT FOR
+  ISSUE" (every other built-up assembly is still left out until Phase 6). PEB › "Connection parts (F2)…" runs it all
+  as one undo step; running again replaces it; regenerating the building removes it.
+- Tests: `tests/bin/test-manafe3-connparts.mjs` (30), `engine/tests/test_parts.py` (+3: base connections, fixtures,
+  endpoint). UI smoke: a new step runs Connection parts on the smoke building and saves the preview sheet as PNG.
+
+Preview: `docs/reports/f2-batch1-preview.png` - the UI smoke's building (Building... defaults, apex haunch ON), PEB ›
+Connection parts (F2)… then Drawings, sheet A-C8 (C8 = the mark F2-CA shares with its identical columns, 5 off), the
+upstream assembly sheet stamped PREVIEW - NOT FOR ISSUE. Found in the smoke and fixed: the preview column need not be
+its mark's first instance (C8's first instance was another column).
+
+### 10.3 Decisions taken for review (Claude's, all VERIFIED False)
+
+| # | Decision | Why / what it rests on |
+|---|---|---|
+| 1 | Engine base plates drawn BELOW the column (plate top = the column start, z 0) | the engine's convention; the upstream path would put a built-up column's plate inside it by tp |
+| 2 | Anchor rods not drawn; a Problems line says NOT MODELLED (D6) | no rod length without a pedestal (embedment NOT EVALUATED) |
+| 3 | Plate washers welded to the plate (attached to the column), not loose | user 2026-11-11 (welded washers); upstream draws them loose |
+| 4 | Washer hole = upstream's rod + 1/16 in (21.6 for M20) | the engine leaves it BLANK (no N9 value); upstream's DG 1 rule is used as drawn, to confirm |
+| 5 | Base weld parameter = the base weld's designed leg (5) | welds result; weld rows proper are step 6 |
+| 6 | Stiffeners and diagonals: square-ended rectangles set back for no overlap; clips 20 and end shapes not cut | the end gaps are listed for F2d |
+| 7 | Stiffeners / diagonals attach edge-on: centre within b/2 + 1 mm of the column steel | attach.js 'edge'; caps and the end plate keep the face rule |
+| 8 | End plate: mid-plane t/2 off the seat, welded to the rafter, material S355 | the engine lists no end plate material; S355 = the knee parts' |
+| 9 | Knee bolts as model bolts (state.bolts), head on the end plate's outer face, axis into the column, the column's phase | the upstream assembly sheet lists only connection bolts: the preview does not list them |
+| 10 | Rafter trim through the end plate's rafter-side face; the haunch lines kept | K2 (b), no change to the drawn haunch |
+| 11 | Column holes placed at the flange mid-thickness; drilled square to the flange | the flange's own tilt is the plate's (1.657 deg) |
+| 12 | Preview column F2-CA; the upstream sheet draws the web by its bounding box (the step is not in the outline) | built-up sheets proper are Phase 6 |
+| 13 | Knee caps get their own role 'knee_cap' (not the generator's 'cap_plate') | removing the parts must not remove the generator's caps |
+| 14 | Plate directions from the engine's 3-decimal unit vectors (plate ends within about 0.1 mm) | the part list's rounding |
+| 15 | "Connection parts (F2)…" works on the model's first building | one building in the tests and the smoke |
+| 16 | After it runs, Design shows its results out of date (the building's members changed) | design.js buildingKey; design values do not change (10.1) |
+
+End run (2026-12-08, branch `f2-batch1`): engine 399 passed (396 + 3 new), app 30 of 30 files (+ test-manafe3-connparts,
+31 checks), UI smoke ok (the new Connection parts step included).
+
+### 10.4 Not closed by batch 1
+
+- Weld rows (step 6) and marks (step 7): after the user's A / B answers.
+- The plate washer hole, the rod length (D6), the bolt lengths (N10) and hole 27: still VERIFIED False.
+- The preview is not a built-up assembly drawing (Phase 6); NOT FOR ISSUE.
+
 ## Not closed by this report
 
 - What clock speed the 191 s smoke ran at (not sampled then).

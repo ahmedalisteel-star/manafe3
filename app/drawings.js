@@ -1077,6 +1077,17 @@ function revisionTable(S, log) {
   });
 }
 
+/** Manafe3 (F2 batch 1): the upstream assembly sheet of the column "Connection parts…" detailed, as a PREVIEW: stamped NOT FOR
+ *  ISSUE (built-up assembly sheets proper are Phase 6; the web is drawn by its bounding box). */
+export const M3_PREVIEW_STAMP = 'PREVIEW - NOT FOR ISSUE (F2 batch 1: connection parts from the engine; welds and marks not yet)';
+function m3Preview(sh) {
+  if (!sh) return sh;
+  sh.S.T(M3_PREVIEW_STAMP, 16, 14, 4, { bold: true });   // bottom left, clear of the heading and the part list   // i18n-ignore: Manafe3 words
+  sh.title = (sh.title || '') + ' - PREVIEW, NOT FOR ISSUE';   // i18n-ignore: Manafe3 words
+  sh.m3preview = true;
+  return sh;
+}
+
 function makeSet(state, built, marks, date, ptb = null, setPaper = DEFAULT_PAPER) {   // Manafe3: setPaper (field fix 19)
   const ref = modelRef(state);
   const raw = [];
@@ -1088,7 +1099,13 @@ function makeSet(state, built, marks, date, ptb = null, setPaper = DEFAULT_PAPER
   on('anchor', true, () => anchorSheet(state, built, marks, raw.length));
   const nGa = raw.length;
   const builtUpLeftOut = [];   // Manafe3 (changed file): assembly drawings of built-up members come in Phase 6
-  for (const a of marks.assemblies) { if (built.byId.get(a.ids[0])?.builtUp) { builtUpLeftOut.push(a.mark); continue; } on('assembly:' + a.mark, false, () => assemblySheet(built, marks, a)); }
+  const m3pv = new Set(Object.values(state.m3conn || {}).map((x) => x?.preview).filter(Boolean));   // Manafe3 (F2 batch 1): the connection-parts preview column (its mark: any instance of it)
+  for (const a of marks.assemblies) {
+    const bu = built.byId.get(a.ids[0]);
+    if (bu?.builtUp && m3pv.size && a.ids.some((i) => m3pv.has(built.byId.get(i)?.member))) { on('assembly:' + a.mark, false, () => m3Preview(assemblySheet(built, marks, a))); continue; }   // Manafe3 (F2 batch 1)
+    if (bu?.builtUp) { builtUpLeftOut.push(a.mark); continue; }
+    on('assembly:' + a.mark, false, () => assemblySheet(built, marks, a));
+  }
   for (const st of state.stairs || []) if (st.gen && built.byId.has(st.id + '.f1stringerL')) on('stair:' + st.id, false, () => stairSheet(state, built, marks, st, raw.length));   // 0.10 SU.1814c (Manafe3: through on(), the sheet's paper)
   const printSets = partPrints(built, marks);
   const sheets = raw.map((r, k) => {

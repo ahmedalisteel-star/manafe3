@@ -1,0 +1,182 @@
+#!/usr/bin/env node
+/* Manafe3 file. Copyright 2026 Ahmed Ali. Licensed under the Apache License, Version 2.0 (see LICENSE). (Not part of upstream DetailCraft.) */
+/**
+ * test-manafe3-connparts.mjs — F2 batch 1 (user 2026-12-06 / 12-08): PEB › "Connection parts…" (app/manafe3/conn-parts.js)
+ * on building1-sized: fixtures/manafe3/building1-sized-result.json (peb_building) and building1-sized-connections.json
+ * (POST /peb/connections), both tied to today's engine by engine/tests/test_parts.py (test_connection_fixtures_match_the_engine).
+ *
+ * Expected values come from the ENGINE's part list (another implementation, Python) or by hand, never from this app code:
+ *   base plate F2-BA: the engine's part centre (6000, 160, -6), 370 x 250 x 12 -> the app's upstream baseplate connection
+ *     must put its plate there (plate top = the column start, z 0); 4 holes 39.7 at (6000 -+ 60, 160 -+ 50); 4 plate
+ *     washers PL7.9 x 63.5 centred z 3.95, welded (not loose); no anchor rod (D6).
+ *   column F2-CA (K1 (a)): the app's own weighing of the stepped top = the engine's kg new 301.51 (interior; old 299.08:
+ *     both are the APP's plateWeights vs the engine's longhand difference +2.43); its inner face top 6 130 (6 049.5 + 80.5).
+ *   rafter F2-RA (K2 (b)): the trimmed web start on the face x = 18.167 + 0.129304 v; the bottom flange keeps its line
+ *     (by hand: the untrimmed line from (-49, -485) to (2 400, -310) at mid-thickness ... its slope 175 / 2 449).
+ *   knee holes: 8 in the column's inner flange plate and 8 in the end plate; each pair on one bolt line (world points
+ *     agree to 0.05 mm: an independent check of both hole conversions); 8 bolts M24 x 60.
+ *   knee plates: attached to the column's piece (cap, stiffeners, diagonals) and the end plate to the rafter's.
+ * NEGATIVE CONTROLS: a manual base plate (no m3conn) keeps the upstream / field fix 10 place (plate bottom at z 0) and its
+ * rods; a member hole on the web stays a "not built yet" problem; removeConnectionParts leaves the model as before
+ * (members, connections, bolts, bu); regenerating the building takes the bolts out.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const APP = fs.existsSync(path.join(REPO, 'public_html')) ? path.join(REPO, 'public_html/assets/apps/detailcraft/dev') : path.join(REPO, '..', 'app');
+const FIXD = fs.existsSync(path.join(REPO, 'fixtures')) ? path.join(REPO, 'fixtures/manafe3') : path.join(REPO, '..', 'fixtures/manafe3');
+const mod = (f) => import(pathToFileURL(path.join(APP, f)).href);
+let pass = 0, fail = 0;
+const ok = (c, m, x) => { if (c) pass++; else { fail++; console.log('FAIL ' + m + (x !== undefined ? ' — ' + JSON.stringify(x).slice(0, 500) : '')); } };
+const near = (a, b, tol = 1e-3) => Math.abs(a - b) <= tol;
+const nearV = (a, b, tol = 1e-3) => a && b && a.every((v, i) => near(v, b[i], tol));
+
+const Bld = await mod('manafe3/peb-building.js');
+const CP = await mod('manafe3/conn-parts.js');
+const { Model, emptyState } = await mod('model.js');
+const { build } = await mod('build.js');
+const { markParts } = await mod('marks.js');
+const { drawingSet, M3_PREVIEW_STAMP } = await mod('drawings.js');
+const { plateWeights } = await mod('manafe3/builtup.js');
+const { holeGeom } = await mod('drawings.js');
+const RES = JSON.parse(fs.readFileSync(path.join(FIXD, 'building1-sized-result.json'), 'utf8'));
+const CON = JSON.parse(fs.readFileSync(path.join(FIXD, 'building1-sized-connections.json'), 'utf8'));
+const enginePart = (id) => CON.parts.find((p) => p.id === id);
+
+const model = new Model(emptyState('connparts'));
+model.change('PEB building', (tx) => Bld.applyBuilding(tx, RES, { ...Bld.BUILDING_DEFAULTS, name: 'B1' }));
+const before = JSON.stringify({ m: model.state.members, c: model.state.connections, b: model.state.bolts || [] });
+const byName = (s, n) => s.members.find((m) => m.name === n);
+let sum;
+model.change('Connection parts', (tx) => { sum = CP.applyConnections(tx, CON, 'B1'); });
+const st = model.state, built = build(st);
+const col = byName(st, 'F2-CA'), raf = byName(st, 'F2-RA');
+
+// ---- 0. what was added ------------------------------------------------------------------------------------------------------
+ok(sum.bases === 16 && !sum.basesSkipped.length && sum.columns === 10 && sum.rafters === 10 && !sum.missing.length, '16 base plates, 10 column tops, 10 rafter trims', sum);
+ok(sum.plates === 20 + 40 + 12 + 10 && sum.bolts === 80 && sum.holes === 160, 'plates 82 (20 caps, 40 stiffeners, 12 diagonals, 10 end plates), 80 bolts, 160 holes', sum);
+ok(st.m3conn?.B1?.preview === col.id && sum.preview === 'F2-CA', 'the preview column is F2-CA', st.m3conn?.B1?.preview);
+ok(!built.problems.some((p) => p.hard), 'no hard build problem', built.problems.filter((p) => p.hard).slice(0, 3));
+
+// ---- 1. base plate F2-BA against the engine's part ----------------------------------------------------------------------------
+{
+  const conn = st.connections.find((c) => c.type === 'baseplate' && c.column === col.id);
+  const plate = built.parts.find((p) => p.conn === conn.id && /^PL12x250/.test(p.profileName));
+  const e = enginePart('F2-BA-BP');
+  const mid = plate && plate.start.map((s, i) => (s + plate.end[i]) / 2);
+  ok(plate && nearV(mid, e.centre, 1e-6) && near(plate.length, 370), 'F2-BA plate centre = the engine part centre (6000, 160, -6), 370 long', [mid, plate?.length]);
+  const hs = plate ? plate.holes.map((h) => holeGeom(plate, h).c) : [];
+  const want = e.holes.map((h) => h.at);
+  ok(hs.length === 4 && want.every((w) => hs.some((h) => near(h[0], w[0], 1e-6) && near(h[1], w[1], 1e-6))) && plate.holes.every((h) => h.d === 39.7), 'four holes 39.7 at the engine rods (6000 -+ 60, 160 -+ 50)', hs);
+  const ws = built.parts.filter((p) => p.conn === conn.id && /^PL7\.9x63\.5/.test(p.profileName));
+  ok(ws.length === 4 && ws.every((w) => near((w.start[2] + w.end[2]) / 2, 3.95, 1e-6) && !w.loose && w.attachTo === col.id + '.s1.web'), 'four plate washers PL7.9x63.5 at z 3.95, welded into the column', ws.map((w) => [w.start[2], w.loose, w.attachTo]));
+  ok(!built.bolts.some((b) => b.conn === conn.id), 'no anchor rods (D6, NOT MODELLED)');
+  ok(built.problems.some((p) => p.ref === conn.id && /Anchor rods NOT MODELLED/.test(p.text)), 'the rods are said NOT MODELLED');
+}
+// NEGATIVE CONTROL: a base plate the user adds by hand (not in m3conn) keeps the upstream / field fix 10 place and its rods
+{
+  const m2 = new Model(emptyState('manual'));
+  m2.change('b', (tx) => Bld.applyBuilding(tx, RES, { ...Bld.BUILDING_DEFAULTS, name: 'B1' }));
+  const c2 = byName(m2.state, 'F2-CA');
+  m2.change('bp', (tx) => tx.addConnection({ type: 'baseplate', column: c2.id, params: { ...CON.base_connections.find((r) => r.host_id === 'F2-CA').params } }));
+  const b2 = build(m2.state), j = m2.state.connections.find((c) => c.type === 'baseplate').id;
+  const pl = b2.parts.find((p) => p.conn === j && /^PL12x250/.test(p.profileName));
+  ok(pl && near(pl.start[2], 6, 1e-6) && b2.bolts.filter((b) => b.conn === j && b.kind === 'ANCHORBOLT').length === 4, 'NEGATIVE CONTROL: a manual base plate stays as upstream (centre z +6, 4 rods)', [pl?.start, b2.bolts.filter((b) => b.conn === j).length]);
+}
+
+// ---- 2. column F2-CA: the stepped top (K1 (a)) ----------------------------------------------------------------------------------
+{
+  const top = CON.column_tops.find((x) => x.host_id === 'F2-CA');
+  const F = Math.hypot(...col.end.map((v, i) => v - col.start[i]));   // the column line (z 0 -> 6 000 at the outer face)
+  const kg0 = plateWeights({ ...col.bu, top: undefined }, F).reduce((s, x) => s + x.total, 0);
+  const kg1 = plateWeights(col.bu, F).reduce((s, x) => s + x.total, 0);
+  ok(near(kg0, top.kg[0], 0.01) && near(kg1, top.kg[1], 0.01), 'F2-CA weight old -> new = the engine (299.08 -> 301.51)', [kg0, kg1, top.kg]);
+  const web = built.byId.get(col.id + '.s1.web');
+  // by hand (x up the column from its start, v from the outer face; end face x = 6 000 - 0.1 v): the web's inner corner on
+  // x = 6 000 + 80.5 - 0.1 v at the inner flange's inner face v = -487.336 -> 6 129.234; the step at v = -100: 6 090.5 and
+  // 6 000 - 15.075 + 10 = 5 994.925; the outer corner at v = -10: 5 985.925. The column's inner face (v -497.34) top 6 130.
+  const o = web.profile.outline, want = [[6129.234, -487.336], [6090.5, -100], [5994.925, -100], [5985.925, -10]];
+  ok(o.length === 6 && web.start[2] === 0 && want.every((w, i) => near(o[i + 1][0], w[0], 0.002) && near(o[i + 1][1], w[1], 0.002)), 'the web has the step: corners by hand', o);
+  const fi = built.byId.get(col.id + '.s1.bot');
+  ok(near(fi.end[2], 6080.5 + 0.1 * 492.336, 0.01), 'the inner flange mid-line ends on 6 080.5 - 0.1 v at v = -492.336 (6 129.73): its outer face reaches 6 130', fi.end);
+  const ff = built.byId.get(col.id + '.s1.top');
+  // by hand: its mid-line (v = -5) ends on x = 6 000 - drop + (-0.1)(-5) = 6 000 - 15.075 + 0.5 = 5 985.425
+  ok(near(ff.end[2], 6000 - top.outer_drop + 0.5, 0.01), 'the outer flange stops under the outer cap (5 985.43)', [ff.end, top.outer_drop]);
+}
+// ---- 3. rafter F2-RA: cut back to the end plate (K2 (b)) ----------------------------------------------------------------------
+{
+  const r = CON.rafter_details.find((x) => x.host_id === 'F2-RA');
+  const web = built.byId.get(raf.id + '.s1.web');
+  const o = web.profile.outline, xa = web.start;   // outline x is from the web part's start (its smallest x)
+  const F = (await mod('geom.js')).frame(raf.start, raf.end, raf.rotation);
+  const xOf = (q) => (q[0] + ((xa[0] - F.o[0]) * F.x[0] + (xa[1] - F.o[1]) * F.x[1] + (xa[2] - F.o[2]) * F.x[2]));
+  const startPts = [o[0], o[o.length - 1]];
+  ok(startPts.every((q) => near(xOf(q), r.trim_start.a + r.trim_start.k * q[1], 1e-3)), 'the rafter web starts on the face x = 18.167 + 0.129304 v', startPts.map((q) => [xOf(q), q[1]]));
+  const bot = built.byId.get(raf.id + '.s1.bot');
+  const slope = (bot.end[2] - bot.start[2]) / Math.hypot(bot.end[0] - bot.start[0], bot.end[1] - bot.start[1]);
+  const ang = Math.atan(slope) * 180 / Math.PI;
+  ok(near(ang, 5.7106 + Math.atan(175 / 2449) * 180 / Math.PI, 1e-3), 'the bottom flange keeps its drawn line (5.7106 + atan(175 / 2 449) = 9.798 deg vs the roof... by hand)', ang);
+  ok(near(Math.atan2(enginePart('F2-KA-STB1').length_dir[2], enginePart('F2-KA-STB1').length_dir[1]) * 180 / Math.PI, ang, 0.1), 'the engine bottom stiffener lies in line with the drawn bottom flange (9.798 deg)', enginePart('F2-KA-STB1').angle_deg);
+}
+// ---- 4. knee holes and bolts ------------------------------------------------------------------------------------------------------
+{
+  const fl = built.byId.get(col.id + '.s1.bot');
+  const ep = built.parts.find((p) => p.member === byName(st, 'F2-KA-EP').id);
+  const fh = fl.holes.map((h) => holeGeom(fl, h)), eh = ep.holes.map((h) => holeGeom(ep, h));
+  ok(fh.length === 8 && eh.length === 8 && fl.holes.every((h) => h.d === 27), '8 holes 27 in the inner flange, 8 in the end plate', [fh.length, eh.length]);
+  const line = (g) => ({ c: g.c, a: g.axis });
+  const onLine = (p, l) => { const d = p.c.map((v, i) => v - l.c[i]), k = d[0] * l.a[0] + d[1] * l.a[1] + d[2] * l.a[2]; return Math.hypot(...d.map((v, i) => v - k * l.a[i])); };
+  const worst = Math.max(...fh.map((g) => Math.min(...eh.map((e) => onLine(line(e), line(g))))));
+  ok(worst < 0.05, 'each flange hole lines up with an end plate hole (< 0.05 mm)', worst);
+  const want = CON.holes.filter((h) => h.joint === 'F2-KA').map((h) => h.at);
+  const w2 = Math.max(...want.map((w) => Math.min(...fh.map((g) => onLine({ c: w }, line(g))))));
+  ok(w2 < 0.05, 'and with the engine hole points', w2);
+  const bs = (st.bolts || []).filter((b) => st.m3conn.B1.bolts.includes(b.id));
+  ok(bs.length === 80 && bs.every((b) => b.d === 24 && b.length === 60 && b.kind === 'BOLT'), '80 bolts M24 x 60', bs.length);
+}
+// ---- 5. knee plates attached ---------------------------------------------------------------------------------------------------
+{
+  const asm = (id) => { let p = built.byId.get(id), g = 0; while (p?.attachTo && g++ < 10) p = built.byId.get(p.attachTo); return p?.id; };
+  const knee = st.members.filter((m) => m.gen === 'peb:B1' && /^F2-KA-/.test(m.name) && m.m3role !== 'end_plate');
+  ok(knee.length === 2 + 4 + 2 && knee.every((m) => asm(m.id) === col.id + '.s1.web'), 'F2-KA caps, stiffeners, diagonals: in the column piece', knee.map((m) => [m.name, asm(m.id), built.byId.get(m.id)?.weldProblem]));
+  const ep = byName(st, 'F2-KA-EP');
+  ok(asm(ep.id) === raf.id + '.s1.web', 'the end plate: in the rafter piece', [asm(ep.id), built.byId.get(ep.id)?.weldProblem]);
+  ok(built.byId.get(byName(st, 'F2-KA-CAPI').id).m3nd && !built.byId.get(byName(st, 'F2-KA-STT1').id).m3nd, 'caps NOT DESIGNED, stiffeners not flagged');
+}
+// ---- 6. the preview sheet ---------------------------------------------------------------------------------------------------------
+{
+  const marks = markParts(built);
+  const set = drawingSet(st, built, marks, { date: '2026-12-08' });
+  const pv = set.sheets.filter((s) => / - PREVIEW, NOT FOR ISSUE$/.test(s.title));
+  ok(pv.length === 1 && pv[0].kind === 'assembly' && pv[0].items.some((it) => it.k === 'text' && it.s === M3_PREVIEW_STAMP), 'one preview assembly sheet (F2-CA), stamped NOT FOR ISSUE', set.sheets.map((s) => s.title).slice(-3));
+  ok(set.builtUpLeftOut.length > 0 && set.sheets.filter((s) => s.kind === 'assembly' && /PREVIEW/.test(s.title)).length === 1, 'every other built-up assembly still left out');
+}
+// the preview column need not be its mark's first instance (the UI smoke 2026-12-08: C8's first instance was m1, not F2-CA)
+{
+  const marks = markParts(built), row = marks.assemblies.find((a) => a.ids.includes(col.id + '.s1.web'));
+  const other = row.ids.map((i) => built.byId.get(i)?.member).find((mm) => mm && mm !== col.id && st.members.find((x) => x.id === mm)?.m3role === 'column');
+  if (other) {
+    const st2 = { ...st, m3conn: { B1: { ...st.m3conn.B1, preview: other } } };
+    const set2 = drawingSet(st2, built, marks, { date: '2026-12-08' });
+    ok(set2.sheets.filter((s) => /PREVIEW/.test(s.title)).length === 1, 'the preview sheet is found through any instance of the mark');
+  } else ok(row.ids.length > 0, 'F2-CA has its own mark (no second instance to try)');
+}
+// ---- 7. NEGATIVE CONTROLS: web holes; remove; regenerate ---------------------------------------------------------------------
+{
+  const m3 = new Model(emptyState('web hole'));
+  m3.change('b', (tx) => Bld.applyBuilding(tx, RES, { ...Bld.BUILDING_DEFAULTS, name: 'B1' }));
+  const c3 = byName(m3.state, 'F2-CA');
+  m3.change('h', (tx) => tx.addHole(c3.id, { face: 'web', x: 100, y: 0, d: 22 }));
+  ok(build(m3.state).problems.some((p) => p.ref === c3.id && /Holes on a built-up member are not built yet \(Phase 5\): 1 left out/.test(p.text)), 'NEGATIVE CONTROL: a web hole is still reported, not built');
+  model.change('remove', (tx) => CP.removeConnectionParts(tx, 'B1'));
+  const after = JSON.stringify({ m: model.state.members, c: model.state.connections, b: model.state.bolts || [] });
+  ok(after === before && !model.state.m3conn, 'removeConnectionParts leaves the model as it was (members, connections, bolts, bu)', [after.length, before.length]);
+  model.undo();
+  ok((model.state.bolts || []).length === 80, 'undo brings them back (one step)');
+  model.change('again', (tx) => Bld.applyBuilding(tx, RES, { ...Bld.BUILDING_DEFAULTS, name: 'B1' }, { id: 'B1' }));
+  ok(!(model.state.bolts || []).length && !model.state.m3conn && !model.state.connections.length, 'regenerating the building takes the bolts, base plates and m3conn out', [(model.state.bolts || []).length, model.state.connections.length]);
+}
+
+console.log(`${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

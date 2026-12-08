@@ -178,18 +178,24 @@ def test_negative_controls(sized):
 # bot flange a [0, -315], c [6049, -490]); its outer face (the end plate seat) is 5 sqrt(1 + kq^2) further out:
 # kq = 175/6049 = 0.028930, q = 320.002 + 0.028930 z; at the eave inner corner z 6 049.5 -> q 495.017.
 # alpha = atan(kq) = 1.6571 deg; the rafter start cut tan(atan 0.1 + alpha) = (0.1 + 0.02893) / (1 - 0.002893) = 0.129304.
-# Rafter depth in the plate plane 495 / cos(7.3678 deg) = 499.12; plate up5(499.12 + 2 x 76 = 651.12) = 655.
+# Rafter depth in the plate plane 495 / cos(7.3678 deg) = 499.12 (design line); on the DRAWN flange 500.22 (user
+# 2026-12-08); plate up5(500.22 + 2 x 76 = 652.22) = 655 (bottom extension 655 - 76 - 500.22 = 78.78).
 # The seat meets the roof line at (495.017, 6 049.502); plate top = +76 along the plate: z 6 049.502 + 76 cos alpha =
 # 6 125.47 -> column top at the inner face up5 = 6 130, extension 6 130 - 6 049.5 = 80.5.
-# Rows along the plate (s): +40, -(10/0.991743 = 10.08) - 40 = -50.08, -(499.12 - 10.08) + 40 = -449.04, -539.12;
-# z = 6 049.502 + s cos alpha: 6 089.48, 5 999.44, 5 600.65, 5 510.61.
+# Rows along the plate (s): +40, -(10/0.991743 = 10.08) - 40 = -50.08 (top two, unchanged); the bottom two from the
+# bottom flange AS THE APP DRAWS IT (user 2026-12-08, option (a); old 5 600.65 / 5 510.61 from the design depth 499.12):
+# its outer face meets the seat at s = -500.22, inner face -490.18 -> rows -450.18, -540.22 -> z 5 599.67, 5 509.50.
 # Old plumb plate bottom z 6 049.5 - 497.47 - 76 = 5 476.0: seat there q = 320.002 + 0.02893 x 5 476 = 478.43 -> gap
 # 495.017 - 478.43 = 16.59 (NEGATIVE CONTROL: the plumb plate of the design geometry; the tilted plate lies on the seat).
 # Caps: inner (497.35 - 100) / cos 5.7106 = 399.33 x 200 x 12; outer 100 / cos = 100.50 x 200 x (15 interior / 12 end).
-# Top stiffener PL15 (interior): mid-plane z = roof - 7.5/cos; it meets the inner flange's INNER face q = 310.0 + kq z at
-# q = (310.0 + 0.02893 (6 000 - 7.537)) / (1 - 0.002893) = 484.76 -> length (484.76 - 100) / cos = 386.68.
-# Bottom stiffener: the haunch bottom flange rises 175 over 2 400 against the rafter axis: 5.7106 + atan(175/2400) =
-# 5.7106 + 4.1705 = 9.881 deg (not 1:10).
+# Top stiffener PL15 (interior), a square-ended rectangle (user 2026-12-08: no overlap; old 386.68 = mid-plane contact):
+# its LOWER face z = roof - 15/cos meets the inner flange's inner face q = 310.0 + kq z at q = (310.0 + 0.02893 (6 000 -
+# 15.075)) / (1 - 0.002893) = 484.546; the lower face starts 7.5 sin = 0.746 past the step -> (484.546 - 100 - 0.746) /
+# cos = 385.71.
+# Bottom stiffener, in line with the bottom flange AS THE APP DRAWS IT (builtup.js: the flange mid-line from the start
+# cut x = -0.1 x 490 = -49 at depth 490 to x = 2 400 at depth 315): 5.7106 + atan(175 / 2 449) = 5.7106 + 4.0870 =
+# 9.798 deg (old 9.881 from the design line 175 / 2 400). Lengths 464.65 / diagonal 616.44 at 42.71 deg: clear_span's
+# own numbers (regression values, not checked by an independent source; VERIFIED False).
 # Column mass: old 299.08 kg (the APP's own plateWeights, JavaScript, run 2026-12-06 - an independent implementation);
 # new, longhand: + web (487.33 - 100) x 80.5 x 6 + inner flange 80.53 x 200 x 10 - outer part (90 x drop x 6 + drop x 200 x
 # 10), drop = t / cos: end frames 12.06 -> +2.49 kg, interior 15.08 -> +2.43 kg.
@@ -208,21 +214,24 @@ def test_knee_set_out_by_hand(sized):
     assert cp.inner_q(0.0, +1) == pytest.approx(320.002, abs=1e-3) and cp.inner_q(6049.5, +1) == pytest.approx(495.017, abs=1e-3)
     r = next(x for x in full["rafter_details"] if x["joint"] == "F2-KA")
     assert r["end_cut"] == [0.1, pytest.approx(0.129304, abs=1e-6)] and r["plate_angle_deg"] == pytest.approx(1.6571, abs=1e-4)
-    assert (r["depth_in_plate_plane"], r["end_plate"]["length"], r["end_plate"]["profile"]) == (pytest.approx(499.12, abs=0.01), 655.0, "PL18x250")
+    assert (r["depth_in_plate_plane"], r["end_plate"]["length"], r["end_plate"]["profile"]) == (pytest.approx(500.22, abs=0.01), 655.0, "PL18x250")
     assert r["end_plate"]["top"][2] == pytest.approx(6125.47, abs=0.01) and r["gap"][0] == pytest.approx(16.59, abs=0.01)
     top = next(x for x in full["column_tops"] if x["host_id"] == "F2-CA")
     assert (top["z_top_inner_face"], top["extension"], top["step_q"]) == (6130.0, 80.5, 100.0)
     assert top["inner_face_length"] == [6049.5, 6130.0] and top["outer_face_length"] == [6000.0, pytest.approx(6000 - 15 / math.cos(math.atan(0.1)), abs=1e-3)]
     holes = [h for h in full["holes"] if h["joint"] == "F2-KA"]
-    assert sorted({h["at"][2] for h in holes}, reverse=True) == pytest.approx([6089.48, 5999.44, 5600.65, 5510.61], abs=0.01)
+    assert sorted({h["at"][2] for h in holes}, reverse=True) == pytest.approx([6089.48, 5999.44, 5599.67, 5509.50], abs=0.01)
     assert len(holes) == 8 and all(h["d"] == 27.0 for h in holes) and {h["at"][0] for h in holes} == {5950.0, 6050.0}
     b = next(x for x in full["bolts"] if x["joint"] == "F2-KA")
     assert (b["label"], b["length"], b["assembly"]) == ("M24 8.8 x 60", 60.0, "column")
     c = {p["id"]: p for p in _knee(full, "F2-KA")}
     assert (c["F2-KA-CAPI"]["profile"], c["F2-KA-CAPI"]["length"]) == ("PL12x200", pytest.approx(399.33, abs=0.01))
     assert (c["F2-KA-CAPO"]["profile"], c["F2-KA-CAPO"]["length"]) == ("PL15x200", pytest.approx(100.50, abs=0.01))
-    assert c["F2-KA-STT1"]["length"] == pytest.approx(386.68, abs=0.01) and c["F2-KA-STT1"]["offset_from_flange_centre"] == 2.5
-    assert c["F2-KA-STB1"]["angle_deg"] == pytest.approx(9.881, abs=1e-3)
+    assert c["F2-KA-STT1"]["length"] == pytest.approx(385.71, abs=0.01) and c["F2-KA-STT1"]["offset_from_flange_centre"] == 2.5
+    assert c["F2-KA-STB1"]["angle_deg"] == pytest.approx(9.798, abs=1e-3) and c["F2-KA-STB1"]["length"] == pytest.approx(464.65, abs=0.01)
+    dg = c["F2-KA-DG1"]
+    assert dg["length"] == pytest.approx(616.44, abs=0.01) and dg["angle_deg"] == pytest.approx(42.71, abs=0.01)
+    assert r["trim_start"]["k"] == pytest.approx(0.129304, abs=1e-6) and r["end_plate"]["ext_bottom"] == pytest.approx(78.78, abs=0.01)
     e1 = {p["id"]: p for p in _knee(full, "F1-KA")}
     assert e1["F1-KA-CAPO"]["profile"] == "PL12x200" and e1["F1-KA-STT1"]["offset_from_flange_centre"] == 1.0
     assert not _knee(full, "F1-KA", "diagonal_stiffener") and len(_knee(full, "F2-KA", "diagonal_stiffener")) == 2
@@ -288,3 +297,69 @@ def test_design_result_identical_with_knee_detail(sized, monkeypatch):
     leak = copy.deepcopy(sized["out"])
     next(m for m in leak["members"] if m.get("id") == "F2-CA")["section"]["segments"][-1]["length"] += 80.5
     assert dr.building_weight(leak)["kg"] != dr.building_weight(sized["out"])["kg"]
+
+
+# ---- F2 batch 1, step 2: the app's own base plate connections and POST /peb/connections ------------------------------------
+# F2-BA by hand: the base result's app_params (plate 370 x 250 x 12, rods M20 4.6 at 100 x 120, hole 39.7, plate washers
+# 63.5 x 7.9, S355JR) + weld = the base weld's designed leg 5 (welds result). Every key must be a parameter of the
+# upstream baseplate connection (read from app/connections.js BASEPLATE_DEFAULTS - another implementation's own list).
+
+def _upstream_base_keys() -> set:
+    import re
+    src = (FIX_ROOT / "app" / "connections.js").read_text(encoding="utf-8")
+    body = src[src.index("export const BASEPLATE_DEFAULTS"):]
+    body = body[:body.index("});")]
+    return set(re.findall(r"(\w+):", body.split("{", 1)[1]))
+
+
+FIX_ROOT = __import__("pathlib").Path(__file__).resolve().parents[2]
+
+
+@pytest.mark.slow
+def test_base_connections_for_the_app(sized):
+    rows = {r["joint"]: r for r in P.base_connections(sized["bs"], sized["wr"])}
+    assert len(rows) == 16
+    assert rows["F2-BA"]["host_id"] == "F2-CA" and rows["F2-BA"]["params"] == {
+        "length": 370.0, "width": 250.0, "tp": 12.0, "rodD": 20.0, "hole": 39.7, "sx": 100.0, "sy": 120.0, "grade": "4.6",
+        "plateGrade": "S355JR", "washers": 1, "washerSize": 63.5, "washerT": 7.9, "weld": 5.0}
+    keys = _upstream_base_keys()
+    assert {"tp", "length", "washerT", "plateGrade"} <= keys and "layout" not in keys
+    assert all(set(r["params"]) <= keys for r in rows.values())
+    # NEGATIVE CONTROL: a base with no app_params (not designed) is left out, never given invented parameters
+    bs = json.loads(json.dumps(sized["bs"]))
+    bs["bases"][0].pop("app_params")
+    assert len(P.base_connections(bs, sized["wr"])) == 15
+
+
+@pytest.mark.slow
+def test_connection_fixtures_match_the_engine(sized):
+    """fixtures/manafe3/building1-sized-result.json (peb_building) and -connections.json (POST /peb/connections) for
+    building1-sized, read by tests/bin/test-manafe3-connparts.mjs. Written 2026-12-08 (F2 batch 1)."""
+    from engine.tests.test_app_fixtures import FIX, _canon_hash
+    full = json.loads(json.dumps(sized["full"]))
+    full["base_connections"] = P.base_connections(sized["bs"], sized["wr"])
+    full["y_shift"] = sized["out"].get("y_shift", 0.0)
+    assert _canon_hash(json.loads(json.dumps(sized["out"]))) == _canon_hash(json.loads((FIX / "building1-sized-result.json").read_text(encoding="utf-8")))
+    assert _canon_hash(json.loads(json.dumps(full))) == _canon_hash(json.loads((FIX / "building1-sized-connections.json").read_text(encoding="utf-8")))
+
+
+def test_connections_endpoint(monkeypatch):
+    from fastapi.testclient import TestClient
+    from engine.api import app
+    from engine.tests.test_app_fixtures import FIX
+    seen = {}
+
+    def fake(b0, li):
+        seen["span"], seen["V"] = b0.span, li.V
+        return {"parts": [], "base_connections": [], "y_shift": 0.0}
+    monkeypatch.setattr(P, "building_connection_parts", fake)
+    fx = json.loads((FIX / "building1-sized.json").read_text(encoding="utf-8"))
+    body = {"building": {**fx["building"], "sizes": fx["sizes"]}, "loads": fx["loads"]}
+    r = TestClient(app).post("/peb/connections", json=body)
+    assert r.status_code == 200, r.text
+    assert r.json()["base_connections"] == [] and seen["span"] == fx["building"]["span"]
+    def refuse(b0, li):
+        raise ValueError("no frame")
+    monkeypatch.setattr(P, "building_connection_parts", refuse)   # a refusal reads as 422 with its message
+    bad = TestClient(app).post("/peb/connections", json=body)
+    assert bad.status_code == 422 and bad.json()["detail"] == "no frame"

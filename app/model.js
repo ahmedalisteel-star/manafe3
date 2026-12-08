@@ -904,6 +904,7 @@ export function readModel(text) {
   if (j.m3units && typeof j.m3units === 'object' && !Array.isArray(j.m3units)) s.m3units = { system: cleanText(j.m3units.system, 10), bar: cleanText(j.m3units.bar, 2), concrete: cleanText(j.m3units.concrete, 10) };   // Manafe3 (field fix 14): the job's footing units
   if (j.m3loads && typeof j.m3loads === 'object' && !Array.isArray(j.m3loads)) { const txt = JSON.stringify(j.m3loads); if (txt.length < 20000) s.m3loads = JSON.parse(txt); }   // Manafe3: the job's load inputs
   if (j.m3design && typeof j.m3design === 'object' && !Array.isArray(j.m3design)) { const txt = JSON.stringify(j.m3design); if (txt.length < 5000) s.m3design = JSON.parse(txt); }   // Manafe3 (Phase 4 step 9): the project's design settings, cleaned by design.js on use
+  if (j.m3conn && typeof j.m3conn === 'object' && !Array.isArray(j.m3conn)) { const txt = JSON.stringify(j.m3conn); if (txt.length < 200000) s.m3conn = JSON.parse(txt); }   // Manafe3 (F2 batch 1): what "Connection parts…" put in, per building (conn-parts.js)
   const sp = readSupply(j.supply);   // 0.8 round 3, EG.51: supplier stock and lead-time rows (lib/supply)
   if (sp) s.supply = sp;
   for (const k of ['calcs', 'reasons', 'docinfo']) {   // 0.9 DI.1 docinfo; 0.8 round 3: the shell's calc sheets and design reasons, kept as saved (the shell's modules clean them on load)

@@ -25,6 +25,14 @@
  *       top / bot: { b, t, a: [x, v], c: [x, v], length }  the flange's mid-thickness line from x0 to x1 (square to the
  *         member at both ends) and its length along that line
  *   plateWeights(bu, L) → per segment { web, top, bot, total } kg, gross (outline area × t × 7850; holes not deducted)
+ *
+ * Knee detail from the engine's connection parts (F2 batch 1, user decisions K1 (a) / K2 (b) 2026-12-06), both optional:
+ *   bu.top  = { step, ext, drop }   the LAST segment of a straight-top member (a frame column): from v = −step inwards the
+ *             web and the bottom (inner) flange run on, along their own lines, to the end face moved ext further
+ *             (x = end + ext + k·v); from v = 0 to −step the web and the top (outer) flange stop drop short (x = end − drop
+ *             + k·v), under the outer cap; the web outline gets the step's two corners
+ *   bu.trim = { a, k }   the FIRST segment starts at the face x = a + k·v (the rafter cut back to the end plate); its lines
+ *             (flanges, web edges) stay the lines the untrimmed member has, so the haunch is not moved
  */
 
 export const MIN_WEB_T = 6;
@@ -92,7 +100,17 @@ export function cleanBuiltUp(bu, L) {
   if (segs.length === 1 ? reach(s0, s0.hwStart, cuts.start) + reach(s0, s0.hwEnd, cuts.end) >= s0.length
     : reach(s0, s0.hwStart, cuts.start) >= s0.length || reach(sN, sN.hwEnd, cuts.end) >= sN.length) throw new Error('The end cuts are too steep for the end segments');
   if (!cuts.endU) delete cuts.endU;
-  return cuts.start || cuts.end || cuts.endU ? { segments: segs, cuts } : { segments: segs };
+  const out = cuts.start || cuts.end || cuts.endU ? { segments: segs, cuts } : { segments: segs };
+  // F2 batch 1: the knee detail (header)
+  const num = (v, lo, hi, what) => { const x = Number(v); if (!(Number.isFinite(x) && x >= lo && x <= hi)) throw new Error(`${what} must be ${lo} to ${hi}`); return x; };
+  if (bu.top != null) {
+    if (sN.straight !== 'top' || cuts.endU) throw new Error('A stepped top needs a straight top flange and no cut across the flanges');
+    const top = { step: num(bu.top.step, 1, 1000, 'The step of the column top'), ext: num(bu.top.ext, 0, 1000, 'The extension of the column top'), drop: num(bu.top.drop, 0, 200, 'The drop of the outer part') };
+    if (top.step <= sN.top.t || top.step >= sN.top.t + Math.min(sN.hwStart, sN.hwEnd)) throw new Error('The step of the column top must lie on the web');
+    out.top = top;
+  }
+  if (bu.trim != null) out.trim = { a: num(bu.trim.a, -1000, 1000, 'The start trim'), k: num(bu.trim.k, -2, 2, 'The start trim slope') };
+  return out;
 }
 
 /** The member's profile text, from its first and deepest dimensions: 'BU 300-800x8 250x12/250x12' (+ ' +n' segments). */
@@ -122,9 +140,16 @@ export function segmentPlates(bu, L) {
     const x1 = x0 + s.length;
     const at0 = (v) => (index === 0 ? x0 + ks * v : x0), at1 = (v) => (index === n - 1 ? x1 + ke * v : x1);   // member end cuts; splices square
     const a = levels(s, s.hwStart), b = levels(s, s.hwEnd);
+    // F2 batch 1 (header): a line from its untrimmed start to its untrimmed end, ended on a face x = x0' + k v instead
+    const onFace = (P, Q, xf, k) => { const dx = Q[0] - P[0], dv = Q[1] - P[1], u = (xf + k * P[1] - P[0]) / (dx - k * dv); return [P[0] + u * dx, P[1] + u * dv]; };
+    const trim = index === 0 && c.trim, top = index === n - 1 && c.top;
+    const ends = (v0, v1, inner) => {   // the start and end points of a line at v0 (start) … v1 (end)
+      const P = [at0(v0), v0], Q = [at1(v1), v1];
+      return [trim ? onFace(P, Q, c.trim.a, c.trim.k) : P, top ? onFace(P, Q, x1 + (inner ? c.top.ext : -c.top.drop), ke) : Q];
+    };
     const flange = (o, side) => {
       const mid = (lv) => (side === 'top' ? lv.topOut - o.t / 2 : lv.botOut + o.t / 2);
-      const A = [at0(mid(a)), mid(a)], C = [at1(mid(b)), mid(b)];
+      const [A, C] = ends(mid(a), mid(b), side === 'bot');
       const f = { b: o.b, t: o.t, a: A, c: C, length: Math.hypot(C[0] - A[0], C[1] - A[1]) };
       // a cut across the flanges at the member end: the flange is a trapezoid in its own plane (x along it, w across)
       const kU = index === n - 1 ? c.cuts?.endU || 0 : 0;
@@ -133,7 +158,11 @@ export function segmentPlates(bu, L) {
     };
     out.push({
       index, x0, x1, grade: s.grade, straight: s.straight, hwStart: s.hwStart, hwEnd: s.hwEnd, joint: s.joint || null,
-      web: { t: s.tw, outline: [[at0(a.webBot), a.webBot], [at1(b.webBot), b.webBot], [at1(b.webTop), b.webTop], [at0(a.webTop), a.webTop]] },
+      web: { t: s.tw, outline: (() => {
+        const [p0, p1] = ends(a.webBot, b.webBot, true), [p3, p2] = ends(a.webTop, b.webTop, false);
+        const st = top ? [[x1 + c.top.ext + ke * -c.top.step, -c.top.step], [x1 - c.top.drop + ke * -c.top.step, -c.top.step]] : [];   // the step's corners
+        return [p0, p1, ...st, p2, p3];
+      })() },
       top: flange(s.top, 'top'), bot: flange(s.bot, 'bot'),
     });
     x0 = x1;

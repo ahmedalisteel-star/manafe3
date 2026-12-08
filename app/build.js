@@ -29,7 +29,8 @@ import { t } from './i18n.js';
 import { builtUpParts, builtUpEndSection } from './manafe3/builtup-parts.js';   // Manafe3 (changed file, MANAFE3-CHANGES.md): built-up members → plates
 import { isConcrete, CONCRETE_NOTE } from './manafe3/materials.js';   // Manafe3: concrete members weigh nothing as steel
 import { CRANE_WARNING } from './manafe3/crane-note.js';   // Manafe3 (field fix 13): crane members are geometry only
-import { weldTarget, weldProblem, f1Flags } from './manafe3/attach.js';   // Manafe3 (F1 steps 4, 6): plates welded to their host member; output flags
+import { weldTarget, weldProblem, f1Flags, EDGE_ROLES } from './manafe3/attach.js';
+import { engineBase } from './manafe3/engine-base.js';   // Manafe3 (F2 batch 1): a base plate made by "Connection parts…"   // Manafe3 (F1 steps 4, 6): plates welded to their host member; output flags
 
 export const IFC_CLASS = { beam: 'IfcBeam', column: 'IfcColumn', brace: 'IfcMember', plate: 'IfcPlate', stringer: 'IfcMember' };
 const ROLE = { beam: 'build.role.beam', column: 'build.role.column', brace: 'build.role.brace', plate: 'build.role.plate' };
@@ -109,12 +110,14 @@ export function build(state, opts = {}) {
     buBase.set(m.id, { m: mm, profile: s.profile, frame: frame(mm.start, mm.end, m.rotation), voff: 0, setback: { start: 0, end: 0 }, plane: { start: null, end: null }, extraHoles: [], builtUp: true, bottomSeg: bottom === 'start' ? 1 : (m.bu.segments || []).length });
   }
   const connParts = buBase.size ? new Map([...drafts, ...buBase]) : drafts;
+  const engineBases = new Set(Object.values(state.m3conn || {}).flatMap((x) => x?.bases || []));   // Manafe3 (F2 batch 1): base plates "Connection parts…" made
   /** Manafe3 (0.11 merge): the built-up base plate as a generator result — its plate and welds belong to the bottom segment's web (its assembly).
    *  Kept in the 0.11 cache like any other: the key carries the column's version (built-up members have one, see the member loop). */
   const buBasePlate = (c) => {
     const r = CONN_BUILDERS.baseplate(c, connParts), web = c.column + '.s' + buBase.get(c.column).bottomSeg + '.web';
     if (!r.plates) return r;
-    return { ...r, plates: r.plates.map((p) => (p.attachTo === c.column ? { ...p, attachTo: web } : p)), welds: (r.welds || []).map((w) => ({ ...w, between: w.between.map((x) => (x === c.column ? web : x)) })) };
+    const out = { ...r, plates: r.plates.map((p) => (p.attachTo === c.column ? { ...p, attachTo: web } : p)), welds: (r.welds || []).map((w) => ({ ...w, between: w.between.map((x) => (x === c.column ? web : x)) })) };
+    return engineBases.has(c.id) ? engineBase(out, c.params.tp) : out;   // Manafe3 (F2 batch 1)
   };
   // 0.11 PERF.36: what drilled each part, as one short token per generator result (a kept result keeps its serial, so its holes are the same holes):
   // a part's key compares these instead of the JSON of every hole in every part on every edit. A result that is never kept (a gusset) gives its holes' text.
@@ -221,7 +224,7 @@ export function build(state, opts = {}) {
     if (fresh.has(part)) {
       if (!partsOf) { partsOf = new Map(); for (const q of parts) if (q.member) { const l = partsOf.get(q.member); if (l) l.push(q); else partsOf.set(q.member, [q]); } }
       const hp = partsOf.get(m.m3weldTo) || [];
-      const w = hp.length ? weldTarget(part, hp, byId, m.m3role === 'cleat' ? 'cleat' : 'face') : { problem: 'gone' };
+      const w = hp.length ? weldTarget(part, hp, byId, m.m3role === 'cleat' ? 'cleat' : EDGE_ROLES.has(m.m3role) ? 'edge' : 'face') : { problem: 'gone' };   // Manafe3 (F2 batch 1): 'edge'
       part.attachTo = w.attachTo || null;
       part.weldProblem = w.problem ? (w.problem === 'gone' ? weldProblem.gone(m.name || m.id, m.m3weldTo) : weldProblem.off(m.name || m.id, state.members.find((x) => x.id === m.m3weldTo)?.name || m.m3weldTo)) : undefined;
     }

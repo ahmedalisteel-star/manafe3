@@ -312,6 +312,7 @@ export function applyBuilding(tx, result, spec, opts = {}) {
   const gen = genOf(id);
   const old = tx.s.members.filter((m) => belongs(m, id)).map((m) => m.id);
   if (old.length) tx.removeMembers(old);
+  forgetConnectionParts(tx, id);   // F2 batch 1: the engine's connection parts went with their members; their bolts go too
   const form = spec || {};
   const xf = placementXf(form, result.y_shift || 0);
   const bl = (() => { try { return parseBayList(form.bays, tx.s.grids); } catch { return null; } })();
@@ -357,10 +358,20 @@ export function applyBuilding(tx, result, spec, opts = {}) {
   return { id, name, members, cleats, holes, replaced: old.length, gridsAdded, gridsSkipped, grids: mode, starter, origin: xf.origin, rotation: xf.deg };
 }
 
+/** F2 batch 1: a building's connection parts (conn-parts.js) are forgotten with its members: its loose bolts removed. */
+function forgetConnectionParts(tx, id) {
+  const mc = tx.s.m3conn?.[id];
+  if (!mc) return;
+  if ((mc.bolts || []).length) tx.removeBolts(mc.bolts);
+  const next = { ...tx.s.m3conn }; delete next[id];
+  if (Object.keys(next).length) tx.s.m3conn = next; else delete tx.s.m3conn;
+}
+
 export function removeBuilding(tx, id) {
   const list = buildingsOf(tx.s).filter((b) => b.id !== id);
   const old = tx.s.members.filter((m) => belongs(m, id)).map((m) => m.id);
   if (old.length) tx.removeMembers(old);
+  forgetConnectionParts(tx, id);   // F2 batch 1
   tx.s.m3buildings = list;
   delete tx.s.m3building;
   return { removed: old.length };
