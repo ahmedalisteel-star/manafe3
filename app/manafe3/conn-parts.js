@@ -18,6 +18,9 @@
  *                  drawings.js draws as the F2 preview (NOT FOR ISSUE)
  *   removeConnectionParts(tx, buildingId)   takes all of that out again
  * Base plate and plate washer PARTS of the engine list are not added as members: the upstream connection draws them.
+ *   designView(state, buildingId)          the building's members and connections WITHOUT what applyConnections put in
+ *                  (its plates, bu.top / bu.trim, its holes and base plates): what design.js buildingKey reads, so
+ *                  Connection parts never marks Design out of date (no design input changes; user 2026-12-08, #16)
  */
 import { ENGINE_URL } from './peb-frame.js';
 import { analysisRequest } from './frame-analysis.js';
@@ -53,6 +56,19 @@ export async function requestConnections(body, fetchFn = globalThis.fetch, base 
   const data = await r.json().catch(() => ({}));
   if (!r.ok) { const d = data.detail; throw new Error('Engine: ' + (typeof d === 'string' ? d : Array.isArray(d) ? d.map((x) => (x.loc || []).slice(1).join('.') + ' ' + x.msg).join('; ') : `HTTP ${r.status}`)); }
   return data;
+}
+
+export function designView(state, buildingId) {
+  const mc = state.m3conn?.[buildingId];
+  const holes = new Map();
+  for (const [mid, hid] of mc?.holes || []) { const l = holes.get(mid); if (l) l.add(hid); else holes.set(mid, new Set([hid])); }
+  const members = membersOfBuilding(state, buildingId).filter((m) => !ROLES.has(m.m3role)).map((m) => {
+    const p = plain(m.bu), hs = holes.get(m.id);
+    if (!p && !hs) return m;
+    return { ...m, ...(p ? { bu: p } : {}), ...(hs ? { holes: m.holes.filter((h) => !hs.has(h.id)) } : {}) };
+  });
+  const bases = new Set(mc?.bases || []);
+  return { members, connections: (state.connections || []).filter((c) => !bases.has(c.id)) };
 }
 
 /** A member's bu without the knee detail (null when it had none). */

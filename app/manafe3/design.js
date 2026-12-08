@@ -22,6 +22,7 @@
 import { ENGINE_URL } from './peb-frame.js';
 import { analysisRequest } from './frame-analysis.js';
 import { membersOfBuilding, buildingsOf, buildingOfMember } from './peb-building.js';
+import { designView } from './conn-parts.js';
 
 export const BANNER = 'NOT FOR ISSUE — design results rest on unconfirmed (VERIFIED False) items; see the summary';
 export const DESIGN_DEFAULTS = { code_basis: 'both', governing: 'AISC', target: 0.9, sway: 100, rafter_Lr: 180, purlin: 150, uplift_method: 'r_factor', stability: 'dg25' };
@@ -128,9 +129,10 @@ export function refersTo(v, ids) {
 }
 /** What a building's Design result depends on, as one string (taken from the state the request is made from). */
 export function buildingKey(state, buildingId) {
-  const ms = membersOfBuilding(state, buildingId);
+  const v = designView(state, buildingId);   // F2 #16 (user 2026-12-08): Connection parts changes no design input
+  const ms = v.members;
   const ids = new Set(ms.map((m) => m.id));
-  const conns = (state.connections || []).filter((c) => refersTo(c, ids));
+  const conns = v.connections.filter((c) => refersTo(c, ids));
   const b = buildingsOf(state).find((x) => x.id === buildingId);
   const { name, ...spec } = b?.spec || {};
   return JSON.stringify({ members: ms.map(memberKey), conns, spec, loads: state.m3loads ?? null, design: state.m3design ?? null });

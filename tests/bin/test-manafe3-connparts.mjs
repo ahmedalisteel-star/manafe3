@@ -47,11 +47,31 @@ const enginePart = (id) => CON.parts.find((p) => p.id === id);
 const model = new Model(emptyState('connparts'));
 model.change('PEB building', (tx) => Bld.applyBuilding(tx, RES, { ...Bld.BUILDING_DEFAULTS, name: 'B1' }));
 const before = JSON.stringify({ m: model.state.members, c: model.state.connections, b: model.state.bolts || [] });
+// F2 #16 (user 2026-12-08): Design's key and request taken before Connection parts (the result: a fixed check run on two members)
+const D = await mod('manafe3/design.js');
+model.change('loads', (tx) => { tx.s.m3loads = { V: 45, exposure: 'C' }; });
+const dKey0 = D.buildingKey(model.state, 'B1'), dReq0 = JSON.stringify(D.designRequest(model.state, { building: 'B1' }));
+const dRes = { settings: { governing: 'AISC', code_basis: 'AISC' }, summary: {}, calc: {}, rows: [{ id: 'F2-RA', kind: 'rafter', code: 'AISC', ratio: 0.95 }, { id: 'F2-CA', kind: 'column', code: 'AISC', ratio: 0.4 }] };
+const dRun = [{ result: dRes, buildingId: 'B1', key: dKey0, names: D.namesOf(model.state, 'B1') }];
+const dCol0 = (() => { const lm = D.liveColorMap(model.state, dRun, () => model); return [lm.get(byNameEarly('F2-RA').id), lm.get(byNameEarly('F2-CA').id)]; })();
+function byNameEarly(n) { return model.state.members.find((m) => m.name === n); }
 const byName = (s, n) => s.members.find((m) => m.name === n);
 let sum;
 model.change('Connection parts', (tx) => { sum = CP.applyConnections(tx, CON, 'B1'); });
 const st = model.state, built = build(st);
 const col = byName(st, 'F2-CA'), raf = byName(st, 'F2-RA');
+
+// ---- #16: Connection parts marks no Design out of date and changes no Design input ------------------------------------------
+{
+  const lm = D.liveColorMap(st, dRun, () => model);
+  ok(D.buildingKey(st, 'B1') === dKey0 && !lm.stale().length, '#16 Design still current after Connection parts', lm.stale());
+  ok(JSON.stringify(D.designRequest(st, { building: 'B1' })) === dReq0, '#16 the same Design request (the same result)');
+  ok(lm.get(col.id) === dCol0[1] && lm.get(raf.id) === dCol0[0] && dCol0[0] !== D.NOT_EVALUATED_COLOR, '#16 the same colours', [dCol0, lm.get(col.id)]);
+  // negative control: a real design edit (a rafter end moved 10 mm) still marks it out of date
+  const m2 = new Model(JSON.parse(JSON.stringify(st)));
+  m2.change('move', (tx) => tx.updateMember(raf.id, { end: [raf.end[0], raf.end[1], raf.end[2] + 10] }));
+  ok(D.buildingKey(m2.state, 'B1') !== dKey0, '#16 negative control: a moved rafter is still out of date');
+}
 
 // ---- 0. what was added ------------------------------------------------------------------------------------------------------
 ok(sum.bases === 16 && !sum.basesSkipped.length && sum.columns === 10 && sum.rafters === 10 && !sum.missing.length, '16 base plates, 10 column tops, 10 rafter trims', sum);

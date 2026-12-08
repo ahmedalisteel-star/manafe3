@@ -109,6 +109,7 @@ await step('Design… Check, panel filled, colours, out of date after an edit, b
   const filled = { summary: d.querySelector('[data-m3-d-summary]').textContent.trim().length, legend: d.querySelectorAll('[data-m3-d-legend] > span').length,
     rows: d.querySelectorAll('[data-m3-d-row]').length, colours: $('[data-m3-d-colours]').textContent };
   const staleBefore = !d.querySelector('[data-m3-d-stale]').hidden;
+  window.__m3d1 = d.querySelector('[data-m3-d-summary]').textContent + '|' + [...d.querySelectorAll('[data-m3-d-row]')].map((x) => x.textContent).join('|');   // F2 #16
   const raf = M().state.members.find((m) => m.m3role === 'rafter');
   M().change('UI smoke: move a rafter', (tx) => tx.updateMember(raf.id, { end: [raf.end[0], raf.end[1], raf.end[2] + 10] })); await sleep(1500);
   const st = d.querySelector('[data-m3-d-stale]'), staleAfter = !st.hidden, staleText = st.textContent;
@@ -124,12 +125,21 @@ await step('Design… Check, panel filled, colours, out of date after an edit, b
   ...(v.codesReopened === 'AISC' ? [] : ['Codes "AISC only" not kept after close / reopen: ' + v.codesReopened])]);
 
 // F2 batch 1: Connection parts (F2)… on the same building and loads, then the preview sheet in Drawings
-await step('Connection parts (F2): parts drawn, preview sheet shown', H + `
+await step('Connection parts (F2): parts drawn, Design still current and the same, preview sheet shown', H + `
   const item = $('[data-m3-act="conn-parts"]'); if (!item) return { noItem: true };
   item.click();
   for (let i = 0; i < 200 && item.dataset.m3State !== 'done' && item.dataset.m3State !== 'error'; i++) await sleep(3000);
   const s = M().state, mc = Object.values(s.m3conn || {})[0] || {};
   const r = { state: item.dataset.m3State, bases: (mc.bases || []).length, bolts: (mc.bolts || []).length, knee: s.members.filter((m) => /^knee_|^end_plate$/.test(m.m3role || '')).length, preview: !!mc.preview };
+  // F2 #16 (user 2026-12-08): Connection parts changes no design input: Design still current, and a re-run gives the same result
+  $('[data-m3-act="design"]').click(); await sleep(800);
+  const d = $('dialog[data-m3-design]');
+  r.designStale = !d.querySelector('[data-m3-d-stale]').hidden;
+  $('[data-m3-d-check]').click(); let note = '';
+  for (let i = 0; i < 300; i++) { await sleep(3000); note = $('[data-m3-d-note]').textContent; if (/done in|Engine:|not running|No /.test(note)) break; }
+  r.designSame = window.__m3d1 === d.querySelector('[data-m3-d-summary]').textContent + '|' + [...d.querySelectorAll('[data-m3-d-row]')].map((x) => x.textContent).join('|');
+  r.designStaleAfter = !d.querySelector('[data-m3-d-stale]').hidden;
+  d.close();
   document.querySelector('[data-act="drawings"]').click(); await sleep(2500);
   const sel = $('[data-dwg-sheet]'), opt = [...sel.options].find((o) => /PREVIEW, NOT FOR ISSUE/.test(o.textContent));
   r.sheet = opt ? opt.textContent.slice(0, 120) : null;
@@ -137,7 +147,8 @@ await step('Connection parts (F2): parts drawn, preview sheet shown', H + `
   const cv = $('[data-dwg-canvas]'); r.png = opt && cv ? cv.toDataURL('image/png').length : 0;
   return r;`,
 (v) => [...(v.noItem ? ['no Connection parts menu item'] : []), ...(v.state === 'done' ? [] : ['Connection parts not done: ' + v.state]),
-  ...(v.bases > 0 && v.bolts > 0 && v.knee > 0 && v.preview ? [] : ['no parts drawn']), ...(v.sheet ? [] : ['no preview sheet in Drawings']), ...(v.png ? [] : ['no preview canvas'])]);
+  ...(v.bases > 0 && v.bolts > 0 && v.knee > 0 && v.preview ? [] : ['no parts drawn']),
+  ...(v.designStale === false && v.designStaleAfter === false && v.designSame ? [] : ['Design out of date or changed after Connection parts (#16): ' + JSON.stringify([v.designStale, v.designStaleAfter, v.designSame])]), ...(v.sheet ? [] : ['no preview sheet in Drawings']), ...(v.png ? [] : ['no preview canvas'])]);
 {
   const r = await run(`const cv = document.querySelector('[data-dwg-canvas]'); return cv ? cv.toDataURL('image/png') : null;`);
   if (typeof r === 'string' && r.startsWith('data:image/png;base64,')) { fs.writeFileSync(SHOT, Buffer.from(r.slice(22), 'base64')); console.log('     preview sheet PNG: ' + SHOT); }
