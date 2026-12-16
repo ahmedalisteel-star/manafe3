@@ -987,6 +987,12 @@ End run (2026-12-08, branch `f2-batch1`): engine 399 passed (396 + 3 new), app 3
 
 RESUME: rerun full tests, then merge batch 2 corrections; washer marks p2/p3 bug open; rafter end plate / items 18-20 question open; check GitHub 0/2
 
+**2026-12-16 (cloud session, branch `claude/project-thread-8fz214` = `f2-batch2` + 1 commit):** washer marks p2/p3 FIXED
+(`marks.js` rounding snapped to 6 decimals: the 40 washers are one mark; test connparts 1b with a negative control); the
+item 19 dense clash pass is now OFF by default (`clashCheck(..., { thin: true })`): it was on in the WIP commit and failed
+3 app test files (778 clashes vs 404). App 31 of 31 files. DetailCraft 0.14.2 is out: `docs/reports/detailcraft-0.14.md`
+(report only). Still open: the rafter end plates (11.4 (2)), items 18 / 20, item 19 rules.
+
 User 2026-12-08: batch 1 approved (`fast-track` 3ec8a25b); corrections #3, #6, #9, #16, #12; then the rafter end plates,
 items 18 / 19 / 20 and a clash / gap test. Last fully uncached engine run: 2026-12-03 (381 passed, 3 032 s; 5 days, so
 no new one was needed before the batch).

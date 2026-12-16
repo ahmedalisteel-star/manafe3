@@ -99,6 +99,9 @@ Record: `docs/reports/test-speedup.md`, `docs/reports/f2-prep.md`.
   hold the engine's +M 4E bottom row: options in 11.4); items 18 / 20 (brace lengths feed the brace U and weights: stop
   rule); item 19 (fix ready as a patch but it opens 378 new clashes on apex - sag rods, laps, item 20 - and takes 41 s);
   the clash / gap test waits for those.** End run interrupted by the user's pause: app 30 / 30, smoke ok, engine not finished; NOT merged.
+  **2026-12-16 (cloud):** washer marks p2/p3 fixed; the item 19 pass made opt-in (it had broken 3 app test files); app 31 / 31.
+  **DetailCraft 0.14.2 is out (13 Dec): REPORT ONLY `docs/reports/detailcraft-0.14.md`** (FX.852 draws a built-up web face on
+  with both depths and gives shaped plates part sheets with a point table: much of F3; 31 code conflict hunks in 12 files).
 - **F3 note (#12, user 2026-12-08):** the built-up assembly sheet must draw the tapered web and the stepped column top.
 - **Proved detailing-only:** the Design result (`check_building`, building1-sized) with the K1 / K2 detail on the generator
   output equals the plain run byte for byte (`test_design_result_identical_with_knee_detail`, negative control included).
