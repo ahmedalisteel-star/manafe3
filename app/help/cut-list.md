@@ -21,7 +21,7 @@ These are kept in this browser, like the other [settings](topic:settings).
 
 ## How it nests
 
-- Every beam, column, brace and stair stringer, by part mark and count; plates are cut from sheet and are not nested here.
+- Every beam, column, brace and stair stringer, by part mark and count; plates are cut from sheet and are not nested; they are listed under {{ui:Plates to cut}} with their true area and weight (see [Plates of any shape](topic:shaped-plates)).
 - Each profile and material on its own.
 - Longest pieces first, each into the first bar it fits; a new bar starts as the longest stock length. Then every bar is bought as the shortest stock length that still takes its cuts.
 - Each cut takes the kerf (none after a cut that ends exactly at the bar's end); each bar loses the end trim.
@@ -29,7 +29,7 @@ These are kept in this browser, like the other [settings](topic:settings).
 
 ## Read it
 
-- **Summary:** per profile and material, the pieces, the bars to buy (for example "2 × 12000, 1 × 6000"), the metres bought and used, and the waste.
+- **Summary:** per profile and material, the pieces, the bars to buy (for example "2 × 12000, 1 × 6000"), the meters bought and used, and the waste.
 - **Bars and their cuts:** every bar, its stock length, its cuts as part mark and length, and the drop, kept or scrap.
 
 {{ui:Download CSV}} saves both tables as `<name> cut list.csv`.

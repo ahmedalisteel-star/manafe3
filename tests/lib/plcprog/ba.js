@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
+/* i18n-ignore-file: the limits table. `standard` and the two `where` documents are citations, as written; the notes on unchecked limits and the unit words are read by key in panel.js (plcprog.limit.where.<key>, plcprog.limit.unit.<unit>), the text here is their English source. */
 /**
  * ba.js — a building automation planner (0.12 EC.18): group addresses, bus lines with their device limits, and object lists, with checks.
  * A planning aid: it counts, adds and compares with limits. It does not commission anything and replaces no vendor tool.
@@ -157,11 +158,11 @@ export function checkBa(model) {
 
 /** The object list as CSV (device, type, instance, name). Cells that look like formulas get a leading quote. */
 export function objectsCsv(model, head = ['Device', 'Type', 'Instance', 'Name']) {
-  const cell = (v) => { let s = String(v ?? ''); if (/^[=+\-@]/.test(s)) s = "'" + s; return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const cell = (v) => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
   return [head, ...(model.objects || []).map((o) => [o.device, o.type, o.instance, o.name])].map((r) => r.map(cell).join(',')).join('\n') + '\n';
 }
 /** The group addresses as CSV (address, name, datapoint type). */
 export function groupsCsv(model, head = ['Group address', 'Name', 'Datapoint type']) {
-  const cell = (v) => { let s = String(v ?? ''); if (/^[=+\-@]/.test(s)) s = "'" + s; return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const cell = (v) => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
   return [head, ...(model.groups || []).map((g) => [g.address, g.name, g.dpt])].map((r) => r.map(cell).join(',')).join('\n') + '\n';
 }

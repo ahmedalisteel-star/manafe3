@@ -5,14 +5,20 @@
  * accessors for the variables start() assigns (read and written as ctx.<name>, exactly as the closure's own variable was).
  */
 import { t as tr, has as hasKey } from './i18n.js';
-import { isBeamEnd, PARAM_LABELS, PARAM_CHOICES, PARAM_HELP, dg1Row, similarMitres, similarBraceEnds, similarSplices, similarJoints, similarColumns } from './connections.js';
+import { effectiveBoltClass } from './joint-check.js';
+import { BOLT_CLASSES } from './frame/frame-joint-en.js';
+import { jointBlock } from './joint-check-ui.js';   // 0.13 FX.745: the EN 1993-1-8 check of this connection
+import { isBeamEnd, CHECK_KEYS, EN_EXTRA, PARAM_LABELS, PARAM_CHOICES, PARAM_HELP, dg1Row, similarMitres, similarBraceEnds, similarSplices, similarJoints, similarColumns } from './connections.js';
 import { el, fillDl } from './ui-util.js';
 import { shopRefusal } from './shop.js';
 import { nodeName } from './model.js';
+import { mountConnTemplates } from './conn-templates-ui.js';   // 0.14 MW.502
 import { pictureSizeMm, OPACITY_MIN } from './picture.js';
 
 export function mountConnProps(ctx) {
   const { ST, print, edit, deleteSelection, openMitre, applySimilar, renderProps, field, numIn, textIn, selectIn } = ctx;
+
+  const { templateBlock } = mountConnTemplates({ ST, print, edit, field, textIn, selectIn, renderProps, label: (k) => PARAM_LABELS[k], get r1() { return ctx.r1; }, get download() { return ctx.download; }, get fileHost() { return ctx.fileHost; } });
 
   function connProps(c) {
     const out = [];
@@ -26,10 +32,13 @@ export function mountConnProps(ctx) {
     for (const [k, v] of joined) dl.append(el('dt', { className: 'k' }, k), el('dd', { className: 'v' }, v));
     out.push(dl);
     const p = el('div', { className: 'dc-props dc-block' }, el('p', { className: 'dc-sub' }, tr('app.conn.params')));
-    for (const [k, v] of Object.entries(c.params)) {
+    for (const [k, v] of Object.entries({ ...EN_EXTRA[c.type], ...c.params })) {
+      if (CHECK_KEYS.has(k)) continue;   // the typed forces of the EN check live in the check block below
       const set = (val) => edit(tr('app.undo.change', { what: (PARAM_LABELS[k] || k).toLowerCase() }), (tx) => tx.updateConnection(c.id, { [k]: val }));
       const choices = PARAM_CHOICES[k];
-      const input = choices ? selectIn(choices.map((n) => [String(n), tr('app.conn.choice.' + k.toLowerCase() + '.' + n)]), String(v), (val) => set(Number(val)))
+      const eff = k === 'boltClass' ? effectiveBoltClass(ST.model.state, { ...c.params, boltClass: '' }) : '';
+      const input = k === 'boltClass' ? selectIn([['', eff ? tr('conn.param.bolt-class-project', { cls: eff }) : tr('conn.param.bolt-class-none')], ...BOLT_CLASSES.map((n) => [n, n])], String(v || ''), set)   // FX.1101: never an empty box
+        : choices ? selectIn(choices.map((n) => [String(n), tr('app.conn.choice.' + k.toLowerCase() + '.' + n)]), String(v), (val) => set(Number(val)))
         : typeof v === 'number' ? numIn(v, set, { min: 0 }) : textIn(v, set, { max: 30 });
       if (PARAM_HELP[k]) input.title = PARAM_HELP[k];
       p.append(...field(PARAM_LABELS[k] || k, input));
@@ -52,6 +61,8 @@ export function mountConnProps(ctx) {
     for (const [k, v] of rows) info.append(el('dt', { className: 'k' }, k), el('dd', { className: 'v' }, v));
     if (rows.length) out.push(info);
     out.push(el('p', { className: 'dc-note' }, tr('app.conn.note')));
+    if (['sheartab', 'endplate', 'baseplate', 'gusset', 'splice', 'mitre'].includes(c.type)) out.push(jointBlock({ ST, edit, field, numIn, selectIn }, c));
+    out.push(templateBlock([c]));
     const probs = ST.built.problems.filter((x) => x.ref === c.id);
     if (probs.length) out.push(el('ul', { className: 'dc-msgs' }, ...probs.map((x) => el('li', { className: x.hard ? 'is-hard' : '' }, x.text))));
     const n = c.type === 'mitre' ? similarMitres(ST.model.state, c).length : c.type === 'gusset' ? similarBraceEnds(ST.model.state, c).length : c.type === 'splice' ? similarSplices(ST.model.state, c).length : isBeamEnd(c) ? similarJoints(ST.model.state, c).length : similarColumns(ST.model.state, c).length;
@@ -59,7 +70,7 @@ export function mountConnProps(ctx) {
       el('button', { type: 'button', className: 'btn-line btn-sm-dc', onclick: applySimilar, disabled: !n }, tr('app.conn.similar', { n })));
     if (c.type === 'mitre') acts.prepend(el('button', { type: 'button', className: 'btn-line btn-sm-dc', dataset: { mitreOpen: '' }, onclick: () => openMitre({ conn: c }) }, tr('app.conn.mitre-dialog')));
     if (plate && !shopRefusal(plate)) acts.append(el('button', { type: 'button', className: 'btn-line btn-sm-dc', onclick: ctx.openShop }, tr('app.btn.plate-drawing')));
-    acts.append(el('button', { type: 'button', className: 'btn-line btn-sm-dc dc-danger', onclick: deleteSelection }, tr('app.btn.delete')));
+    acts.append(el('button', { type: 'button', className: 'btn-line btn-sm-dc btn-danger', onclick: deleteSelection }, tr('app.btn.delete')));
     out.push(acts);
     return out;
   }
@@ -81,8 +92,8 @@ export function mountConnProps(ctx) {
     for (const n of info.querySelectorAll('dt')) n.className = 'k';
     for (const n of info.querySelectorAll('dd')) n.className = 'v';
     return [g, info, el('p', { className: 'dc-note' }, tr(p.size === 'paper' ? 'pic.note.paper' : 'pic.note.real')),
-      el('div', { className: 'dc-actions' }, el('button', { type: 'button', className: 'btn-line btn-sm-dc dc-danger', onclick: deleteSelection }, tr('app.btn.delete')))];
+      el('div', { className: 'dc-actions' }, el('button', { type: 'button', className: 'btn-line btn-sm-dc btn-danger', onclick: deleteSelection }, tr('app.btn.delete')))];
   }
 
-  return { connProps, pictureProps };
+  return { connProps, pictureProps, templateBlock };
 }

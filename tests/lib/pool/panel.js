@@ -15,11 +15,13 @@ import { sheetEnts, extent } from './drawings.js';
 import { reportCsv, reportMd, offerBinderPage } from './report.js';
 import { FIELD_KIND, fieldUnit, showField, readField, formatFtIn, cornersToMm, cornersShown, benchesToMm, benchesShown, shown, imperial } from './units.js';
 import { toIfc } from './ifcout.js';
+import { mountGuided } from './guided.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 function el(tag, attrs = {}, ...kids) {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) { if (k === 'className') n.className = v; else if (k.startsWith('on')) n[k] = v; else if (v !== false && v !== null && v !== undefined) n.setAttribute(k, v === true ? '' : String(v)); }
+  if (tag === 'select' || tag === 'textarea' || (tag === 'input' && !/^(checkbox|radio|range|file|color|hidden|button|submit)$/.test(n.getAttribute('type') || 'text'))) n.classList.add('field-cc');   // the site's field look
   for (const c of kids.flat()) if (c !== null && c !== undefined && c !== false) n.append(c);
   return n;
 }
@@ -27,15 +29,14 @@ const sv = (name, attrs = {}) => { const n = document.createElementNS(NS, name);
 const CSS = `
 .pool-panel{display:grid;grid-template-columns:minmax(0,1fr);gap:.6rem;font-size:.9em;min-width:0;max-width:100%;overflow-wrap:anywhere}
 .pool-panel p{white-space:normal;margin:.2rem 0}
-.pool-panel details{border:1px solid var(--line,#7a8796);border-radius:4px;padding:.3rem .5rem}
 .pool-panel summary{cursor:pointer;font-weight:600}
 .pool-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.35rem .6rem;margin:.4rem 0}
 .pool-field{display:grid;gap:.1rem;min-width:0;align-content:start}
 .pool-field span{font-size:.85em;opacity:.85}
-.pool-field input,.pool-field select{width:100%;box-sizing:border-box;background:#fff;color:#111;border:1px solid #9aa5b1;border-radius:3px;padding:.2rem .3rem}
+.pool-field input,.pool-field select{width:100%;box-sizing:border-box}
 .pool-field small{font-size:.75em;opacity:.8}
 .pool-wide{grid-column:1/-1}
-.pool-field textarea{width:100%;box-sizing:border-box;background:#fff;color:#111;border:1px solid #9aa5b1;border-radius:3px;padding:.2rem .3rem;font:inherit;resize:vertical}
+.pool-field textarea{width:100%;box-sizing:border-box;resize:vertical}
 .pool-note{margin:.2rem 0;font-size:.85em;opacity:.9}
 .pool-warn{color:#b45309}
 .pool-err{color:#b91c1c}
@@ -128,7 +129,19 @@ export function mountPanel(root, host) {
   };
   const pic = el('div'), out = el('div'), actions = el('div', { className: 'pool-row' });
   const table = (rows) => el('table', { className: 'pool-table' }, el('tbody', {}, rows.map((r) => el('tr', { className: r.cls || '' }, r.cells.map((c) => el('td', {}, c ?? ''))))));
-  const run = async (fn) => { try { const m = await fn(current); status.textContent = m || ''; status.className = 'pool-note'; } catch (err) { status.textContent = String((err && err.message) || err); status.className = 'pool-note pool-err'; } };
+  // SG-2463: what a drawing or placement was made from, so the panel can say when the pool has changed since (window.ccStale, dev builds with the "whatcan" flag; absent = nothing changes)
+  const STALE_KEY = 'pool:made', ST = () => (typeof window !== 'undefined' ? window.ccStale : null);
+  const sigInputs = () => ({ raw, spec: specId });
+  let lastMade = '';
+  const run = async (fn, id) => {
+    try {
+      const m = await fn(current); status.textContent = m || ''; status.className = 'pool-note';
+      if (ST() && (id === 'draw' || id === 'place')) { lastMade = id; ST().mark(STALE_KEY, sigInputs()); } else if (ST() && id === 'remove') { lastMade = ''; ST().clear(STALE_KEY); }
+      staleBox && staleBox.refresh();
+    } catch (err) { status.textContent = String((err && err.message) || err); status.className = 'pool-note pool-err'; }
+  };
+  const staleBox = ST() ? ST().banner(STALE_KEY, { inputs: sigInputs, text: t('pool.stale.text'), button: t('pool.stale.redo'),
+    regenerate: async () => { const by = (id) => (host.actions || []).find((a) => a.id === id); const was = lastMade; if (was === 'draw' && by('remove')) await run(by('remove').run, 'remove'); const a = by(was); if (a) await run(a.run, a.id); } }) : null;
   const base = () => String(current.design.name || 'pool').replace(/[^\w.-]+/g, '-').slice(0, 60) || 'pool';
   const ifcSel = el('select', { 'data-pool-ifc': '', 'aria-label': t('ifc.schema.label'), title: t('ifc.schema.note.43') }, el('option', { value: 'IFC4X3_ADD2' }, t('ifc.schema.43')), el('option', { value: 'IFC4' }, t('ifc.schema.4')));
   try { ifcSel.value = host.storage.get('ifc') === 'IFC4' ? 'IFC4' : 'IFC4X3_ADD2'; } catch { ifcSel.value = 'IFC4X3_ADD2'; }
@@ -151,7 +164,7 @@ export function mountPanel(root, host) {
   ];
   const fmt = () => (imperial(sys()) ? { len: (mm) => formatFtIn(mm) } : { len: (mm) => fx(mm, 0) + ' mm' });
   const showQ = (v, unit, dp = 2) => { const o = shown(v, unit, sys()); return fx(o.value, dp) + ' ' + o.unit; };
-  actions.append(el('label', { className: 'pool-note' }, t('ifc.schema.label') + ' ', ifcSel), ...buttons.map((b) => el('button', { type: 'button', className: 'btn-line', 'data-pool-act': b.id, onclick: () => run(b.run) }, b.label)));
+  actions.append(el('label', { className: 'pool-note' }, t('ifc.schema.label') + ' ', ifcSel), ...buttons.map((b) => el('button', { type: 'button', className: 'btn-line', 'data-pool-act': b.id, onclick: () => run(b.run, b.id) }, b.label)));
 
   function refresh() {
     fillSpecs();
@@ -206,10 +219,23 @@ export function mountPanel(root, host) {
       el('h4', {}, t('pool.report.checks')),
       issues.length ? table(issues.map((i) => ({ cls: i.sev === 'error' ? 'pool-err' : i.sev === 'warning' ? 'pool-warn' : '', cells: [t('pool.sev.' + i.sev), i.text] }))) : el('p', { className: 'pool-note' }, s ? t('pool.check.none') : t('pool.spec.nonecheck')),
     );
+    if (staleBox) staleBox.refresh();
     if (host.problems) { try { host.problems.set(issues.filter((i) => i.sev !== 'info').map((i) => ({ code: i.code, part: i.code, severity: i.sev === 'error' ? 'error' : 'warning', text: i.text, about: [] }))); } catch { /* a build without Problems */ } }
     return r;
   }
 
+  // SG-2463: the short step form (guided.js) above the full panel; the panel's own sections stay the direct tool. Only with the shell's step form present.
+  const guidedHost = { t, sys, raw: () => raw, design: (r) => design(r, spec()), picture, sheet: (r) => sheetEnts(r, { depth: t('pool.w.depth'), room: t('pool.w.room'), filter: t('pool.w.filter'), pump: t('pool.w.pump'), tank: t('pool.w.tank'), panel: t('pool.w.panel'), section: t('pool.w.section'), water: t('pool.w.water'), gate: t('pool.w.gate') }, imperial(sys()) ? formatFtIn : null),
+    shapeLine: (r) => t('pool.shape.line', { area: showQ(r.shape.area, 'm2'), perimeter: showQ(r.shape.perimeter, 'm'), sides: r.shape.sides }), showQ,
+    apply: (values, finished) => { raw = { ...raw, ...values }; save(); draw(); if (finished) { const f = root.querySelector('[data-pool-sec="shape"]'); if (f) f.open = true; } }, direct: () => { const f = root.querySelector('[data-pool-sec="shape"]'); if (f) { f.open = true; try { f.scrollIntoView({ block: 'nearest' }); } catch { /* none */ } } } };
+  let guidedBox = null, guidedHandle = null, guidedOpen = false;
+  function guidedFold() {
+    if (typeof window === 'undefined' || !window.ccStepForm) return null;
+    if (!guidedBox) { guidedBox = el('div', { 'data-pool-guided': '' }); guidedHandle = mountGuided(guidedBox, guidedHost); }
+    const d = el('details', { open: guidedOpen, 'data-pool-sec': 'guided' }, el('summary', {}, t('pool.guided.title')), el('p', { className: 'pool-note' }, t('pool.guided.note')), guidedBox);
+    d.addEventListener('toggle', () => { guidedOpen = d.open; });
+    return d;
+  }
   const fold = (id, open, ...kids) => el('details', { open, 'data-pool-sec': id }, el('summary', {}, t('pool.sec.' + id)), ...kids);
   function draw() {
     inputs.clear(); hints.clear();
@@ -217,12 +243,13 @@ export function mountPanel(root, host) {
     const isOpen = (id, i) => (was.size ? was.has(id) : i === 0);
     root.replaceChildren(el('div', { className: 'pool-panel' },
       el('p', { className: 'pool-note pool-warn' }, t('pool.notice')),
+      guidedFold(),
       ...(host.notes || []).map((n) => el('p', { className: 'pool-note' }, n)),
       ...SECTIONS.map(([id, keys], i) => fold(id, isOpen(id, i), id === 'shell' || id === 'water' ? el('p', { className: 'pool-note' }, t('pool.governed.help')) : null, id === 'shape' ? el('p', { className: 'pool-note' }, t('pool.sides.help')) : null, el('div', { className: 'pool-grid' }, keys.map(field)))),
       host.position ? fold('place', was.has('place'), el('div', { className: 'pool-grid' }, ['atX', 'atY'].map(field))) : null,
       fold('spec', was.size ? was.has('spec') : true, el('label', { className: 'pool-field' }, el('span', {}, t('pool.spec.label')), specSel), specNote, specTable),
       fold('result', was.size ? was.has('result') : true, pic, out),
-      actions, status));
+      staleBox, actions, status));
     refresh();
   }
   const onSpecs = () => refresh();
@@ -233,6 +260,13 @@ export function mountPanel(root, host) {
     result: () => current, refresh,
     set(values) { raw = { ...raw, ...values }; save(); draw(); return current; },
     setSpec(id) { specId = id || ''; save(); return refresh(); },
+    /** SG-2463 (What can I do here?): open a section / press one of the panel's own buttons / open the step form. */
+    reveal(id) { const f = root.querySelector('[data-pool-sec="' + id + '"]'); if (f) { f.open = true; try { f.scrollIntoView({ block: 'nearest' }); } catch { /* none */ } } return !!f; },
+    actionIds: () => buttons.map((b) => b.id),
+    act(id) { const b = buttons.find((x) => x.id === id); return b ? run(b.run, b.id) : Promise.resolve(); },
+    guided() { guidedOpen = true; const f = root.querySelector('[data-pool-sec="guided"]'); if (f) { f.open = true; try { f.scrollIntoView({ block: 'nearest' }); } catch { /* none */ } } return !!f; },
+    stale: () => (staleBox ? !staleBox.hidden : false),
+    signature: () => (ST() ? ST().hash(sigInputs()) : ''),
     unmount() { removeEventListener('cc-pool-specs', onSpecs); unoffer(); document.getElementById('pool-panel-css')?.remove(); },
   };
 }

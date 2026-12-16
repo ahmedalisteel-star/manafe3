@@ -33,7 +33,7 @@
  * window.detailcraft exposes the model and actions for the browser check.
  */
 import { el, fillDl } from './ui-util.js';
-import { Model, olderCopy, starterState, gridsFromSpacings, spacingsOf, nodeName, pointAt, MATERIALS, defaultsFor, connPhase, recoverText } from './model.js';
+import { Model, modelFromImport, importLossText, olderCopy, starterState, gridsFromSpacings, spacingsOf, nodeName, pointAt, MATERIALS, defaultsFor, connPhase, recoverText } from './model.js';
 import { followJournal } from './history/index.js';   // 0.10 PERF.24
 import { getProfile, catalogGroups, plateName, CUSTOM_KINDS, describe, holeFaces, cleanCustom, cleanLibrary } from './profiles.js';
 import { build } from './build.js';
@@ -41,7 +41,7 @@ import { markParts, bomTables, markFootings } from './marks.js';
 import { findJoints, similarJoints, similarColumns, freeSplices, similarSplices, freeBraceEnds, similarBraceEnds, freeMitres, similarMitres, PARAM_LABELS, PARAM_HELP, PARAM_CHOICES, dg1Row, isBeamEnd } from './connections.js';
 import { STAIR_DEFAULTS, stairGeometry } from './stair.js';
 import { barLabel, bendingSchedule, scheduleTable, FOOTING_DEFAULTS, shapeCode, scheduleDims } from './rebar.js';
-import { nestBars, piecesFromMarks, cutListTables } from './nest.js';
+import { nestBars, piecesFromMarks, cutListTables, plateCutTable } from './nest.js';
 import { installAgents } from './agents.js';
 import { mountDetailShell } from './shell-mount.js';   // 0.8 round 3: the shell's seven modules (calc, reasons, totals, lessons, Suggest, activity, Ask)
 import { writeIfc, guidFor } from './ifc.js';
@@ -79,6 +79,7 @@ import { mountSupply } from './supply-ui.js';   // 0.8 round 3, EG.51: the Suppl
 import { mountFraming } from './framing-ui.js';   // 0.8 EG.6: the Framing tab (timber / light-gauge panels, cut lists, shop drawings)
 import { mountFoundation } from './foundation-ui.js';   // 0.8 EG.5: the Foundation tab (footing design checks)
 import { mountCongestion } from './congestion-ui.js';   // 0.8 EG.74: the Congestion tab (rebar heat map per footing)
+import { lapPlace } from './rc/laps.js';
 import { rcBuild, mergeSchedule, rcProblems, rcAnchor, barOf as rcBarOf } from './rc-detail.js';
 import { dcInterfaces } from './interfaces-detailcraft.js';   // 0.10 BK.20 (bk-r3-checks-10): LOD 350 interface rules on walls with openings (lib/modelaudit)   // 0.9 RC.1: reinforced concrete detailing (cc-rc in ./rc/)
 import { mountRc } from './rc-ui.js';   // 0.9 RC.1: the Concrete tab, an element's properties, reinforcement shop drawings
@@ -102,6 +103,9 @@ import { mountManyProps } from './many-props-ui.js';
 import { mountToolOptions } from './tool-options-ui.js';
 import { mountConnAdd } from './conn-add-ui.js';
 import { mountPlace } from './place-ui.js';
+import { mountPlateUi } from './plate-ui.js';   // FX.852: plates by their outline, the tapered beam, welded assemblies
+import { mountReportsSplitter } from './reports-splitter.js';   // 0.15 FX.1115
+import { mountPlant } from './plant-ui.js';   // 0.13 FX.745: Place > Plant steel
 
 const root = document.querySelector('[data-detailcraft]');
 if (root) start(root);
@@ -142,7 +146,7 @@ async function start(root) {
     picture: (body) => { const p = ST.model.picture(ST.sel.id); ui.propsH.textContent = tr('pic.props'); body.push(...pictureProps(p)); },
     footing: (body) => { const f = ST.model.footing(ST.sel.id); ui.propsH.textContent = tr('app.props.footing', { mark: ST.marks.footingMark.get(f.id) || '' }); body.push(...footingProps(f)); },
     rc: (body) => { const x = ST.model.state.rc.elements.find((q) => q.id === ST.sel.id); ui.propsH.textContent = ST.rcb.labels.get(x.id) || tr('rc.kind.' + x.kind); body.push(...ST.rcUi.props(x)); },
-    rcbar: (body) => { ui.propsH.textContent = tr('rc.props.loose'); body.push(el('p', { className: 'dc-note' }, describeRef(ST.sel)), el('div', { className: 'dc-actions' }, el('button', { type: 'button', className: 'btn-line btn-sm-dc dc-danger', onclick: deleteSelection }, tr('app.btn.delete')))); },
+    rcbar: (body) => { ui.propsH.textContent = tr('rc.props.loose'); body.push(el('p', { className: 'dc-note' }, describeRef(ST.sel)), el('div', { className: 'dc-actions' }, el('button', { type: 'button', className: 'btn-line btn-sm-dc btn-danger', onclick: deleteSelection }, tr('app.btn.delete')))); },
   };
   // My profiles: custom profiles kept in this browser (localStorage), copied into every new model
   const MY_KEY = 'detailcraft.myprofiles';
@@ -224,8 +228,14 @@ async function start(root) {
 
   // ---- the 3D view (WebGL may be missing: everything else still works) ----
   ST.view = null;
+  // FX.852: made before the placing code, which hands it the clicks of its two tools (the field helpers below are only read when used)
+  const plateUi = mountPlateUi({
+    ST, opts, print, edit, ui,
+    get renderProps() { return renderProps; }, get setSelection() { return setSelection; }, get setView() { return setView; },
+    get field() { return field; }, get numIn() { return numIn; }, get selectIn() { return selectIn; }, get materialOptions() { return materialOptions; },
+  });
   const { placeAt, placeLine } = mountPlace({
-    ST, opts, print, edit, setTool,
+    ST, opts, print, edit, setTool, plateUi,
     get runXf() { return runXf; },
     get pasteClipAt() { return pasteClipAt; },
     get mm() { return mm; },
@@ -291,6 +301,39 @@ async function start(root) {
       },
       cancel: () => { dragRefs = null; print(tr('drag.cancel')); },
     };
+    // MW.631: a grip on each lap of the selected beam: drag along the bar (length kept; stops at a zone free of laps and at the bar's ends)
+    let lapNow = null;
+    const lapItem = () => { const r = ST.tool === 'select' && !ST.multi.length ? ST.sel : null; const it = r && r.kind === 'rc' ? ST.rcb?.byId.get(r.id) : null; return it && it.el.kind === 'beam' && it.res.info ? it : null; };
+    ST.view.lapGrips = {
+      list: () => {
+        const it = lapItem(), out = [];
+        if (!it) return out;
+        for (const l of it.res.laps) {
+          const I = it.res.info[l.role];
+          if (!I || !I.o || l.above) continue;
+          const ex = it.res.info.ex;
+          out.push({ key: it.el.id + ':' + l.role + ':' + l.at, id: it.el.id, role: l.role, at: l.at, p: [I.o[0] + ex[0] * l.at, I.o[1] + ex[1] * l.at, I.o[2] + ex[2] * l.at], a: [ex[0], ex[1], ex[2]], r: Math.max(25, Math.min(120, I.lapL / 6)) });
+        }
+        return out;
+      },
+      begin: (g) => { lapNow = { at: g.at, stop: null }; print(tr('rc.lapdrag.grip')); },
+      move: (g, delta) => {
+        const it = lapItem(); if (!it) return null;
+        const I = it.res.info[g.role], ex = it.res.info.ex;
+        const q = lapPlace({ x0: I.x0, x1: I.x1, lapL: I.lapL, role: g.role, from: g.at, want: g.at + delta, others: it.res.laps.filter((l) => l.role === g.role && l !== it.res.laps.find((m) => m.role === g.role && m.at === g.at)).map((l) => l.at), free: (it.el.lapPlan?.free) || [] });
+        lapNow = q;
+        print(q.stop === 'zone' ? tr('rc.lapdrag.hint.zone') : q.stop === 'end' ? tr('rc.lapdrag.hint.end') : q.stop === 'lap' ? tr('rc.lapdrag.hint.lap') : tr('rc.lapdrag.at', { at: Math.round(q.at) }));
+        return { p: [I.o[0] + ex[0] * q.at, I.o[1] + ex[1] * q.at, I.o[2] + ex[2] * q.at] };
+      },
+      end: (g) => {
+        const it = lapItem(), q = lapNow; lapNow = null;
+        if (!it || !q || Math.abs(q.at - g.at) < 0.05) return;
+        const cs = it.res.laps.filter((l) => l.role === g.role).map((l) => (l.at === g.at ? q.at : l.at));
+        edit(tr('rc.undo.lapdrag'), (tx) => tx.updateRc(g.id, { lapPlan: { mode: 'at', at: cs } }));
+        print(tr('rc.lapdrag.done', { at: Math.round(q.at) }));
+      },
+      cancel: () => { lapNow = null; },
+    };
     // 0.8 Track ID: hand the view to the input-device layer (assets/js/app-devices-ui.js) — one canvas for 3D, Plan and Elevation
     // (kind follows view.mode; Plan / Elevation don't orbit, their controls have rotate off). Moves go through the view's OrbitControls
     // as its own drag and wheel do (_pan × panSpeed, _rotateLeft/_rotateUp at 2π·px/height × rotateSpeed, _dollyIn(1 / f), then
@@ -318,7 +361,7 @@ async function start(root) {
 
   // ---- settings (Settings › DetailCraft, settings.inc; conveniences for this viewer, kept in this browser) ----
   const SET_KEY = 'detailcraft.settings';
-  const SET_DEFAULTS = { steel: 'us', offset: [6000, 0, 0], conns: true, bolts: true, corner: 'cube', paper: DEFAULT_PAPER, kiss: 'auto', barNames: 'imperial', shapeCodes: 'dc', dragSel: 'rect', nest: { stock: [6000, 12000], kerf: 3, trim: 0, keep: 500 } };
+  const SET_DEFAULTS = { steel: 'us', offset: [6000, 0, 0], conns: true, bolts: true, bars3d: 'show', corner: 'cube', paper: DEFAULT_PAPER, kiss: 'auto', barNames: 'imperial', shapeCodes: 'dc', dragSel: 'rect', nest: { stock: [6000, 12000], kerf: 3, trim: 0, keep: 500 } };
   const STEEL = {
     us: { beam: ['W16x26', 'A992'], column: ['W12x50', 'A992'], brace: ['HSS6x6x1/4', 'A500 Gr C'], plate: 'A36' },
     eu: { beam: ['IPE300', 'S355'], column: ['HEB200', 'S355'], brace: ['HEA160', 'S355'], plate: 'S355' },
@@ -333,6 +376,7 @@ async function start(root) {
         if (Array.isArray(v.offset) && v.offset.length === 3 && v.offset.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1e6)) out.offset = v.offset.slice();
         if (typeof v.conns === 'boolean') out.conns = v.conns;
         if (typeof v.bolts === 'boolean') out.bolts = v.bolts;
+        if (['show', 'soft', 'hide'].includes(v.bars3d)) out.bars3d = v.bars3d;   // FX.1116
         if (['cube', 'axes', 'none'].includes(v.corner)) out.corner = v.corner;
         if (PAPER_KEYS.includes(v.paper)) out.paper = v.paper;
         if (['auto', 'imperial', 'metric'].includes(v.kiss)) out.kiss = v.kiss;
@@ -364,6 +408,7 @@ async function start(root) {
   function applyBolts() {
     if (!ST.view) return;
     ST.view.showBolts = ST.settings.bolts;
+    if (ST.view.barsMode !== ST.settings.bars3d) { ST.view.barsMode = ST.settings.bars3d; ST.view.styleBars(); }   // FX.1116
     if (ST.built) { ST.view.setModel(ST.model.state, ST.built, ST.marks); ST.view.setSelection(selected()); }
   }
   function syncSettingsForm() {
@@ -374,6 +419,7 @@ async function start(root) {
     const c = q('dcConns'), b = q('dcBolts');
     if (c) c.checked = ST.settings.conns;
     if (b) b.checked = ST.settings.bolts;
+    settingsDlg.querySelectorAll('input[name="dcBars3d"]').forEach((r) => { r.checked = r.value === ST.settings.bars3d; });
     settingsDlg.querySelectorAll('input[name="dcCorner"]').forEach((r) => { r.checked = r.value === ST.settings.corner; });
     settingsDlg.querySelectorAll('input[name="dcKiss"]').forEach((r) => { r.checked = r.value === ST.settings.kiss; });
     settingsDlg.querySelectorAll('input[name="dcDragSel"]').forEach((r) => { r.checked = r.value === ST.settings.dragSel; });
@@ -401,7 +447,7 @@ async function start(root) {
     const prev = ST.settings;
     ST.settings = readSettings();
     if (ST.settings.steel !== prev.steel) { applySteel(); if (ST.tool !== 'select') renderProps(); }
-    if (ST.settings.bolts !== prev.bolts) applyBolts();
+    if (ST.settings.bolts !== prev.bolts || ST.settings.bars3d !== prev.bars3d) applyBolts();
     if (ST.settings.corner !== prev.corner) syncCorner();
     syncSettingsForm();
   }
@@ -423,6 +469,7 @@ async function start(root) {
       else if (t.name === 'dcDragSel') { setSetting('dragSel', t.value === 'lasso' ? 'lasso' : 'rect'); if (ST.view) ST.view.lasso = ST.settings.dragSel === 'lasso'; }
       else if (t.name === 'dcKiss') setSetting('kiss', ['auto', 'imperial', 'metric'].includes(t.value) ? t.value : 'auto');
       else if (t.name === 'dcPaper') setSetting('paper', PAPER_KEYS.includes(t.value) ? t.value : DEFAULT_PAPER, tr('dwg.paper.set', { paper: paperLabel(t.value) }));
+      else if (t.name === 'dcBars3d') { setSetting('bars3d', ['show', 'soft', 'hide'].includes(t.value) ? t.value : 'show', tr('app.set.bars3d.' + t.value)); applyBolts(); }
       else if (t.name === 'dcBolts') setSetting('bolts', t.checked, tr(t.checked ? 'app.set.bolts.on' : 'app.set.bolts.off'));
     });
     settingsDlg.addEventListener('cc-settings-reset', () => { ST.settings = freshSettings(); persistSettings(); applySteel(); applyBolts(); syncCorner(); if (ST.tool !== 'select') renderProps(); syncSettingsForm(); });
@@ -458,7 +505,7 @@ async function start(root) {
     ST.multi = ST.multi.filter(exists);
     if (ST.multi.length === 1) { ST.sel = ST.multi[0]; ST.multi = []; }
     recompute();
-    if (ST.view) { ST.view.setModel(ST.model.state, ST.built, ST.marks); ST.view.setSelection(selected()); }
+    if (ST.view) { ST.view.setModel(ST.model.state, ST.built, ST.marks); ST.view.setSelection(selected()); ST.view.cornerMarks = plateUi.cornerMarks(); ST.view.cranes = ST.erection?.cranesForView() || []; ST.view.drawOverlay(); }   // FX.1098: the Erection tab's cranes in 3D
     announcePick();   // SC.5: a selection set without setSelection (a connection just added) and one that lost its object end here
     renderLeft();
     // while someone is typing or tabbing in the properties panel, redraw it once focus has settled
@@ -529,7 +576,7 @@ async function start(root) {
     switch (a) {
       case 'new': return newModel();
       case 'close': return newModel(true);   // 0.12 FX.666 (m-1711): close = back to an empty model (asks about unsaved changes)
-      case 'open': return pickAndOpen(OPEN_TYPES);
+      case 'open': return pickAndOpen(openTypes());
       case 'import': return pickAndOpen(IFC_TYPES);
       case 'save': return saveModel();
       case 'save-older': return saveOlder();   // 0.11 DC.27
@@ -541,6 +588,7 @@ async function start(root) {
       case 'gusset': return addGussets();
       case 'mitre': return addMitres();
       case 'similar': return applySimilar();
+      case 'plant': { const g = ST.sel?.kind === 'member' ? ST.model.member(ST.sel.id)?.gen : null; return openPlant(g ? { id: g.slice(0, g.indexOf(':')) } : {}); }   // 0.13 FX.745: a rack member selected opens its rack
       case 'undo': { const l = ST.model.undo(); print(l ? tr('app.undo.done', { label: l }) : tr('app.undo.nothing')); return; }
       case 'redo': { const l = ST.model.redo(); print(l ? tr('app.redo.done', { label: l }) : tr('app.redo.nothing')); return; }
       case 'delete': return deleteSelection();
@@ -557,9 +605,11 @@ async function start(root) {
       case 'ids': return ST.idsUi?.open();   // 0.7.1 71.25
       case 'usd': return exportUsd();   // 0.7 XF.8 (session usd)
       case 'nc': return exportNc();
+      case 'cutdxf': return exportCutDxf();   // FX.852
       case 'nc-send': return sendNc();
       case 'bom': return exportBom();
       case 'bending': return exportBending();
+      case 'rc-mesh': return ST.rcUi.meshCsv();   // MW.407: the mesh list as CSV
       case 'rc-sheets': return ST.rcUi.openSheets(null);   // 0.9 RC.1: reinforcement shop drawings and bending sheets
       case 'rc-tab': ST.reportTab = 'rc'; renderReport(); ui.report.focus(); print(tr('rc.tab.opened')); return;
       case 'shop': return openShop();
@@ -592,7 +642,7 @@ async function start(root) {
     for (const b of ui.tools.querySelectorAll('[data-act]')) {
       const a = b.dataset.act;
       if (a === 'new' || a === 'close') b.disabled = !content && !ST.model.dirty;
-      else if (['save', 'ifc', 'nc', 'bom', 'bending', 'drawings', 'kiss', 'fit'].includes(a)) b.disabled = !content;
+      else if (['save', 'ifc', 'nc', 'cutdxf', 'bom', 'bending', 'drawings', 'kiss', 'fit'].includes(a)) b.disabled = !content;
       else if (a === 'nc-send') { b.hidden = !machinesReady(); b.disabled = !content; }
     }
     setEdit('select-none', picked.length > 0, tr('app.bar.select-none'), tr('app.bar.select-none.why'));
@@ -623,12 +673,13 @@ async function start(root) {
     if (t === 'paste' && !ST.pasteClip) ST.tool = t = 'select';
     if (ST.view) { ST.view.placing = t !== 'select'; ST.view.boxSelect = t === 'select'; ST.view.rubberFrom = null; ST.view.ghost = ST.pasteClip ? clipSegments(ST.pasteClip) : null; ST.view.updateHover(); }
     ui.stage.classList.toggle('is-placing', t !== 'select');
+    plateUi.toolStarted(t);
     if (t !== 'select') ST.sel = null, ST.multi = [], ST.view?.setSelection(ST.moveRefs || []);
     renderBar();
     renderProps();
     if (t === 'move') { print(tr('xf.move.from')); return; }
     if (t === 'select') { print(tr('tool.select.how')); return; }
-    const how = ['beam', 'brace', 'plate', 'column', 'footing', 'stair', 'select', 'paste'].includes(t) ? tr('app.tool.how.' + t) : '';
+    const how = ['beam', 'brace', 'plate', 'column', 'footing', 'stair', 'select', 'paste', 'shape', 'taper'].includes(t) ? tr('app.tool.how.' + t) : '';
     print(how || '');
   }
 
@@ -686,6 +737,7 @@ async function start(root) {
     for (const r of refs) { if (!r || !exists(r) || seen.has(refKey(r))) continue; seen.add(refKey(r)); list.push(r); }
     if (list.length <= 1) { ST.sel = list[0] || null; ST.multi = []; } else { ST.sel = null; ST.multi = list; }
     ST.view?.setSelection(selected());
+    if (ST.view) { ST.view.cornerMarks = plateUi.cornerMarks(); ST.view.drawOverlay(); }   // FX.852: a shaped plate's corner numbers
     renderProps();
     renderBar();
     for (const fn of selListeners) { try { fn(); } catch (e) { /* a listener must not stop the selection */ } }
@@ -995,11 +1047,12 @@ async function start(root) {
     return s;
   }
   const { profileOptions, materialOptions, positionOptions, toolOptions, addByGridForm, pasteOptions, multiProps } = mountToolOptions({
-    ST, opts, print, act, placeAt, placeLine, deleteSelection, pasteClipAt, phaseField, renderProps, field, numIn, selectIn, deepAssign,
+    plateUi, ST, opts, print, act, placeAt, placeLine, deleteSelection, pasteClipAt, phaseField, renderProps, field, numIn, selectIn, deepAssign,
     get footingForm() { return footingForm; },
     get stairForm() { return stairForm; },
     get ROW_START() { return ROW_START; },
     get manyEditor() { return manyEditor; },
+    get templateBlock() { return templateBlock; },
     get xfBlock() { return xfBlock; },
     get mm() { return mm; },
     get kg() { return kg; },
@@ -1015,15 +1068,18 @@ async function start(root) {
     get settings() { return ST.settings; },
   });
 
+  const { openPlant } = mountPlant({ ST, print, edit, field, numIn, textIn, selectIn, profileOptions, materialOptions, root, restoreFocus });   // 0.13 FX.745
   const { memberProps } = mountMemberProps({
+    plateUi, get openPlant() { return openPlant; }, renderProps,
     ST, print, edit, deleteSelection, addEndPlates, addShearTabs, addBasePlate, phaseField, field, numIn, textIn, selectIn, profileOptions, materialOptions, positionOptions, ROW_START, xfBlock,
     get openShop() { return openShop; },
     get r1() { return r1; },
     get kg() { return kg; },
   });
 
-  const { connProps, pictureProps } = mountConnProps({
+  const { connProps, pictureProps, templateBlock } = mountConnProps({
     ST, print, edit, deleteSelection, openMitre, applySimilar, renderProps, field, numIn, textIn, selectIn,
+    get fileHost() { return fileHost; }, download: (...a) => download(...a),
     get openShop() { return openShop; },
     get r1() { return r1; },
     get mm() { return mm; },
@@ -1060,7 +1116,7 @@ async function start(root) {
     // loose bolts from an IFC import (D11): they stay where they are; one click takes them all out
     const nb = (s.bolts || []).length;
     if (nb) out.push(el('div', { className: 'dc-block' }, el('p', { className: 'dc-note' }, tr('app.bolts.loose', { n: nb })),
-      el('div', { className: 'dc-actions' }, el('button', { type: 'button', className: 'btn-line btn-sm-dc', dataset: { removeBolts: '' }, onclick: () => { if (edit(tr('app.undo.bolts-remove'), (tx) => tx.removeBolts(null))) print(tr('app.bolts.removed', { n: nb })); } }, tr('app.btn.bolts-remove')))));
+      el('div', { className: 'dc-actions' }, el('button', { type: 'button', className: 'btn-line btn-sm-dc btn-danger', dataset: { removeBolts: '' }, onclick: () => { if (edit(tr('app.undo.bolts-remove'), (tx) => tx.removeBolts(null))) print(tr('app.bolts.removed', { n: nb })); } }, tr('app.btn.bolts-remove')))));
     return out;
   }
 
@@ -1076,7 +1132,7 @@ async function start(root) {
     get exportBending() { return exportBending; },
     get kg() { return kg; },
   });
-  const { exportIfc, exportUsd, machinesReady, sendNc, exportNc, exportBom, exportNest, exportReport, exportReportPdf, exportKiss, exportBending } = mountExports({
+  const { exportCutDxf, exportIfc, exportUsd, machinesReady, sendNc, exportNc, exportBom, exportNest, exportReport, exportReportPdf, exportKiss, exportBending } = mountExports({
     bn,   // Manafe3 (changed file, field fix 14)
     print, safeName, download, nestResult, ask,
     get built() { return ST.built; },
@@ -1088,7 +1144,7 @@ async function start(root) {
     get settings() { return ST.settings; },
   });
   // ---- reports ----
-  ST.erection = mountErection({ getModel: () => ST.model, built: () => ST.built, marks: () => ST.marks, edit, print, download, safeName, rerender: renderReport, setProblems: (list) => { ST.extraProblems = list; ST.extraSet?.(list); } });
+  ST.erection = mountErection({ getModel: () => ST.model, view: () => ST.view, built: () => ST.built, marks: () => ST.marks, edit, print, download, safeName, rerender: renderReport, setProblems: (list) => { ST.extraProblems = list; ST.extraSet?.(list); } });
   window.detailcraftIssues = mountDetailIssues({ root, t: tr, model: () => ST.model, download: (data, name, type) => download(name, data, type) });   // 0.10 BK.48; tests
   ST.supply = mountSupply({ getModel: () => ST.model, edit, print, nest: nestResult, built: () => ST.built, rerender: renderReport, setProblems: (list) => ST.supplySet?.(list) });
   ST.framing = mountFraming({ getModel: () => ST.model, edit, print, download, safeName, rerender: renderReport, setProblems: (list) => ST.frmSet?.(list) });
@@ -1101,6 +1157,7 @@ async function start(root) {
   ST.congestion = mountCongestion({ getModel: () => ST.model, rerender: renderReport, print, select, label: (id) => { const m = ST.marks?.footingMark?.get(id); return m || id; }, setProblems: (list) => ST.congSet?.(list) });
   ST.autopilot = mountAutopilot({ getModel: () => ST.model, edit, print, selected, rerender: renderReport, label: (id) => ST.marks?.partMark.get(id) || ST.model.member(id)?.name || id, setProblems: (list) => { ST.autoProblems = list; ST.autoSet?.(list); } });
   ST.analysis = mountAnalysis({ getModel: () => ST.model, getView: () => ST.view, edit, selected, select, print, download, safeName, rerender: renderReport, setFrameProblems: (list) => { ST.frameProblems = list; ST.frameProblemsSet?.(list); }, setBreakProblems: (list) => { ST.breakProblems = list; ST.breakSet?.(list); } });
+  mountReportsSplitter(root.querySelector('.dc-reports'), { label: tr('page.rep.resize') });
   root.querySelector('.dc-tabs').addEventListener('click', (e) => { const t = e.target.closest('[data-tab]'); if (t) { ST.reportTab = t.dataset.tab; renderReport(); } });
   root.querySelector('.dc-tabs').addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
@@ -1115,6 +1172,8 @@ async function start(root) {
   const fileHost = getHost({ app: 'detailcraft' });
   const MODEL_TYPES = [{ description: 'Manafe3', extensions: ['.manafe3'] }];   // i18n-ignore: a file type label the OS shows   // Manafe3 (changed file; user 2026-12-02): Save writes .manafe3 (upstream DC.130 .detailcraft; the same JSON inside)
   const IFC_TYPES = [{ description: 'IFC', extensions: ['.ifc'] }];             // i18n-ignore
+  /** Open's file types, plus what add-on importers read (window.ccAddons.importers()). */
+  const openTypes = () => { const ext = [...new Set((window.ccAddons?.importers?.() || []).flatMap((i) => i.extensions || []))]; return ext.length ? [...OPEN_TYPES, { description: 'Add-on files', extensions: ext }] : OPEN_TYPES; };   // i18n-ignore
   const OPEN_TYPES = [{ description: 'Manafe3, IFC, project bundle', extensions: ['.manafe3', '.detailcraft', '.json', '.ifc', '.ccbundle', '.zip'] }];   // i18n-ignore   // Manafe3: Open keeps reading .detailcraft and .json
   ST.saveTarget = null;               // the HostFile the open model came from, when it can be written in place
   /** Every export and download: a copy (the browser downloads it; the desktop asks where). */
@@ -1125,6 +1184,7 @@ async function start(root) {
     select: (refs) => { setTool('select'); setSelection(refs); return selected().length; },
     busy: () => (ST.pending ? 'placing a member' : ST.moveRefs ? 'moving parts' : ST.tool === 'paste' ? 'pasting' : null),   // i18n-ignore: read by the assistant
     save: saveModel,
+    hasFile: () => !!ST.saveTarget,   // headless (AGENTS-SPEC § 9f): model_save without a path needs a file the model already has
     usd: async (format) => {   // 0.7 AS.6: as Output › USD (exportUsd) makes it
       const { steelUsd } = await import('./usd-detailcraft.js');
       const r = steelUsd(ST.built, ST.marks, { format, name: safeName() });
@@ -1187,10 +1247,21 @@ async function start(root) {
   async function saveModel() {
     ST.shellMount?.beforeSave();
     const name = safeName() + '.manafe3';   // Manafe3 (changed file; user 2026-12-02): our extension (upstream DC.130 .detailcraft)
-    const r = await fileHost.save({ target: ST.saveTarget, data: ST.model.toJSON(), name, types: MODEL_TYPES });
+    const was = ST.saveTarget;
+    const r = await fileHost.save({ target: was, data: ST.model.toJSON(), name, types: MODEL_TYPES });
     if (!r.ok) { if (!r.cancelled) print(tr('file.save.failed', { error: String(r.error?.message || r.error || '') })); return false; }
     if (r.target?.writable) ST.saveTarget = r.target;
     ST.model.markSaved();
+    // 2026-12-09: a NEW file the person named in the Save dialog (Studio, or a browser that saves in place) names the model: the title bar and the tab follow it.
+    // A plain Save over the same file, and a download, change nothing. The file is written once more with its new name inside, so opening it shows the same name.
+    const fileKey = (f) => (f && (f.path || f.name)) || '';
+    if (r.how === 'written' && fileKey(r.target) && fileKey(r.target) !== fileKey(was)) {
+      const stem = String(r.name || r.target?.name || '').replace(/^.*[\\/]/, '').replace(/\.(manafe3|detailcraft|json)$/i, '').trim();   // Manafe3: .manafe3 too
+      if (stem && stem !== safeName() && edit(tr('app.undo.rename-model'), (tx) => tx.setName(stem))) {
+        const again = await fileHost.save({ target: ST.saveTarget, data: ST.model.toJSON(), name: safeName() + '.manafe3', types: MODEL_TYPES });   // Manafe3 (changed file): our extension
+        if (again.ok) ST.model.markSaved();   // if this write fails the model stays marked unsaved, so the next Save writes it
+      }
+    }
     renderBar();
     refreshAutosave();
     print(r.how === 'written' ? tr('file.save.written', { file: r.path || r.name || name }) : tr('app.file.saved', { file: name }));
@@ -1216,7 +1287,7 @@ async function start(root) {
   fileHost.onOpenFiles(async (files) => { if (files?.[0]) await openFile(files[0]); });
   async function confirmDiscard() {
     if (!ST.model.dirty) return true;
-    const c = await ask({ title: tr('app.ask.unsaved.title'), text: tr('app.ask.unsaved.text', { name: ST.model.state.name }), buttons: [['cancel', tr('app.ask.cancel'), 'btn-line'], ['discard', tr('app.ask.unsaved.discard'), 'btn-line'], ['save', tr('app.ask.unsaved.save'), 'btn-plot']] });
+    const c = await ask({ title: tr('app.ask.unsaved.title'), text: tr('app.ask.unsaved.text', { name: ST.model.state.name }), buttons: [['cancel', tr('app.ask.cancel'), 'btn-line'], ['discard', tr('app.ask.unsaved.discard'), 'btn-line btn-danger'], ['save', tr('app.ask.unsaved.save'), 'btn-plot']] });
     if (c === 'save') return saveModel();
     return c === 'discard';
   }
@@ -1250,9 +1321,21 @@ async function start(root) {
     print(tr('bundle.model', { file: file.name }));
     return openIfc(r.files[0]);
   }
+  /** 0.12: a file an add-on importer reads (e.g. Steel shop files: .nc1). The importer returns { detailcraft: { name, members, notes } } (model.js modelFromImport). */
+  async function openFromAddon(file, imp) {
+    if (!(await confirmDiscard())) return;
+    try {
+      const got = await imp.read(file);
+      if (!got || !got.detailcraft) throw new Error(tr('app.file.wrong-type.native'));
+      const { model, notes, losses } = modelFromImport(got.detailcraft);
+      setModel(model); setTool('select');
+      print([tr('app.file.opened', { file: file.name }), ...notes, importLossText(losses)].filter(Boolean).join(' '));
+    } catch (err) { print(tr('app.file.open.error', { file: file.name, error: err.message })); await refuseFile(file); }
+  }
   async function openFile(file) {
     if (/\.ccbundle$|ccbundle\.zip$/i.test(file.name)) return openBundleModel(file);
     if (/\.ifc$/i.test(file.name)) return openIfc(file);
+    { const imp = window.ccAddons?.importerFor?.(file.name); if (imp) return openFromAddon(file, imp); }   // 0.12: an add-on that reads this kind of file (api.files.importer) is asked before the app refuses it, as BimCraft does
     if (!/\.(manafe3|detailcraft|json)$/i.test(file.name)) { print(tr('app.file.wrong-type.native')); await refuseFile(file); return; }   // DC.130: the new name or an older .json (m.load checks the content); Manafe3 (changed file, user 2026-12-02): .manafe3 too
     if (file.size > 400 * 1024 * 1024) { print(tr('app.file.too-big')); await refuseFile(file); return; }   // PERF.20 (scale-11): one string still fits at 400 MB; the model keeps its first 20,000 members and says so in a warning
     if (!(await confirmDiscard())) return;
@@ -1316,8 +1399,10 @@ async function start(root) {
     const res = nestResult(), T = cutListTables(res);
     const out = [el('div', { className: 'dc-rep-head' }, el('h3', {}, tr('nest.title', { bars: res.totals.bars, waste: (res.totals.waste * 100).toFixed(1) })),
       el('button', { type: 'button', className: 'dc-linkbtn', dataset: { nestCsv: '' }, onclick: exportNest }, tr('app.rep.csv'))), form];
-    if (!res.groups.length) { out.push(el('p', { className: 'dc-note' }, tr('nest.none'))); return out; }
-    out.push(table(T.summary, [2, 4, 5, 6]), el('div', { className: 'dc-rep-head' }, el('h3', {}, tr('nest.bars'))), table(T.bars, [1, 2, 4]), el('p', { className: 'dc-note' }, tr('nest.note')));
+    const plates = plateCutTable(ST.built, ST.marks);   // FX.852
+    const plateBlock = plates.length ? [el('div', { className: 'dc-rep-head' }, el('h3', {}, tr('nest.plates'))), table(plates, [1, 3, 4, 6, 7, 8, 9]), el('p', { className: 'dc-note' }, tr('nest.plates.note'))] : [];
+    if (!res.groups.length) { out.push(el('p', { className: 'dc-note' }, tr('nest.none')), ...plateBlock); return out; }
+    out.push(table(T.summary, [2, 4, 5, 6]), el('div', { className: 'dc-rep-head' }, el('h3', {}, tr('nest.bars'))), table(T.bars, [1, 2, 4]), el('p', { className: 'dc-note' }, tr('nest.note')), ...plateBlock);
     return out;
   }
 
@@ -1352,9 +1437,9 @@ async function start(root) {
     return new Promise((done) => {
       ST.lastFocus = document.activeElement;
       const dlg = el('dialog', { className: 'dc-dialog dc-ask', 'aria-labelledby': 'dc-ask-h' },
-        el('div', { className: 'dc-dlg-head' }, el('h2', { className: 'dc-h', id: 'dc-ask-h' }, title)),
-        el('p', { className: 'dc-ask-text' }, text),
-        el('div', { className: 'dc-dlg-foot' }, ...buttons.map(([key, label, cls]) => el('button', { type: 'button', className: cls + ' btn-sm-dc', dataset: { key } }, label))));
+        el('div', { className: 'dc-dlg-head dlg-head-cc' }, el('h2', { className: 'dc-h', id: 'dc-ask-h' }, title)),
+        el('p', { className: 'dc-ask-text dlg-body-cc' }, text),
+        el('div', { className: 'dc-dlg-foot dlg-foot-cc' }, ...buttons.map(([key, label, cls]) => el('button', { type: 'button', className: cls + ' btn-sm-dc', dataset: { key } }, label))));
       let result = 'cancel';
       dlg.addEventListener('click', (e) => { const b = e.target.closest('button[data-key]'); if (b) { result = b.dataset.key; dlg.close(); } });
       dlg.addEventListener('close', () => { dlg.remove(); restoreFocus(); done(result); });
@@ -1399,6 +1484,11 @@ async function start(root) {
       return;
     }
     if (typing || e.altKey) return;
+    // FX.852: while an outline is being drawn, Enter makes the plate and Backspace takes the last point off
+    if (ST.tool === 'shape' && plateUi.sketching()) {
+      if (e.key === 'Enter' && !(t instanceof HTMLElement && t.closest('button, summary, a'))) { e.preventDefault(); plateUi.finishShape(); return; }
+      if (e.key === 'Backspace') { e.preventDefault(); plateUi.dropPoint(); return; }
+    }
     if (e.key === 'Escape') {
       if (ST.view?.cancelWindow()) { print(tr('sel.window.cancel')); return; }
       if (ST.view?.cancelDrag()) return;

@@ -3,12 +3,12 @@ title: Connect your AI on Windows
 summary: Let your own AI app work with the Manafe3 apps: one click in Manafe3 Desktop, or a short paste for each AI app. Includes the one-line test that proves it works.
 section: start
 order: 63
-keywords: ai, assistant, connect, mcp, claude, cursor, vs code, windsurf, codex, gemini, set up, test, windows
+keywords: ai, assistant, connect, mcp, claude, cursor, vs code, windsurf, codex, gemini, opencode, set up, test, windows
 ---
 
 ## What you will learn
 
-How to let the AI app you already use (Claude, Cursor, Visual Studio Code, Windsurf, Codex, Gemini…) reach your Manafe3 apps, how to check that it works in under a minute, and how to take it out again. The apps contain no AI; your AI app asks them to do things, and you decide what it may do. (For those who search for it: this uses the Model Context Protocol, "MCP".)
+How to let the AI app you already use (Claude, Cursor, Visual Studio Code, Windsurf, Codex, Gemini, OpenCode…) reach your Manafe3 apps, how to check that it works in under a minute, and how to take it out again. The apps contain no AI; your AI app asks them to do things, and you decide what it may do. (For those who search for it: this uses the Model Context Protocol, "MCP".)
 
 ## The easy way
 
@@ -145,11 +145,11 @@ This path comes from the AI app's public guides. If it does not match your insta
 This path comes from the AI app's public guides. If it does not match your install, use Studio's Connect, which looks first.
 :::
 
-### Codex CLI
+### OpenAI Codex CLI
 
 1. Open %USERPROFILE%\.codex\config.toml (it is made if it does not exist; keep anything already in it).
 2. Add the Manafe3 entry below (inside "mcp_servers" if the file has one).
-3. Start Codex CLI and ask it the test prompt.
+3. Start OpenAI Codex CLI and ask it the test prompt.
 
 ```toml
 [mcp_servers.cadcraft]
@@ -190,11 +190,11 @@ This path comes from the AI app's public guides. If it does not match your insta
 This path comes from the AI app's public guides. If it does not match your install, use Studio's Connect, which looks first.
 :::
 
-### Gemini CLI
+### Google Gemini CLI
 
 1. Open %USERPROFILE%\.gemini\settings.json (it is made if it does not exist; keep anything already in it).
 2. Add the Manafe3 entry below (inside "mcpServers" if the file has one).
-3. Start Gemini CLI and ask it the test prompt.
+3. Start Google Gemini CLI and ask it the test prompt.
 
 ```json
 {
@@ -212,6 +212,35 @@ This path comes from the AI app's public guides. If it does not match your insta
 ```
 
 **Undo:** Delete the "cadcraft" entry from %USERPROFILE%\.gemini\settings.json.
+
+:::tip
+This path comes from the AI app's public guides. If it does not match your install, use Studio's Connect, which looks first.
+:::
+
+### OpenCode
+
+1. Open %USERPROFILE%\.config\opencode\opencode.json (it is made if it does not exist; keep anything already in it; if you use opencode.jsonc instead, open that one).
+2. Add the Manafe3 entry below (inside "mcp" if the file has one).
+3. Start OpenCode and ask it the test prompt.
+
+```json
+{
+  "mcp": {
+    "cadcraft": {
+      "type": "local",
+      "command": [
+        "npx",
+        "-y",
+        "@getcadcraft/mcp",
+        "connect"
+      ],
+      "enabled": true
+    }
+  }
+}
+```
+
+**Undo:** Delete the "cadcraft" entry from %USERPROFILE%\.config\opencode\opencode.json.
 
 :::tip
 This path comes from the AI app's public guides. If it does not match your install, use Studio's Connect, which looks first.

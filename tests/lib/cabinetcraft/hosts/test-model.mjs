@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
+// module: run by public_html/assets/apps/modelcraft/dev/addons/cabinetcraft/test/test.mjs
 // The ModelCraft adapter (hosts/model.js) through the SHARED add-on loader and API 1.4 (addons.js: sharedApi + hostApi, as ModelCraft's shell boot builds them) on a REAL Model, with a
 // model host built from ModelCraft's own modules exactly as modelcraft.js builds it (addon-bodies-mc.js, furnish-mc.js roomOfFace): the selected floor face as the room, the cabinets as
 // tagged groups of real faces in ONE undo step, replaced, removed, OBJ / glTF / STL out through ModelCraft's own writers, saved and read back, and the tag found again after a reload.
@@ -106,7 +107,7 @@ if (!/modelcraft/.test(APP)) { ok(true, 'not ModelCraft: skipped'); } else {
   const colored = new Set(); let faces = 0;
   const walk = (d) => { for (const f of d.faces.values()) { faces++; colored.add(f.color); } for (const i of d.insts.values()) walk(model.defs.get(i.def)); };
   walk(top);
-  ok(faces > 300 && colored.size >= 3, 'real faces coloured by material: ' + faces + ' faces, ' + colored.size + ' colours');
+  ok(faces > 300 && colored.size >= 3, 'real faces colored by material: ' + faces + ' faces, ' + colored.size + ' colours');
   ok(api.model.bodies().some((g) => g.group === 'cabinets' && g.count > 20), 'api.model.bodies() lists the group');
   // replace
   await run('model-place');

@@ -14,6 +14,7 @@ keywords: dry run, checklist, maker review, corner drilling, dowel, cut list, cs
 - **Drilling list (CSV):** the shelf-pin, hinge-plate, cup-hinge and drawer-slide holes on the 32 mm system, by part and face, and the corner cabinets' holes (below).
 - **Drilling as XML (generic):** the same holes, a panel at a time, in a format of our own that is described below. It is not any boring machine's file format.
 - **Hardware list (CSV)** and **Cost estimate (CSV).**
+- **Countertop list (CSV)** and **Countertop pieces (DXF):** each piece with its length and width, then its cutouts with kind, size, corner radius, mount, the distance from the start end, the front edge and the far end, and the polished edge length. The DXF of a piece has the outline on layer CC-COUNTER and the openings on their own layer CC-CUTOUT (labels on CC-CUTOUT-TEXT).
 - **Labels:** a printable page of labels, one for each piece, with its name, cabinet, size, material, a drawing of its banded edges and a Code 128 bar code. After a nest the labels are in cutting order.
 - **Nested sheets (DXF):** every sheet of every material, with layers for the sheet, the parts and the labels.
 
@@ -33,16 +34,16 @@ The file's root is `cabinetcraft-holes` with `format`, `version` (1), `generic="
 
 ## The cabinets in the viewport
 
-On {{ui:Drawings}}, {{ui:Place in viewport}} puts the job in PartCraft's 3D view as bodies: one for every panel, door, drawer front, filler, end panel and countertop piece, coloured by your material picks, with the floor and the walls (translucent, with the doors and windows cut in) if you leave that box ticked. It is one undo step; placing again replaces the group and {{ui:Remove from viewport}} takes it out. The command {{ui:CAB3D}} does the same from PartCraft's command list. They are for looking at: display bodies are kept in the part file but are not part of the part's solid, so they add nothing to its mass, an STL or a STEP file. The SVG 3D drawing is still there.
+On {{ui:Drawings}}, {{ui:Place in viewport}} puts the job in PartCraft's 3D view as bodies: one for every panel, door, drawer front, filler, end panel and countertop piece, colored by your material picks, with the floor and the walls (translucent, with the doors and windows cut in) if you leave that box ticked. It is one undo step; placing again replaces the group and {{ui:Remove from viewport}} takes it out. The command {{ui:CAB3D}} does the same from PartCraft's command list. They are for looking at: display bodies are kept in the part file but are not part of the part's solid, so they add nothing to its mass, an STL or a STEP file. The SVG 3D drawing is still there.
 
 ## Drilling the corner cabinets
 
 L-shaped, diagonal-front (at any angle), lazy susan and blind cabinets are drilled with the same numbers as the straight ones (the 32 mm system, changeable under {{ui:Materials}}):
 
 - **End sides:** shelf pins on the lines `sysLine` (37 mm) from the front and back edges, every `pitch` (32 mm), the first `sysStart` (64 mm) from the end; hinge plates, two system holes for each hinge, on the side that carries the hinge (both for the L-shaped cabinet's two doors); four fixing holes where the bottom and top meet the side, `sysStart` from each edge.
-- **Boards that meet:** a hole in the EDGE (face `edge`, with the edge number) at `sysStart` from each end of every joint line two boards share (one at the middle if the joint is shorter than 2 x `sysStart` + `pitch`), and two where an arm board meets a side. At an angled corner the joints are the **mitre** between the arm boards and the sides of the triangle.
+- **Boards that meet:** a hole in the EDGE (face `edge`, with the edge number) at `sysStart` from each end of every joint line two boards share (one at the middle if the joint is shorter than 2 x `sysStart` + `pitch`), and two where an arm board meets a side. At an angled corner the joints are the **miter** between the arm boards and the sides of the triangle.
 - **Doors:** cup hinges on the back, `cupEdge` + half the cup from the hinge edge.
-- **Lazy susan:** a pivot hole in the bottom, a shaft hole in the top and a centre hole in each round shelf.
+- **Lazy susan:** a pivot hole in the bottom, a shaft hole in the top and a center hole in each round shelf.
 
 The size of a **fixing hole** (dowel or cam) and of a lazy susan's **shaft and pivot** depends on the hardware you chose. Type them under {{ui:Drilling sizes you type}}; until you do the holes are in the list with a **blank** diameter and depth, and {{ui:Checks}} says so. Nothing is invented. A dowel-or-cam pair per two holes is in the hardware list. In the XML a hole may carry `face` and `edge`.
 

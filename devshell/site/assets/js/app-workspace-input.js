@@ -9,7 +9,8 @@
  *   mountWorkspaces({ ...base, slots: {…}, palettes: {…}, views: {…}, state: () => ({ …base.state(), document: … }) });
  *
  *   ribbon   the first ribbon style in the registry (STYLES[STYLE_ORDER…] with layout 'ribbon'; RIBBON-COMPACT sizes: lg large,
- *            sm three to a stack; a split shows its first tool; an inline control is not drawn here)
+ *            sm three to a stack; a split shows its first tool; an inline control is not drawn here). fromInput({ …, more: true }):
+ *            each group also gets `more` = the rest of its splits and the panel's `more` list (the group's arrow in the ribbon)
  *   toolbox  the toolbar's own groups ([role=group], named by their visible name — a [class$="-tool-label"] inside the group, the
  *            words the toolbar shows — else by aria-label), each button matched to the command that clicks it
  *   tool     a command's label (the registry's text key, translated) and icon (a Bootstrap Icons class)
@@ -36,7 +37,7 @@ export function inputReady(ms = 10000) {
   });
 }
 
-export async function fromInput({ app, root, stage, panels = {}, status = null, say = null, map = {} } = {}) {
+export async function fromInput({ app, root, stage, panels = {}, status = null, say = null, map = {}, more = false } = {}) {
   const I = await inputReady();
   if (!I) return null;
   const byId = new Map(I.commands.map((c) => [c.id, c]));
@@ -47,15 +48,21 @@ export async function fromInput({ app, root, stage, panels = {}, status = null, 
   const ribbon = () => (style?.tabs || []).map((tab, ti) => ({
     tab: 't' + ti, label: tx(tab.label),
     groups: (tab.panels || []).map((pn, pi) => {
-      const large = [], stacks = []; let stack = null;
+      const large = [], stacks = [], rest = [], splits = {}; let stack = null;
       for (const it of panelLayout(pn)) {
         const id = it.kind === 'cmd' ? it.id : it.kind === 'split' ? it.ids[0] : null;
+        // s-2678 (Zane, 2026-12-12: "a multi option tool, a v next to it"): a split is ONE tool with a caret listing its tools; `splits` = { first id: [every id of the split that this app builds] }.
+        if (it.kind === 'split') { const all = it.ids.filter((x) => byId.has(x)); if (all.length > 1 && id) splits[id] = all; else rest.push(...it.ids.slice(1)); }
         if (!id || !byId.has(id)) continue;
         if (it.size === 'sm') { if (!stack || stack.length === 3) { stack = []; stacks.push(stack); } stack.push(id); }
         else { large.push(id); stack = null; }
       }
-      return { id: 'g' + ti + '-' + pi, label: tx(pn.label), large, stacks };
-    }).filter((g) => g.large.length || g.stacks.length),
+      // FX.750 (owner 2026-12-01: every command has a button): with `more`, the rest of a split and the panel's own `more` list go under the
+      // group's arrow, so a ribbon layout carries every command the menu style does. Opt-in: this file is shared with the released builds.
+      const shown = new Set([...large, ...stacks.flat(), ...Object.values(splits).flat()]);   // a split's tools are under its own caret, not again under the group's arrow
+      const under = more ? [...new Set([...rest, ...(pn.more || []).flatMap((x) => (typeof x === 'string' ? [x] : Array.isArray(x?.split) ? x.split : x?.id ? [x.id] : []))])].filter((id) => byId.has(id) && !shown.has(id)) : [];
+      return { id: 'g' + ti + '-' + pi, label: tx(pn.label), large, stacks, ...(Object.keys(splits).length ? { splits } : {}), ...(under.length ? { more: under } : {}) };
+    }).filter((g) => g.large.length || g.stacks.length || g.more?.length),
   })).filter((t) => t.groups.length);
   // 2026-11-09: the app's own toolbar is the one with the most button GROUPS. MarkupCraft got a second [role=toolbar] (its area bar, hidden, 2 groups, first in
   // the page) and, once a layout moves the real toolbar into a region, the first match was that one: the toolbox came up empty.

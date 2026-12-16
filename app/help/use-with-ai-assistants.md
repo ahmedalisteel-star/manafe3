@@ -30,14 +30,14 @@ A browser tab can't open a connection for an assistant: in the browser apps the 
 
 ## You stay in charge
 
-- **Every change is one undo step**, labelled as the assistant's (for example "Assistant: add beam", "Assistant: add gussets"). {{key:Mod+Z}} takes back the assistant's last change as a whole. The assistant's own `undo` only takes back its own steps, never yours, unless it asks for that explicitly.
+- **Every change is one undo step**, labeled as the assistant's (for example "Assistant: add beam", "Assistant: add gussets"). {{key:Mod+Z}} takes back the assistant's last change as a whole. The assistant's own `undo` only takes back its own steps, never yours, unless it asks for that explicitly.
 - **It waits for you.** While you are placing a member, moving parts or pasting, Manafe3 refuses the assistant's changes and tells it to try again.
 - **You know when one is connected.** A button in the app bar names the assistant while it is connected; click it to see what it may do, or to **Disconnect** it.
 - **Activity.** {{ui:Settings}} › {{ui:Manafe3}} › {{ui:Assistants}} › {{ui:Activity}} lists every call: when, which tool, done or refused. {{ui:Save the log}} keeps a copy.
 
 ## What an assistant can ask for
 
-All lengths are millimetres, points `[x, y, z]` with z up, as in the model.
+All lengths are millimeters, points `[x, y, z]` with z up, as in the model.
 
 | Tool | Permission | What it does |
 |---|---|---|
@@ -49,10 +49,22 @@ All lengths are millimetres, points `[x, y, z]` with z up, as in the model.
 | `selection_set` | Edit | Selects members, connections, footings or stairs (by id or part mark) to show them to you; changes nothing |
 | `member_add` | Edit | A beam, column, brace or plate between two points |
 | `connection_add` | Edit | End plates, shear tabs, base plates, splices or gussets where the given members meet, as the {{ui:Connect}} buttons do |
+| `connection_get` | Read | One connection by id: its type, the members it joins and every parameter as the panel on the right shows it (millimeters, grades); use these names with `connection_set` |
+| `connection_set` | Edit | Changes parameters of one or more connections by id, as the panel on the right does. Names it does not know for that connection are listed as ignored, and the problems found on the changed connections come back |
+| `connection_delete` | Edit | Deletes connections by id; the members stay |
+| `member_set` | Edit | Changes one member: start and end points, profile, material, rotation, position (top, middle, bottom), name or phase. Fields left out are kept |
+| `member_delete` | Edit | Deletes members by id; their connections go with them |
+| `footing_add` | Edit | A reinforced-concrete pad footing, as the {{ui:Footing}} tool makes it: middle point, top, length, width, depth, rotation, concrete, mat bars and starters |
+| `footing_set` | Edit | Changes one footing (the fields of `footing_add`; mat and starters are merged into what it has) |
+| `bolt_add` | Edit | Loose bolts or anchor rods: for each, its diameter, length, grade, kind (bolt or anchor bolt), head point and axis (the direction from the head to the tip) |
 | `undo` | Edit | Takes back the assistant's last steps |
-| `model_save` | Save | Manafe3's own Save |
+| `model_save` | Save | Manafe3's own {{ui:Save}}. With a `path` (a `.manafe3` file in an allowed folder) it is Save as, and later saves go there; a model with no file yet needs a path |
 | `model_export` | Export | IFC, NC files, BOM, bending schedule, KISS file or cut list, as the {{ui:Output}} buttons make them |
 | `usd_export` | Export | The steel model as USD (.usda, .usdc or .usdz), as {{ui:Output}} › {{ui:USD}} writes it (see [Export the steel model as USD](topic:usd)); in Studio it can write the file to a folder you allowed |
+
+## On a server with no display
+
+Studio can run on a Linux computer with no screen: `cadcraft-studio --headless --root ~/jobs --allow read,edit,save,export`. Settings do not need to be opened and no folder needs picking: the apps come on by themselves. Your assistant opens Manafe3 with `studio_apps_open`, reads the model (`model_describe`, `parts_list`), adds members and connections, and writes OpenUSD (`usd_export`) into the `--root` folder. It can reach only that folder, and only what `--allow` names. The full steps, the command line and how an assistant connects are in Studio's help: **Run Studio on a server with no display** (on Studio's home window, press {{key:F1}}).
 
 ## If something doesn't work
 
@@ -68,6 +80,68 @@ Before it begins, an assistant connected through Studio can ask for an overview:
 The assistant also hears when that list changes. When you open an app, switch assistants on or off, change what is allowed, or allow or take back an add-on's tools, an assistant connected with Studio's connect command is told within a few seconds and asks for the new list by itself. One that connects by address and token sees the change the next time it asks.
 
 Long jobs say how far they are and can be stopped. When an assistant gives up waiting for a long call, Studio stops waiting too and tells the app to stop. A change that is already being made is finished, never left half done, so it is still one step you can undo. The progress notes reach assistants that run the command-line server; through Studio they do not yet.
+
+## For programmers: the address, the token and the messages
+
+A program of your own can connect to Manafe3 through **Manafe3 Desktop** on the same computer, with plain HTTP. No window of Manafe3 is needed beyond having it open in Studio with assistants turned on.
+
+- **The address and the token.** Open Studio's home window and go to **Connect your AI**: it shows the address (it looks like `http://127.0.0.1:47615/mcp`, only your own computer can reach it) and the token, with a Copy button. **New token** makes a new one and disconnects every program. Send the token in every request as `Authorization: Bearer <token>`; never put it in the address.
+- **Asking: POST.** Send JSON-RPC messages (the Model Context Protocol) to the address with POST. First `initialize`: the answer carries the `Mcp-Session-Id` header; send it with every later request. Then `tools/list` and `tools/call` as an assistant would.
+- **Listening: GET.** A GET to the same address with `Accept: text/event-stream` and your `Mcp-Session-Id` opens a stream that stays open. Studio sends a comment line every 15 seconds so you can tell it is alive. The stream ends when you send DELETE for the session, when you press **New token** or when Studio stops. Opening a second stream for the same session closes the first. Without a session the answer is 405.
+- **The messages.** Each change is one event whose `data:` line is a JSON-RPC notification, method `notifications/cadcraft/changed`, with these `params`:
+
+| Field | What it is |
+|---|---|
+| `seq` | A number that only goes up. Keep the last one you saw. |
+| `app`, `file` | The app (`detailcraft`) and the file it shows. |
+| `kind` | `added`, `changed`, `deleted`, `drag`, `selection`, `opened`, `saved`, `closed`, `undo` or `redo`. |
+| `ids` | The ids of what changed, when the app can say (up to 50). |
+| `step` | The name of the undo step, when there is one. |
+| `final` | `true` on the last `drag` notice of a drag. While a drag goes on there is at most one notice every 250 ms. |
+| `at` | When it happened (date and time, UTC). |
+
+- **Choosing what you get.** Call the tool `changes_watch` with `kinds` and/or `apps` to hear only those; call it with nothing to hear everything again.
+- **After a break.** Call `changes_since` with the last `seq` you saw. It returns the notices of the last five minutes after that number, with `missed: true` when older ones were already dropped: then read the file again with the app's read tools.
+
+Python (no packages to install):
+
+```python
+import json, urllib.request
+URL, TOKEN = "http://127.0.0.1:47615/mcp", "paste-the-token-here"
+def call(body, sid=None, accept="application/json"):
+    h = {"Authorization": "Bearer " + TOKEN, "Content-Type": "application/json", "Accept": accept}
+    if sid: h["Mcp-Session-Id"] = sid
+    return urllib.request.urlopen(urllib.request.Request(URL, json.dumps(body).encode(), h))
+hello = {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "my-script", "version": "1"}}
+sid = call({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": hello}).headers["Mcp-Session-Id"]
+call({"jsonrpc": "2.0", "method": "notifications/initialized"}, sid)
+req = urllib.request.Request(URL, headers={"Authorization": "Bearer " + TOKEN,
+                                           "Mcp-Session-Id": sid, "Accept": "text/event-stream"})
+for line in urllib.request.urlopen(req):              # stays open: one line per piece of the stream
+    if line.startswith(b"data:"):
+        p = json.loads(line[5:])["params"]
+        print(p["seq"], p["app"], p["kind"], p.get("ids"))
+```
+
+JavaScript (Node 18 or later):
+
+```js
+const URL = "http://127.0.0.1:47615/mcp", TOKEN = "paste-the-token-here";
+const head = { Authorization: "Bearer " + TOKEN, "Content-Type": "application/json", Accept: "application/json" };
+const post = (body, sid) => fetch(URL, { method: "POST", headers: sid ? { ...head, "Mcp-Session-Id": sid } : head, body: JSON.stringify(body) });
+const hello = { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "my-script", version: "1" } };
+const sid = (await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: hello })).headers.get("mcp-session-id");
+await post({ jsonrpc: "2.0", method: "notifications/initialized" }, sid);
+const stream = await fetch(URL, { headers: { Authorization: "Bearer " + TOKEN, "Mcp-Session-Id": sid, Accept: "text/event-stream" } });
+const text = new TextDecoder();
+for await (const piece of stream.body) {               // stays open: pieces arrive as things change
+  for (const line of text.decode(piece).split("\n")) {
+    if (line.startsWith("data:")) { const p = JSON.parse(line.slice(5)).params; console.log(p.seq, p.app, p.kind, p.ids); }
+  }
+}
+```
+
+Change notices come from Manafe3's tools (an assistant's edit) and from the undo steps you make by hand. The stream needs Studio 0.14 or later.
 
 ## See also
 

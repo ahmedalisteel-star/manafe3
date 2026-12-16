@@ -10,19 +10,25 @@
  *   (their web stays on the same side); angles and round HSS compare as placed.
  * An assembly is a main part (a member) plus the plates welded to it; assemblies share a mark when the
  * main parts share a mark and the attached parts (by mark) sit in the same places.
+ * Plates with an outline (FX.852) are compared by their shape (plate.js canonicalPlate): the same piece gets the same mark
+ * however it was drawn, turned or flipped, and different outlines of the same box get different marks. A built-up main part
+ * says its assembly's family (asmAs: a tapered welded beam is B, not P).
  * Part marks: b beam, c column, br brace, st stair stringer, p plate. Assembly marks: B, C, BR, ST (a stair), P.
  * Phases (0.4 D13): with perPhase and parts in more than one phase, each phase is numbered on its own and its marks
  * carry the phase: "2-b1", "2-B1", footings "2-F1". Identical pieces in different phases then have different marks
  * (they are made and shipped at different times). One phase in use, or perPhase off: marks as before, no prefix.
  */
-import { toLocal, endX } from './geom.js';
+import { toLocal, endX, toWorld } from './geom.js';
+import { canonicalPlate, centroid } from './plate.js';
 import { t } from './i18n.js';
 import { NOT_ATTACHED, ITEM13_NOTE, longCleatNote } from './manafe3/attach.js';
 import { FIELD_WELD } from './manafe3/engine-base.js';   // Manafe3 (F2 #3)   // Manafe3 (changed file, MANAFE3-CHANGES.md; F1 step 6)
 
-const PART_PREFIX = { beam: 'b', column: 'c', brace: 'br', stringer: 'st', plate: 'p' };
-const ASM_PREFIX = { beam: 'B', column: 'C', brace: 'BR', stringer: 'ST', plate: 'P' };
-const TYPE_ORDER = { column: 0, beam: 1, brace: 2, stringer: 3, plate: 4 };
+const PART_PREFIX = { beam: 'b', column: 'c', brace: 'br', stringer: 'st', plate: 'p', hr: 'hr', ld: 'ld' };   // 0.13 FX.745: hr guard rails, ld ladders (a part's `markAs`)
+const ASM_PREFIX = { beam: 'B', column: 'C', brace: 'BR', stringer: 'ST', plate: 'P', hr: 'HR', ld: 'LD' };
+const TYPE_ORDER = { column: 0, beam: 1, brace: 2, stringer: 3, plate: 4, hr: 5, ld: 6 };
+/** The mark family of a part: its `markAs` when that is one of the families above (guard rails, ladders), else its type. */
+const mt = (p) => (p.markAs && Object.hasOwn(PART_PREFIX, p.markAs) ? p.markAs : p.type);
 
 const VARIANTS = {
   all: ['id', 'rv', 'ru', 'rx'],
@@ -61,6 +67,11 @@ function turnPoint(p, v, L) {
   return { x: flips[0] ? L - p.x : p.x, u: flips[1] ? -p.u : p.u, v: flips[2] ? -p.v : p.v };
 }
 
+/** Where a welded-on part sits: the middle of its line, or a shaped plate's centroid. */
+function centerOf(p) {
+  if (p.outline) { const c = centroid(p.outline); return toWorld(p.frame, c[0], c[1], 0, p.voff); }
+  return [(p.start[0] + p.end[0]) / 2, (p.start[1] + p.end[1]) / 2, (p.start[2] + p.end[2]) / 2];
+}
 // Manafe3 (changed file, F2 batch 2): v / tol to 6 decimals first, so float noise at a bucket edge (63.499999999999986 vs 63.5,
 // tol 1) cannot split identical parts into two marks (the 40 plate washers of building1-sized were p2 35 / p3 5)
 const r = (v, tol) => { const n = Math.round(Number((v / tol).toFixed(6))) * tol; return Number((n === 0 ? 0 : n).toFixed(3)); };
@@ -81,14 +92,22 @@ function endTrims(p, v, tol) {
     });
   });
 }
+/** A shaped plate's form: the same whichever way it was drawn. Kept per part object. */
+const SHAPE = new WeakMap();
+function shapeOf(p, tol) {
+  let c = SHAPE.get(p);
+  if (!c || c.tol !== tol) { c = { tol, ...canonicalPlate(p.outline, p.holes, tol) }; SHAPE.set(p, c); }
+  return c;
+}
 /** The part's own signature in variant v. */
 function partSig(p, v, tol) {
+  if (p.outline) return JSON.stringify(['plate', 'outline', r(p.profile.t, 0.1), p.material.toUpperCase(), shapeOf(p, tol).sig]);
   const L = p.length;
   const holes = p.holes.map((h) => turnHole(h, v, L)).map((h) => [h.face, r(h.x, tol), r(h.y, tol), r(h.d, 0.1)]).sort(cmpArr);
   const cuts = p.cuts.map((c) => turnCut(c, v)).map((c) => [c.kind, c.end, c.side, r(c.length, tol), r(c.depth, tol)]).sort(cmpArr);
   const ends = endTrims(p, v, tol);
   const shape = p.profile.outline ? [p.profile.outline.map(([x, y]) => [r(x, tol), r(y, tol)]), ...(p.profile.bevel ? [p.profile.bevel.map((s) => (s ? [r(s[0], tol), r(s[1], tol)] : 0))] : [])] : [];   // Manafe3 (F2 #6): and its shaped ends   // Manafe3: a shaped plate's outline is part of what it is
-  return JSON.stringify([p.type === 'plate' ? 'plate' : p.type, p.profileName.toUpperCase(), p.material.toUpperCase(), r(L, tol), holes, cuts, ...(ends ? [ends] : []), ...shape]);
+  return JSON.stringify([p.type === 'plate' ? 'plate' : p.type, p.profileName.toUpperCase(), p.material.toUpperCase(), r(L, tol), holes, cuts, ...(ends ? [ends] : []), ...(mt(p) !== p.type ? [mt(p)] : []), ...shape]);
 }
 function cmpArr(a, b) { for (let i = 0; i < Math.max(a.length, b.length); i++) { if (a[i] < b[i]) return -1; if (a[i] > b[i]) return 1; } return 0; }
 
@@ -111,7 +130,7 @@ export function markParts(built, { tol = 1, perPhase = false } = {}) {
     // 0.11 PERF.36: a part's own form depends on these fields only; found again by their text after an edit elsewhere
     const had = PART_SIG.get(p);
     if (had && had.tol === tol) { ownSig.set(p.id, had.best); sigOf.set(p.id, phased ? (p.phase || 1) + '|' + had.best : had.best); continue; }
-    const fp = JSON.stringify([p.type, p.profileName, p.profile.kind, p.profile.width, p.profile.depth, p.material, p.length, p.holes.map((h) => [h.face, h.x, h.y, h.d]), p.cuts, p.endCuts || 0, tol, p.profile.outline || 0, p.profile.bevel || 0]);   // Manafe3 (0.11 merge): a shaped plate's outline is part of its form (partSig)
+    const fp = JSON.stringify([p.type, p.profileName, p.profile.kind, p.profile.width, p.profile.depth, p.material, p.length, p.holes.map((h) => [h.face, h.x, h.y, h.d]), p.cuts, p.endCuts || 0, tol, mt(p), ...(p.outline ? [p.outline] : []), p.profile.outline || 0, p.profile.bevel || 0]);   // Manafe3 (0.11 merge): a shaped plate's outline is part of its form (partSig)
     let best = SIG_CACHE.get(fp);
     if (best === undefined) {
       best = null;
@@ -130,15 +149,15 @@ export function markParts(built, { tol = 1, perPhase = false } = {}) {
   const groups = new Map();
   for (const p of parts) {
     const s = sigOf.get(p.id);
-    if (!groups.has(s)) groups.set(s, { sig: s, type: p.type, profile: p.profileName, material: p.material, length: p.length, ids: [], weight: p.weight, first: p, phase: p.phase || 1 });
+    if (!groups.has(s)) groups.set(s, { sig: s, type: p.type, mtype: mt(p), profile: p.profileName, material: p.material, length: p.length, ids: [], weight: p.weight, first: p, phase: p.phase || 1 });
     groups.get(s).ids.push(p.id);
   }
-  const ordered = [...groups.values()].sort((a, b) => ph(a.first) - ph(b.first) || TYPE_ORDER[a.type] - TYPE_ORDER[b.type] || a.profile.localeCompare(b.profile, 'en', { numeric: true }) || b.length - a.length || (a.sig < b.sig ? -1 : 1));
+  const ordered = [...groups.values()].sort((a, b) => ph(a.first) - ph(b.first) || TYPE_ORDER[a.mtype] - TYPE_ORDER[b.mtype] || a.profile.localeCompare(b.profile, 'en', { numeric: true }) || b.length - a.length || (a.sig < b.sig ? -1 : 1));
   const counters = {};
   const partMark = new Map();
   const partRows = [];
   for (const g of ordered) {
-    const pre = pre0(g.first) + PART_PREFIX[g.type];
+    const pre = pre0(g.first) + PART_PREFIX[g.mtype];
     counters[pre] = (counters[pre] || 0) + 1;
     g.mark = pre + counters[pre];
     for (const id of g.ids) partMark.set(id, g.mark);
@@ -159,12 +178,13 @@ export function markParts(built, { tol = 1, perPhase = false } = {}) {
     if (asmOf.get(p.id) !== p.id) continue;
     const subs = attached.get(p.id) || [];
     let best = null;
-    for (const v of variantsFor(p.profile)) {
-      const own = partSig(p, v, tol);
-      if (own !== ownSig.get(p.id)) continue;          // only turns that give the part's own canonical form
+    // a shaped main part: its own canonical ways of lying (turned over = the side coordinate changes sign), else the box's turns
+    const turns = p.outline
+      ? shapeOf(p, tol).maps.map((m) => (c) => { const [x, u] = m.at(c.x, c.u); return { x, u, v: m.flip ? -c.v : c.v }; })
+      : variantsFor(p.profile).filter((v) => partSig(p, v, tol) === ownSig.get(p.id)).map((v) => (c) => turnPoint(c, v, p.length));   // only turns that give the part's own canonical form
+    for (const turn of turns) {
       const at = subs.map((s) => {
-        const c = toLocal(p.frame, [(s.start[0] + s.end[0]) / 2, (s.start[1] + s.end[1]) / 2, (s.start[2] + s.end[2]) / 2], p.voff);
-        const tp = turnPoint(c, v, p.length);
+        const tp = turn(toLocal(p.frame, centerOf(s), p.voff));
         return [partMark.get(s.id), r(tp.x, tol), r(tp.u, tol), r(tp.v, tol)];
       }).sort(cmpArr);
       const s = JSON.stringify([partMark.get(p.id), at]);
@@ -177,12 +197,13 @@ export function markParts(built, { tol = 1, perPhase = false } = {}) {
     if (!agroups.has(s)) agroups.set(s, { sig: s, ids: [], main: built.byId.get(id) });
     agroups.get(s).ids.push(id);
   }
-  const aordered = [...agroups.values()].sort((a, b) => ph(a.main) - ph(b.main) || TYPE_ORDER[a.main.type] - TYPE_ORDER[b.main.type] || partMark.get(a.main.id).localeCompare(partMark.get(b.main.id), 'en', { numeric: true }) || (a.sig < b.sig ? -1 : 1));
+  const fam = (p) => (p.asmAs && attached.has(p.id) && Object.hasOwn(ASM_PREFIX, p.asmAs) ? p.asmAs : mt(p));
+  const aordered = [...agroups.values()].sort((a, b) => ph(a.main) - ph(b.main) || TYPE_ORDER[fam(a.main)] - TYPE_ORDER[fam(b.main)] || partMark.get(a.main.id).localeCompare(partMark.get(b.main.id), 'en', { numeric: true }) || (a.sig < b.sig ? -1 : 1));
   const acount = {};
   const asmMark = new Map();
   const asmRows = [];
   for (const g of aordered) {
-    const pre = pre0(g.main) + ASM_PREFIX[g.main.type];
+    const pre = pre0(g.main) + ASM_PREFIX[fam(g.main)];
     acount[pre] = (acount[pre] || 0) + 1;
     g.mark = pre + acount[pre];
     for (const id of g.ids) asmMark.set(id, g.mark);

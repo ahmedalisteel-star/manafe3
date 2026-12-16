@@ -9,10 +9,11 @@ import { t as tr } from './i18n.js';
 import { writeIfc } from './ifc.js';
 import { IFC_CHOICES, exportInSchema, lastChoice, noteLines, rememberChoice } from './ifc/export-schema.js';
 import { ncRefusal, writeNc1 } from './nc1.js';
+import { cutFiles } from './cutfile.js';   // FX.852: DXF cutting files of the plates
 import { zip } from './zip.js';
 import { bomTables } from './marks.js';
 import { sectionsCsv, toCsv } from './csv.js';
-import { cutListTables } from './nest.js';
+import { cutListTables, plateCutTable } from './nest.js';
 import { phaseReport, reportCsv, reportSheets } from './report.js';
 import { toPdf } from './pdf.js';
 import { paperLabel } from './paper.js';
@@ -130,6 +131,13 @@ export function mountExports(ctx) {
       return ex ? exportWith(ex) : undefined;
     });
   }
+  /** FX.852: one DXF per plate mark, the true outline and holes at full size, zipped. */
+  function exportCutDxf() {
+    const files = cutFiles(ctx.built, ctx.marks);
+    if (!files.length) { print(tr('app.export.cutdxf.none')); return; }
+    download(safeName() + ' DXF.zip', new Blob([zip(files)], { type: 'application/zip' }));
+    print(tr('app.export.cutdxf.done', { n: files.length }));
+  }
   function exportBom() {
     const t = bomTables(ctx.marks, ctx.built.bolts);
     // Manafe3 (changed file, MANAFE3-CHANGES.md; F1 step 6): the notes below the BOM go in the CSV too
@@ -138,8 +146,8 @@ export function mountExports(ctx) {
   }
 
   function exportNest() {
-    const T = cutListTables(nestResult());
-    download(safeName() + ' ' + tr('nest.file') + '.csv', '\ufeff' + sectionsCsv([[tr('nest.summary'), T.summary], [tr('nest.bars'), T.bars]]), 'text/csv');
+    const T = cutListTables(nestResult()), plates = plateCutTable(ctx.built, ctx.marks);
+    download(safeName() + ' ' + tr('nest.file') + '.csv', '\ufeff' + sectionsCsv([[tr('nest.summary'), T.summary], [tr('nest.bars'), T.bars], ...(plates.length ? [[tr('nest.plates'), plates]] : [])]), 'text/csv');
     print(tr('nest.saved'));
   }
   function exportReport() {
@@ -167,5 +175,5 @@ export function mountExports(ctx) {
     print(tr('app.export.bending', { n: ctx.schedule.rows.length }));
   }
 
-  return { exportIfc, exportUsd, machinesReady, sendNc, exportNc, exportBom, exportNest, exportReport, exportReportPdf, exportKiss, exportBending };
+  return { exportCutDxf, exportIfc, exportUsd, machinesReady, sendNc, exportNc, exportBom, exportNest, exportReport, exportReportPdf, exportKiss, exportBending };
 }

@@ -3,7 +3,7 @@ title: CabinetCraft: rooms, runs and cabinets
 summary: How a room (rectangle, L, U, free outline with angled and curved walls), its doors and windows, its runs and islands are laid out, the catalog, corner cabinets, face frames, fillers, end panels and countertops.
 section: tasks
 order: 2
-keywords: run, room, angled wall, curved wall, bay, bow, arc, wedge, mitre, L-shaped, U-shaped, outline, island, peninsula, door, window, lazy susan, wall, corner, filler, end panel, countertop, face frame, frameless, blind corner, template, catalog
+keywords: run, room, angled wall, curved wall, bay, bow, arc, wedge, mitre, L-shaped, U-shaped, outline, island, peninsula, door, window, lazy susan, wall, corner, filler, end panel, countertop, face frame, frameless, blind corner, template, catalog, miter
 ---
 
 ## The room
@@ -28,10 +28,10 @@ A run on a slanted wall is turned to follow it: its cabinets, end panels and fil
 
 On a **curved wall** the cabinets stay straight and are stepped along the curve, each turned to the tangent at its own middle.
 
-- On a **bay** (the centre of the curve in the room) the back corners of each cabinet touch the wall, the middle of its back is a sagitta from the curve (the largest gap, stated in {{ui:Checks}}), neighbours just clear each other at their fronts and a wedge-shaped void is left at the wall behind them.
-- On a **bow** (the wall bulges into the room) the middle of each back touches the wall, neighbours just clear at their backs, and a wedge gap opens at the fronts: close it with wedge fillers or choose narrower cabinets. {{ui:Checks}} warns.
+- On a **bay** (the center of the curve in the room) the back corners of each cabinet touch the wall, the middle of its back is a sagitta from the curve (the largest gap, stated in {{ui:Checks}}), neighbors just clear each other at their fronts and a wedge-shaped void is left at the wall behind them.
+- On a **bow** (the wall bulges into the room) the middle of each back touches the wall, neighbors just clear at their backs, and a wedge gap opens at the fronts: close it with wedge fillers or choose narrower cabinets. {{ui:Checks}} warns.
 - Fewer cabinets fit than their widths add up to, because of the wedges. A run that goes past the end of the curve is an error with the amount.
-- A **curved-front cabinet** (Base, curved front) is a sector of the ring, its width an arc length. It is **made to order**: flagged in {{ui:Checks}}, a segmented body in the drawings and viewport, a placeholder line in the estimate by the metre of front arc, no cut list or drilling. Its front radius is shown.
+- A **curved-front cabinet** (Base, curved front) is a sector of the ring, its width an arc length. It is **made to order**: flagged in {{ui:Checks}}, a segmented body in the drawings and viewport, a placeholder line in the estimate by the meter of front arc, no cut list or drilling. Its front radius is shown.
 - A countertop on a curve is one piece following the cabinets' corners.
 
 Doors and windows work on angled walls; on a curve they sit at positions along the chord (the straight line between its corners).
@@ -46,7 +46,7 @@ A corner cabinet is the first or last item of a run that reaches a room corner. 
 
 The corner cabinet has a countertop of its own with the shape of its footprint. A gap before it that is 75 mm (3 in) or less becomes a filler beside it; any more is left as a gap. Corner cabinets are drilled: see the export topic.
 
-At a corner that is **not** a right angle only the **diagonal front** cabinet is made, at the true angle: two arm boards joined in a mitre, a triangle closing the front and one door as long as the front. The L-shaped and lazy susan cabinets only fit a right angle and are laid out as plain cabinets with an error. A corner cabinet needs two straight walls. The common-practice sizes are in numbers you can change, and {{ui:Checks}} says when an arm is too short for a door.
+At a corner that is **not** a right angle only the **diagonal front** cabinet is made, at the true angle: two arm boards joined in a miter, a triangle closing the front and one door as long as the front. The L-shaped and lazy susan cabinets only fit a right angle and are laid out as plain cabinets with an error. A corner cabinet needs two straight walls. The common-practice sizes are in numbers you can change, and {{ui:Checks}} says when an arm is too short for a door.
 
 ## Islands and peninsulas
 
@@ -82,6 +82,15 @@ A blind corner cabinet has a closed part of a width you set. The door is on the 
 - A **filler** is a flat strip closing a small space. With the run's automatic filler on, a leftover up to 75 mm (3 in) becomes one.
 - An **end panel** finishes an open end of a row. It covers the cabinet's depth and the front, and is made when the end is not against a wall or the next run (you can force it on or off for each end).
 - A **countertop** piece is worked out for each stretch of base cabinets, fillers and appliance gaps that carry the counter: its length with the overhang at an open end, its width with the front overhang. It is priced in the cost, not cut from sheets. A gap marked as an appliance space keeps the counter going over it.
+
+### Cutouts
+
+A countertop piece can carry **cutouts**: a sink, a cooktop, a tap hole or a free opening, set in {{ui:Materials}} under Countertop openings. A sink cabinet offers a sink opening and an appliance gap that keeps the counter offers a cooktop; they are offered, never added for you. Each opening is a rectangle with a corner radius or a circle, with the sizes from the maker's sheet (placeholders until you type them). A sink is top mount or undermount; an undermount sink has a polished inner edge, which is priced by the metre.
+
+- **Centred over the cabinet** follows the cabinet if you change its width. **By distances** keeps the opening where you put it: from the piece's start end to the opening's near edge, and from the front edge to its front edge.
+- Only straight countertop pieces take cutouts; a corner cabinet's piece or one on a curve does not (Checks says so).
+- {{ui:Checks}} warns when an opening is nearer than 50 mm (2 in, set in the same place) to an edge, a joint or another opening, when it is wider than the cabinet below, when a tap hole has no sink, and notes a sink over drawers.
+- The plan and elevation show the openings with their distances to the start end and the front edge. The 3D drawing shows them as a dark recess; the host's own 3D bodies keep the slab whole for now.
 
 ## What it does not know
 

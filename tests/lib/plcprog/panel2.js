@@ -15,6 +15,7 @@ import { parseGcode, estimate, SimController, streamProgram } from './gcode.js';
 function el(tag, attrs = {}, ...kids) {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) { if (k === 'className') n.className = v; else if (k.startsWith('on')) n[k] = v; else if (v !== false && v !== null && v !== undefined) n.setAttribute(k, v === true ? '' : String(v)); }
+  if (tag === 'select' || tag === 'textarea' || (tag === 'input' && !/^(checkbox|radio|range|file|color|hidden|button|submit)$/.test(n.getAttribute('type') || 'text'))) n.classList.add('field-cc');   // the site's field look
   for (const c of kids.flat()) if (c !== null && c !== undefined && c !== false) n.append(c);
   return n;
 }
@@ -30,7 +31,7 @@ export function mountExtras(root, { api, t, download = () => {} }) {
   const out = (id) => el('div', { 'data-plcprog2': id });
   const fold = (id, ...kids) => el('details', { 'data-plcprog-sec': id }, el('summary', {}, el('span', {}, t('plcprog.sec.' + id)), el('i', { className: 'bi bi-chevron-right', 'aria-hidden': 'true' })), ...kids);
   const note = (key, cls = '') => el('p', { className: 'plcprog-note ' + cls }, t(key));
-  const btn = (id, label, onclick, icon) => el('button', { type: 'button', className: 'btn btn-sm btn-outline-secondary', 'data-plcprog-act': id, onclick }, icon ? el('i', { className: 'bi bi-' + icon + ' me-1', 'aria-hidden': 'true' }) : null, label); // i18n-ignore: icon class names
+  const btn = (id, label, onclick, icon) => el('button', { type: 'button', className: 'btn-line btn-xs-cc' + (/(^|-)stop$/.test(id) ? ' btn-danger' : ''), 'data-plcprog-act': id, onclick }, icon ? el('i', { className: 'bi bi-' + icon + ' me-1', 'aria-hidden': 'true' }) : null, label); // i18n-ignore: icon class names
   const inputs = {};
   const F = (id, key, value, type = 'number') => { const i = el('input', { type, step: 'any', value, className: 'plcprog-num', 'aria-label': t(key), 'data-plcprog2-in': id }); inputs[id] = i; return el('span', { className: 'd-inline-flex align-items-center gap-1' }, el('label', { className: 'plcprog-note' }, t(key)), i); };
   const area = (id, key, value, rows = 6) => { const a = el('textarea', { rows, spellcheck: 'false', 'aria-label': t(key), 'data-plcprog2-in': id }, value); inputs[id] = a; return [el('label', {}, t(key)), a]; };
@@ -113,6 +114,7 @@ export function mountExtras(root, { api, t, download = () => {} }) {
     procOut.replaceChildren(el('p', { className: pair.active === 'B' ? 'plcprog-ok' : 'plcprog-err', 'data-plcprog2': 'pair-verdict' }, t('plcprog.proc.pair', { active: pair.active, cycles: pair.switchover ? pair.switchover.cycles : '--', before: String(before), after: String(after) })), el('p', { className: 'plcprog-note' }, pair.log.map((x) => x.cycle + ': ' + x.event).join('; '))); return pair;
   }
   const procFold = fold('process', note('plcprog.proc.help'),
+    // i18n-ignore: the example lines are in the text format the person types (a kind, then a name)
     el('h6', {}, t('plcprog.proc.objects')), ...area('objects', 'plcprog.proc.objlist', 'Motor Pump1\nValve Inlet', 3), el('p', { className: 'plcprog-note' }, t('plcprog.proc.types', { list: Object.keys(OBJECT_TYPES).join(', ') })), el('div', { className: 'plcprog-row' }, btn('proc-objects', t('plcprog.proc.addobj'), addObjects, 'plus-square')),
     el('h6', {}, t('plcprog.proc.recipe')), ...area('recipe', 'plcprog.proc.recipejson', JSON.stringify(SAMPLE_RECIPE, null, 1), 8), el('div', { className: 'plcprog-row' }, btn('recipe-check', t('plcprog.proc.check'), () => recipeDo('check'), 'check2'), btn('recipe-apply', t('plcprog.proc.apply'), () => recipeDo('apply'), 'sliders'), btn('recipe-run', t('plcprog.proc.runbatch'), () => recipeDo('run'), 'play-fill')),
     el('h6', {}, t('plcprog.proc.redundancy')), el('div', { className: 'plcprog-row' }, F('watch', 'plcprog.proc.watch', 'Main.n', 'text'), F('miss', 'plcprog.proc.miss', 3), btn('pair-run', t('plcprog.proc.pairrun'), pairRun, 'diagram-2')), procOut, note('plcprog.proc.limits', 'plcprog-warn'));

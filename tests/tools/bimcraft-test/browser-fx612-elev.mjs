@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 /* SPDX-License-Identifier: Apache-2.0 */
+// lane: browser
 /**
  * browser-fx612-elev.mjs — FX.612 lane A (suggestion 2190): an elevation is a VIEW in the plan pane, and the floor plans carry its marks.
  * In the real page (/lab/bimcraft, headless): marks for North / East / South / West outside the building on every floor plan, following the
@@ -91,18 +92,18 @@ try {
   ok(!!(await cur('[data-pb-plan]')) || (await inPage(() => !!document.querySelector('[data-pb-plan][aria-current="true"]'))), 'a plan row is current');
 
   console.log('== The pencil, a ceiling plan row and Esc');
-  await inPage(() => document.querySelector('[data-pb-elevedit="elevation:east"]').click());
+  await inPage(() => document.querySelector('[data-pb-elev="east"]').click());
   await page.waitForSelector('[data-ev-dialog][data-ev-key="elevation:east"]', { timeout: 15000 });
   ok((await cur('[data-pb-elev="east"]')) === 'true' && (await openDialogs()) === 0, 'the pencil opens East in the pane, row current, no pop-up');
   await inPage(() => document.querySelector('[data-pb-rcp]').click()); await page.waitForTimeout(500); await L.settled();
   ok(!(await panel()) && (await inPage(() => window.bimcraftPlan.state.kind)) === 'rcp', 'a ceiling plan row closes it and shows the ceiling plan');
   ok(Object.keys(await marks()).length === 0, 'the ceiling plan has no elevation marks');
   await inPage(() => document.querySelector('[data-pb-plan]').click()); await page.waitForTimeout(500); await L.settled();
-  await inPage(() => document.querySelector('[data-pb-elevedit="elevation:north"]').click());
+  await inPage(() => document.querySelector('[data-pb-elev="north"]').click());
   await page.waitForSelector('[data-ev-dialog]', { timeout: 15000 });
   await page.focus('.bc-ev-stage'); await page.keyboard.press('Escape'); await page.waitForTimeout(300);
   ok(!(await panel()), 'Esc in the view goes back to the plan');
-  await inPage(() => document.querySelector('[data-pb-elevedit="elevation:north"]').click());
+  await inPage(() => document.querySelector('[data-pb-elev="north"]').click());
   await page.waitForSelector('[data-ev-dialog]', { timeout: 15000 });
   await page.selectOption('[data-model-level]', String(lv[1].id)); await page.waitForTimeout(500); await L.settled();
   ok(!(await panel()), 'another level in the View group takes the pane back');

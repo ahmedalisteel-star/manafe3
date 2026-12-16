@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 /* SPDX-License-Identifier: Apache-2.0 */
+// lane: browser
 /**
  * browser-wallshape.mjs — 0.9 WT.6 in the lab, headless: one wall, its Properties' Shape part: a gable profile typed in the
  * Profile dialog (the 3D body grows to 4500), Undo / Redo, a wall opening (a gap in the plan), a double slant, the attach lists.
@@ -275,7 +276,7 @@ try {
   await mtool('section');
   await planClick(9000, 3000); await planClick(17000, 3000); await settled(); await page.waitForTimeout(400);
   await page.keyboard.press('Escape');
-  const secKey = await page.evaluate(() => document.querySelector('[data-pb-elevedit^="section:"]')?.dataset.pbElevedit || null);
+  const secKey = await page.evaluate(() => document.querySelector('[data-pb-plot^="section:"]')?.dataset.pbPlot || null);
   ok(!!secKey, 'a section line drawn through the room', secKey);
   if (secKey) {
     await EV.open(secKey);

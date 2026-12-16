@@ -13,6 +13,10 @@
  *               rotation (deg), position: top|middle|bottom, name,
  *               cuts:  [{ id, kind: 'cope', end: start|end, side: top|bottom, length, depth }],
  *               holes: [{ id, face: web|top|bottom|plate, x, y, d }] }]   x from the part's cut start, y across
+ *               FX.852, all optional: outline { pts, inner? } (a plate of any shape, plate.js; the file is then written as version 3,
+ *               so an older build refuses it rather than cutting a rectangle) · attach (the id of the member this one is welded to: one
+ *               assembly) · weld (that fillet's size, mm) · asmAs beam|column (the assembly mark family of a built-up main part) ·
+ *               builtup { d0, d1, bf, tf, tw } on the web of a tapered welded I-beam, and role web|top|bottom on its three plates
  *   connections: [{ id, type: 'endplate', beam, end: start|end, column, params }
  *                 { id, type: 'baseplate', column, params }
  *                 { id, type: 'splice', a, aEnd: start|end, b, params }   (0.4 D21)
@@ -24,6 +28,10 @@
  *           they stay where they are (connections make their own bolts)
  *   stairs: [{ id, x, y, z, dir, rise, going, width, maxRiser, stringer, tread:{ t, nosing }, material, phase }]   (0.4 D23,
  *           stair.js; built into stringers and treads by build.js; an older file without it opens with none)
+ *   plant: [{ id 'w<n>', kind: rack|platform|guard|ladder, rec, phase, detached?: [keys] }]   (0.13 FX.745, plantsteel/plantsteel.js) plant steel records. A rack
+ *           or platform makes REAL members, each tagged `gen: '<plant id>:<key>'` (a member's own id stays m<n>: a file reload renumbers any other
+ *           form of id, which would orphan its connections); a guard, a ladder and a platform's deck are parts build.js makes from the record.
+ *           Optional: an older build drops the key and the `gen` tags (same file version)
  *   profiles: [custom parametric profiles]
  *   phases: [{ n, name }]            (0.4 D13, format version 2) phase numbers 1–999; name '' = "Phase n"
  *   issues: [{ sheet, number, rev, date, note, hash, parts? }]   drawing issue log (0.4 D17, issues.js; parts 0.4 D19)
@@ -47,10 +55,11 @@
  * Every edit goes through `change(label, fn)` — one undo step (JSON snapshots, 200 deep).
  * `load(json)` checks an untrusted file field by field.
  */
-import { getProfile, cleanCustom } from './profiles.js';
-import { BASEPLATE_DEFAULTS, isBeamEnd, DEFAULTS_OF, membersOf, mainOf } from './connections.js';
+import { getProfile, cleanCustom, plateName, holeFaces } from './profiles.js';
+import { BASEPLATE_DEFAULTS, isBeamEnd, DEFAULTS_OF, EN_EXTRA, membersOf, mainOf } from './connections.js';
 import { FOOTING_DEFAULTS, cleanFooting } from './rebar.js';
 import { STAIR_DEFAULTS, cleanStair } from './stair.js';
+import { clean as plantClean } from './plantsteel/plantsteel.js';   // 0.13 FX.745: the plant steel generator (lib/plantsteel)
 import { cleanAnalysis } from './analysis.js';
 import { readSupply } from './lib-supply/supply.js';   // 0.8 round 3 (EG.51): the supplier stock rows kept in the file
 import { cleanFraming } from './framing.js';   // 0.8 EG.6: timber and light-gauge framing panels
@@ -59,23 +68,31 @@ import { cleanSetup as cleanErection } from './erection.js';   // 0.8 EG.72: the
 import { cleanAcceptedDc } from './problems-detailcraft.js';
 import { cleanIdsRecord, cleanIdsRef, idsHash, idsTextStore } from './ids/record.js';   // 0.7.1 71.25 (cc-ids, lib/ids synced)
 import { cleanPicture, readPictures, MAX_PICTURES } from './picture.js';   // 0.8 D8.15: reference pictures (a copied area of a sheet)
-import { cleanRc, cleanOne, mergeInto, cleanSettingsRc, MAX_ELEMENTS } from './rc-detail.js';   // 0.9 RC.1: reinforced concrete detailing
+import { cleanRc, cleanOne, mergeInto, cleanSettingsRc, MAX_ELEMENTS } from './rc-detail.js';
+import { cleanSheetType } from './rc/mesh.js';   // 0.9 RC.1: reinforced concrete detailing
 import { t } from './i18n.js';
 import { cleanBuiltUp, buMark } from './manafe3/builtup.js';
 import { cleanSpl } from './manafe3/shaped-plate.js';   // Manafe3 (F2 #6): a plate with shaped ends and clips (member.m3spl)   // Manafe3 (changed file, MANAFE3-CHANGES.md): built-up members (member.bu)
+import { cleanTemplate, withTemplate, MAX_TEMPLATES } from './conn-templates.js';   // 0.14 MW.502: connection templates kept in the project
+import { cleanOutline, fitOutline, isRectangle } from './plate.js';   // FX.852: plates with any outline
+import { cleanBuiltup } from './builtup.js';   // FX.852: the tapered welded I-beam
+import { frame, add, mul } from './geom.js';
 import { cleanElevDepth, ELEV_DEPTH_MIN, ELEV_DEPTH_MAX } from './elevdepth.js';   // DC.132: how deep an elevation looks
 import { ChunkHistory, chunkJournal, recoverState, recoverExtras, join } from './history/index.js';
 import { openBlock, nextNumber, savedCounter, dropBlocks, idNumbers, narrowIds, maxOf, OLD_LIMIT, FILE_IDS } from './history/ids.js';   // 0.11 DC.27: each session's ids from its own random tag   // 0.10 PERF.21 / PERF.24: undo by change records, autosave that writes what changed
 
 export const FORMAT = 'detailcraft';
 export const VERSION = 2;              // 2: phases (0.4 D13)
+export const VERSION_SHAPED = 3;       // FX.852: written only when the model holds a plate with an outline
+export const VERSION_RULES = 4;        // MW.586: written only when a concrete element sets its bars out by a rule; an older build says it cannot read the file
+const usesRules = (rc) => /"rule":/.test(JSON.stringify((rc && rc.elements) || []));
 export const MAX_PHASE = 999;
 export const MEMBER_TYPES = ['beam', 'column', 'brace', 'plate'];
 export const MATERIALS = ['A992', 'A36', 'A572 Gr 50', 'A500 Gr C', 'S235', 'S275', 'S355'];
 const UNDO_DEPTH = 200;
 const UNDO_BYTES = 96e6;
 /** How the state is cut into chunks (lib/history): the lists of objects with an id are one chunk per object. */
-export const HISTORY_SPEC = Object.freeze({ arrays: { members: 'id', connections: 'id', footings: 'id', stairs: 'id', bolts: 'id', profiles: 'id', pictures: 'id', issues: 'id' } });
+export const HISTORY_SPEC = Object.freeze({ arrays: { members: 'id', connections: 'id', footings: 'id', stairs: 'id', plant: 'id', bolts: 'id', profiles: 'id', pictures: 'id', issues: 'id' } });
 
 export function emptyState(name = t('model.name.untitled')) {
   return {
@@ -93,7 +110,7 @@ export function cleanPhase(v) {
 /** The phase list with every phase a member or footing names (sorted). */
 function withUsedPhases(phases, state) {
   const out = phases.map((p) => ({ ...p }));
-  for (const x of [...state.members, ...state.footings, ...(state.stairs || []), ...(state.rc?.elements || [])]) if (!out.some((p) => p.n === x.phase)) out.push({ n: x.phase, name: '' });
+  for (const x of [...state.members, ...state.footings, ...(state.stairs || []), ...(state.plant || []), ...(state.rc?.elements || [])]) if (!out.some((p) => p.n === x.phase)) out.push({ n: x.phase, name: '' });
   return out.sort((a, b) => a.n - b.n);
 }
 /** Which phase a connection is in: its main member's. */
@@ -275,6 +292,8 @@ export class Model {
     const out = text ? { ...this.state, ids: { ...this.state.ids, text } } : { ...this.state };
     out.seq = savedCounter(this, this.state.seq);   // 0.11 DC.27: the file's own counter while this session handed out nothing from its block
     out.formatVersion = FILE_IDS;                    // 0.11 DC.27 (b): ids from session blocks; older builds ignore it
+    if (this.state.members.some((m) => m.outline)) out.version = VERSION_SHAPED;   // FX.852
+    if (usesRules(this.state.rc)) out.version = VERSION_RULES;   // MW.586
     // the pictures carry their PNG in the file (0.8 D8.15); one whose PNG went missing is left out rather than saved blank
     if (this.state.pictures) out.pictures = this.state.pictures.filter((p) => this.pictureSrcs.has(p.hash)).map((p) => ({ ...p, src: this.pictureSrcs.get(p.hash) }));
     return JSON.stringify(out, null, 1);
@@ -338,10 +357,11 @@ export class Model {
   connection(id) { return this.state.connections.find((c) => c.id === id) || null; }
   footing(id) { return this.state.footings.find((f) => f.id === id) || null; }
   stair(id) { return (this.state.stairs || []).find((x) => x.id === id) || null; }
+  plant(id) { return (this.state.plant || []).find((x) => x.id === id) || null; }   // 0.13 FX.745
 }
 
 /** The Tx methods that say which chunks they touch (`keys`); a call to any other method, or to `tx.s`, makes the history look at everything. */
-const HINTED = new Set(['nextId', 'ensurePhase', 'addMember', 'updateMember', 'removeMembers', 'addConnection', 'addHole', 'removeHole', 'addCut', 'removeCut']);
+const HINTED = new Set(['nextId', 'ensurePhase', 'addMember', 'updateMember', 'removeMembers', 'addConnection', 'addHole', 'removeHole', 'addCut', 'removeCut', 'setAttach', 'dropBuiltup']);
 function hintedTx(tx) {
   return new Proxy(tx, { get(target, k) {
     const v = target[k];
@@ -442,7 +462,7 @@ class Tx {
     p.name = cleanText(name, 40);
   }
   removePhase(n) {
-    const used = [...this._s.members, ...this._s.footings, ...(this._s.stairs || []), ...(this._s.rc?.elements || [])].filter((x) => x.phase === n).length;
+    const used = [...this._s.members, ...this._s.footings, ...(this._s.stairs || []), ...(this._s.plant || []), ...(this._s.rc?.elements || [])].filter((x) => x.phase === n).length;
     if (used) throw new Error(t('phase.err.used', { n: used, phase: n }));
     if (this._s.phases.length <= 1) throw new Error(t('phase.err.last'));
     this._s.phases = this._s.phases.filter((p) => p.n !== n);
@@ -481,11 +501,13 @@ class Tx {
     };
     if (m.panel) mem.panel = cleanText(m.panel, 40);   // 0.8 round 3 (EG.6): a piece of a placed framing panel
     if (m.bu) mem.bu = m.bu;   // Manafe3: a built-up member (checked by checkMember)
-    if (m.gen) mem.gen = cleanText(m.gen, 20);   // Manafe3: generated by 'PEB building' (replaced when the building is edited)
+    if (m.gen) mem.gen = cleanText(m.gen, 60);   // 0.13 FX.745: '<plant id>:<key>', a member a plant steel record made; Manafe3: also generated by 'PEB building' (replaced when the building is edited)
     if (m.m3role) mem.m3role = cleanText(m.m3role, 20);   // Manafe3 (field fix 16): the generator's role
     if (weldId(m.m3weldTo)) mem.m3weldTo = weldId(m.m3weldTo);   // Manafe3 (F1 step 4): the member a generated plate is welded to (build.js attaches it)
     if (m.m3nd === true) mem.m3nd = true;   // Manafe3 (F1 step 6): a generated plate the engine does not design (NOT DESIGNED)
     if (cleanSpl(m.m3spl)) mem.m3spl = cleanSpl(m.m3spl);   // Manafe3 (F2 #6)
+    shapeFields(mem, m);   // FX.852
+    if (mem.attach && !this._mem(mem.attach)) delete mem.attach;
     checkMember(mem, this._s.profiles);
     this.ensurePhase(mem.phase);
     this._s.members.push(mem);
@@ -497,10 +519,13 @@ class Tx {
     const m = this._mem(id);
     if (!m) throw new Error(t('model.err.member-gone'));
     const next = { ...m, ...patch };
+    delete next.rigid;
+    if (next.holes && patch.outline !== undefined) next.holes = next.holes.map((h) => ({ ...h }));
     if (patch.start) next.start = vec(patch.start);
     if (patch.end) next.end = vec(patch.end);
     if (patch.name !== undefined) next.name = cleanText(patch.name, 40);
     if (patch.rotation !== undefined) next.rotation = Number(patch.rotation);
+    if (patch.noLift !== undefined) next.noLift = patch.noLift === true ? true : undefined;   // FX.1099
     if (patch.phase !== undefined) { next.phase = cleanPhase(patch.phase); if (!next.phase) throw new Error(t('phase.err.number', { max: MAX_PHASE })); this.ensurePhase(next.phase); }
     if ('bu' in patch && !patch.bu) delete next.bu;   // Manafe3: back to a catalog profile
     if ('m3nd' in patch) { if (patch.m3nd === true) next.m3nd = true; else delete next.m3nd; }   // Manafe3 (F1 step 6)
@@ -511,11 +536,41 @@ class Tx {
     if (!next.m3weldTo) delete m.m3weldTo;   // Manafe3 (F1 step 4)
     if (!next.m3nd) delete m.m3nd;   // Manafe3 (F1 step 6)
     if (!next.m3spl) delete m.m3spl;   // Manafe3 (F2 #6)
+    // FX.852: a built-up beam stops following its sizes once one of its plates is reshaped or resized by hand (a move keeps them)
+    const reshaped = !patch.rigid && (patch.outline !== undefined || (patch.profile !== undefined && patch.profile !== m.profile));
     Object.assign(m, next);
+    for (const k of ['outline', 'attach', 'weld', 'builtup', 'role', 'asmAs', 'noLift']) if (next[k] === undefined || next[k] === null) delete m[k];
     this.keys.add('e:members:' + id);
+    if (reshaped && m.role) this.dropBuiltup(m.attach || m.id);
+  }
+  /** FX.852: the sizes a tapered beam was made from are forgotten; the plates and their assembly stay. */
+  dropBuiltup(mainId) {
+    const main = this._mem(mainId);
+    if (main && main.builtup) { delete main.builtup; this.keys.add('e:members:' + mainId); }
+  }
+  /** FX.852: welds members to a main one (one assembly), or takes them out of theirs (main null). */
+  setAttach(ids, mainId, weld = 0) {
+    const main = mainId ? this._mem(mainId) : null;
+    if (mainId && !main) throw new Error(t('model.err.member-gone'));
+    if (main && main.attach) { delete main.attach; delete main.weld; this.keys.add('e:members:' + mainId); }
+    for (const id of ids) {
+      const m = this._mem(id);
+      if (!m || id === mainId) continue;
+      if (main) {
+        m.attach = mainId;
+        if (weld > 0) m.weld = weld; else delete m.weld;
+        for (const o of this._s.members) if (o.attach === id) { o.attach = mainId; this.keys.add('e:members:' + o.id); }   // one level: what was on it moves to the main part
+      } else { if (m.attach && m.role) this.dropBuiltup(m.attach); delete m.attach; delete m.weld; delete m.role; delete m.builtup; }
+      this.keys.add('e:members:' + id);
+    }
   }
   removeMembers(ids) {
     const set = new Set(ids);
+    // FX.852: an assembly loses the parts that go; a tapered beam with a part gone is no longer one
+    for (const m of this._s.members) {
+      if (set.has(m.id) && m.attach && m.role && !set.has(m.attach)) this.dropBuiltup(m.attach);
+      if (!set.has(m.id) && m.attach && set.has(m.attach)) { delete m.attach; delete m.weld; delete m.role; this.keys.add('e:members:' + m.id); }
+    }
     this._s.members = this._s.members.filter((m) => !set.has(m.id));
     // a connection without its parts goes too
     const gone = this._s.connections.filter((c) => membersOf(c).some((id) => set.has(id)));
@@ -589,12 +644,25 @@ class Tx {
     if (!c) throw new Error(t('model.err.conn-gone'));
     const next = { ...c.params };
     for (const [k, v] of Object.entries(params)) {
-      if (!(k in next)) continue;
+      if (!(k in next) && k in (EN_EXTRA[c.type] || {})) next[k] = EN_EXTRA[c.type][k];   // 0.13 FX.745: an EN check parameter is written only once it is set
+      if (!Object.hasOwn(next, k)) continue;   // own names only: 'constructor' or 'toString' from an assistant is not a parameter
       if (typeof next[k] === 'number') { const n = Number(v); if (!Number.isFinite(n) || n < 0 || n > 10000) throw new Error(t('model.err.param-mm', { name: k })); next[k] = n; }
       else next[k] = cleanText(v, 30);
     }
     c.params = next;
   }
+  /** 0.14 MW.502: keeps a connection's settings under a name in the project (same type and name: replaced). Returns the template's id. */
+  addTemplate(tpl) {
+    const c = cleanTemplate(tpl);
+    if (!c) throw new Error(t('model.err.template'));
+    const list = this._s.connTemplates || [];
+    const had = list.find((x) => x.type === c.type && x.name.toLowerCase() === c.name.toLowerCase());
+    if (!had && list.length >= MAX_TEMPLATES) throw new Error(t('model.err.template'));
+    const id = had ? had.id : this.nextId('t');
+    this._s.connTemplates = withTemplate(list, { ...c, id });
+    return id;
+  }
+  removeTemplate(id) { this._s.connTemplates = (this._s.connTemplates || []).filter((x) => x.id !== id); }
   swapConnectionEnd(id) { const c = this._s.connections.find((x) => x.id === id); if (c) c.end = c.end === 'start' ? 'end' : 'start'; }
   removeConnections(ids) { const set = new Set(ids); this._s.connections = this._s.connections.filter((c) => !set.has(c.id)); }
 
@@ -644,6 +712,9 @@ class Tx {
     rc.elements[i] = { id, phase, ...el };
   }
   removeRc(ids) { if (!this._s.rc || !ids.length) return; const set = new Set(ids); this._s.rc.elements = this._s.rc.elements.filter((x) => !set.has(x.id)); this.dropRcIfEmpty(); }
+  /** MW.407: a mesh sheet type saved with the structure (same name replaces), or taken away. */
+  saveMeshType(type) { const rc = this.rcState(); const r = cleanSheetType(type); if (!r.ok || !r.type.name) throw new Error(t('rc.err.' + (r.code || 'mesh-type'), r.vars || {})); rc.meshTypes = [...(rc.meshTypes || []).filter((x) => x.name !== r.type.name), r.type].slice(0, 100); rc.touched = true; }
+  deleteMeshType(name) { const rc = this.rcState(); rc.meshTypes = (rc.meshTypes || []).filter((x) => x.name !== name); if (!rc.meshTypes.length) delete rc.meshTypes; rc.touched = true; }
   setRcSettings(patch) { const rc = this.rcState(); rc.settings = cleanSettingsRc({ ...rc.settings, ...patch }); rc.touched = true; }
   /** Bars read from a file (already checked by cleanRc / the importer). */
   addLoose(list) { const rc = this.rcState(); const ids = []; for (const b of list) { const id = this.nextId('x'); rc.loose.push({ id, ...b }); ids.push(id); } return ids; }
@@ -670,6 +741,69 @@ class Tx {
     this.ensurePhase(phase);
     this._s.stairs[i] = { id, ...r.stair, phase };
   }
+  // ---- plant steel (0.13 FX.745) ----
+  /**
+   * Makes the members of plant record `id` from the generator's `gens` ([{ key, type, profile, material, start, end, rotation, position, role }]): a member that
+   * carries the tag '<id>:<key>' is changed in place (same id, so its connections stay), a new key adds a member, a key that is gone takes its member and that
+   * member's connections away. A key the person detached (plant entry `detached`) is left alone. -> { added, updated, removed, lostConnections }.
+   */
+  syncPlant(id, gens) {
+    const entry = (this._s.plant || []).find((x) => x.id === id);
+    if (!entry) throw new Error(t('plant.err.gone'));
+    const pre = id + ':', det = new Set(entry.detached || []), have = new Map();
+    for (const m of this._s.members) if (m.gen && m.gen.startsWith(pre)) have.set(m.gen, m);
+    const keep = new Set();
+    let added = 0, updated = 0;
+    for (const g of gens) {
+      const tag = pre + g.key;
+      if (det.has(g.key)) continue;
+      keep.add(tag);
+      const body = { profile: g.profile, material: g.material, start: g.start, end: g.end, rotation: g.rotation, position: g.position };
+      const m = have.get(tag);
+      if (m) { this.updateMember(m.id, body); updated++; } else { this.addMember({ ...body, type: g.type, name: cleanText(g.role || '', 40), gen: tag, phase: entry.phase }); added++; }   // a name the person typed stays
+    }
+    const gone = [...have.values()].filter((m) => !keep.has(m.gen)).map((m) => m.id), goneSet = new Set(gone);
+    const lostConnections = this._s.connections.filter((c) => membersOf(c).some((mid) => goneSet.has(mid))).length;
+    if (gone.length) this.removeMembers(gone);
+    return { added, updated, removed: gone.length, lostConnections };
+  }
+  /** A new plant record (rec: plantsteel clean() shape) and its members. -> { id, ...syncPlant result }. */
+  addPlant(p, gens = []) {
+    const rec = plantClean(p.rec);
+    if (!rec) throw new Error(t('plant.err.record'));
+    const id = this.nextId('w'), phase = cleanPhase(p.phase) || 1;
+    this.ensurePhase(phase);
+    if (!Array.isArray(this._s.plant)) this._s.plant = [];
+    this._s.plant.push({ id, kind: rec.kind, rec, phase });
+    return { id, ...this.syncPlant(id, gens) };
+  }
+  /** Replaces a plant record and makes its members again (see syncPlant). */
+  updatePlant(id, recIn, gens = []) {
+    const i = (this._s.plant || []).findIndex((x) => x.id === id);
+    if (i < 0) throw new Error(t('plant.err.gone'));
+    const rec = plantClean(recIn);
+    if (!rec || rec.kind !== this._s.plant[i].kind) throw new Error(t('plant.err.record'));
+    this._s.plant[i] = { ...this._s.plant[i], rec };
+    return this.syncPlant(id, gens);
+  }
+  /** Takes a plant record, its members (and their connections) away. */
+  removePlant(id) {
+    const pre = id + ':', gone = this._s.members.filter((m) => m.gen && m.gen.startsWith(pre)).map((m) => m.id);
+    if (gone.length) this.removeMembers(gone);
+    this._s.plant = (this._s.plant || []).filter((x) => x.id !== id);
+  }
+  /** Detach one generated member from its record: it stays as an ordinary member the person owns; regeneration no longer touches that key. */
+  detachMember(memberId) {
+    const m = this._mem(memberId);
+    if (!m || !m.gen) return false;
+    const [pid, key] = [m.gen.slice(0, m.gen.indexOf(':')), m.gen.slice(m.gen.indexOf(':') + 1)];
+    const e = (this._s.plant || []).find((x) => x.id === pid);
+    if (e) e.detached = [...new Set([...(e.detached || []), key])];
+    delete m.gen;
+    this.keys.add('e:members:' + memberId);
+    return true;
+  }
+
   addBolt(b) {
     const c = cleanBolt(b);
     if (!c) throw new Error(t('model.err.bolt'));
@@ -740,6 +874,42 @@ function checkMember(m, custom) {
   m.rotation = ((m.rotation % 360) + 360) % 360;
   const dx = m.end[0] - m.start[0], dy = m.end[1] - m.start[1], dz = m.end[2] - m.start[2];
   if (Math.hypot(dx, dy, dz) < 1) throw new Error(t('model.err.same-points'));
+  if (m.outline) shapeMember(m, custom);
+}
+/** FX.852: the optional shaped-plate and assembly fields of an untrusted member. */
+function shapeFields(mem, src) {
+  if (src.outline && mem.type === 'plate') mem.outline = src.outline;
+  if (typeof src.attach === 'string' && /^[a-z]\d+$/.test(src.attach) && src.attach !== mem.id) mem.attach = src.attach;
+  const w = Number(src.weld);
+  if (w > 0 && w <= 100) mem.weld = w;
+  if (src.asmAs === 'beam' || src.asmAs === 'column') mem.asmAs = src.asmAs;
+  if (['web', 'top', 'bottom'].includes(src.role)) mem.role = src.role;
+  if (src.noLift === true) mem.noLift = true;   // FX.1099: left out of the erection plan
+  const b = src.builtup && cleanBuiltup(src.builtup);
+  if (b && b.ok) mem.builtup = b.spec;
+}
+/**
+ * FX.852: a plate with an outline is checked and its line and width are made the outline's box (holes keep their place on the
+ * steel). A rectangle that fills the box is stored as an ordinary plate.
+ */
+function shapeMember(m, custom) {
+  if (m.type !== 'plate') { delete m.outline; return; }
+  const c = cleanOutline(m.outline);
+  if (c.error) throw new Error(t('plate.err.' + c.error));
+  const prof = getProfile(m.profile, custom);
+  if (!prof || prof.kind !== 'PL') throw new Error(t('plate.err.profile'));
+  const fit = fitOutline(c.outline);
+  const f = frame(m.start, m.end, m.rotation);
+  const r3 = (v) => Math.round(v * 1000) / 1000 + 0;
+  const start = add(add(m.start, mul(f.x, fit.dx)), mul(f.u, fit.dy)), end = add(start, mul(f.x, fit.L));
+  const name = plateName(prof.t, fit.w);
+  if (!(fit.L >= 1) || !getProfile(name, custom)) throw new Error(t('plate.err.size'));
+  const moved = Math.abs(fit.dx) > 0 || Math.abs(fit.dy) > 0 || Math.abs(f.len - fit.L) > 0.002;
+  if (moved) { m.start = start.map(r3); m.end = end.map(r3); }
+  if ((fit.dx || fit.dy) && m.holes) m.holes = m.holes.map((h) => ({ ...h, x: r3(h.x - fit.dx), y: r3(h.y - fit.dy) }));
+  m.profile = name;
+  m.position = m.position || 'middle';
+  if (isRectangle(fit.outline, fit.L, fit.w)) delete m.outline; else m.outline = fit.outline;
 }
 export function cleanText(s, max) {
   return String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, max);
@@ -773,6 +943,65 @@ function cleanIssue(x) {
 }
 /** Manafe3 (F1 step 4): a member id as m3weldTo holds it ('m' + digits), or null. */
 function weldId(v) { const s = typeof v === 'string' ? v.trim() : ''; return /^m\d{1,17}$/.test(s) ? s : null; }
+/**
+ * 0.12: a part an add-on importer read (api.files.importer on this app, e.g. Steel shop files; asked from detailcraft.js openFile).
+ * got = { name, members: [{ type, profile, fallback?, material, name, length, holes: [{face, x, y, d}], cuts: [cope] }], notes: [text] }.
+ * `fallback` is a custom profile (addProfile) for a profile name the catalogue does not know. The members stand end to end along x, 1 m apart.
+ * → { model, dropped, losses } with `dropped` = how many holes and cuts the model refused, and `losses` = what was not kept as the file
+ * had it, by reason: [{ code, n }] (importLossCode; nothing dropped or changed silently). Throws a plain message when a member cannot be made.
+ */
+export function modelFromImport(got) {
+  const m = new Model(emptyState(cleanText(got && got.name, 60) || undefined));
+  let dropped = 0, x0 = 0;
+  const drawn = new Set();
+  const lost = new Map();
+  const lose = (code) => lost.set(code, (lost.get(code) || 0) + 1);
+  m.change('import', (tx) => {
+    for (const p of (got && got.members) || []) {
+      let profile = String(p.profile || '');
+      if (!getProfile(profile, m.state.profiles)) {
+        if (!p.fallback) throw new Error(t('model.err.profile-unknown', { name: profile }));
+        tx.addProfile(p.fallback);
+        profile = p.fallback.name;
+      }
+      // FX.852: a plate with its true contour: the outline's box is the part; holes keep their place on the steel
+      let length = Number(p.length), outline = null, off = [0, 0];
+      const pr0 = p.type === 'plate' && p.outline ? getProfile(profile, m.state.profiles) : null;
+      if (pr0) {
+        const c = cleanOutline(p.outline);
+        if (!c.error) { const fit = fitOutline(c.outline); outline = fit.outline; length = fit.L; off = [fit.dx, fit.dy]; profile = plateName(pr0.t, fit.w); drawn.add(p); }
+      }
+      const id = tx.addMember({ type: p.type, profile, material: p.material, name: p.name, start: [x0, 0, 0], end: [x0 + length, 0, 0], ...(outline ? { outline } : {}) });
+      const pr = getProfile(profile, m.state.profiles);
+      const faces = pr?.kind === 'L' ? ['web', 'bottom'] : holeFaces(pr);   // an angle's legs take holes from files and connections, not from the hole tool
+      for (const h of p.holes || []) {
+        if (h && !faces.includes(h.face)) { dropped++; lose('hole-face'); continue; }   // e.g. a flange (u, o) hole on a plate: kept, it drew nowhere
+        try { tx.addHole(id, { ...h, x: Number(h.x) - off[0], y: Number(h.y) - off[1] }); if (h && (h.slot || h.run)) lose('hole-slot'); } catch { dropped++; lose(importLossCode('hole', h)); }
+      }
+      for (const c of p.cuts || []) { try { tx.addCut(id, c); } catch { dropped++; lose(importLossCode('cut', c)); } }
+      x0 += length + 1000;
+    }
+  });
+  m.state = m.state;   // the import is the starting point: no undo step back to an empty model
+  // FX.852: the notes that said a contour was lost, for the parts whose contour came in
+  const kept = new Set([...drawn].map((p) => p.contourNote).filter(Boolean));
+  return { model: m, dropped, notes: ((got && got.notes) || []).filter((n) => !kept.has(n)), losses: [...lost].map(([code, n]) => ({ code, n })) };
+}
+/**
+ * Why an imported hole or cut was not kept (cleanHole / cleanCut said no): the code of its message, 'import.loss.<code>' in the language
+ * files. A hole with a slot run is kept as a round hole and reported as 'hole-slot' by modelFromImport (the model has no slots yet).
+ */
+export function importLossCode(what, v) {
+  if (what === 'cut') return v && v.kind && v.kind !== 'cope' ? 'cut-kind' : 'cut-other';
+  if (!v || !['web', 'top', 'bottom', 'plate'].includes(v.face)) return 'hole-face';
+  const d = Number(v.d);
+  if (d === 0) return 'hole-mark';
+  return 'hole-size';
+}
+/** The losses of modelFromImport as one line of text (empty when nothing was lost). */
+export function importLossText(losses) {
+  return (losses || []).length ? t('import.loss.lead', { list: losses.map((l) => t('import.loss.' + l.code, { n: l.n })).join('; ') }) : '';
+}
 function cleanHole(h) {
   if (!h || !['web', 'top', 'bottom', 'plate'].includes(h.face)) return null;
   const x = Number(h.x), y = Number(h.y), d = Number(h.d);
@@ -804,7 +1033,7 @@ export function readModel(text) {
   try { j = typeof text === 'string' ? JSON.parse(text) : text; } catch { throw new Error(t('model.err.not-json')); }
   if (!j || j.format !== FORMAT) throw new Error(t('model.err.not-model'));
   if (!Number.isInteger(j.version) || j.version < 1) throw new Error(t('model.err.no-version'));
-  if (j.version > VERSION) throw new Error(t('model.err.newer', { version: j.version }));
+  if (j.version > VERSION_RULES) throw new Error(t('model.err.newer', { version: j.version }));
   const warnings = [];
   const s = emptyState(cleanText(j.name, 80) || t('model.name.untitled'));
   const gl = (arr) => (Array.isArray(arr) ? arr : []).slice(0, 60).map((g) => { const o = { label: cleanText(g?.label, 8), at: Number(g?.at) }; const dp = cleanElevDepth(g?.depth); if (dp !== null) o.depth = dp; return o; }).filter((g) => g.label && Number.isFinite(g.at));   // DC.132: depth = this elevation's own depth
@@ -816,6 +1045,7 @@ export function readModel(text) {
     const r = cleanCustom(p, { saved: true });
     if (r.ok && !s.profiles.some((x) => x.name.toUpperCase() === r.profile.name.toUpperCase())) s.profiles.push(r.profile); else warnings.push(t('model.warn.profile'));
   }
+  const plantIds = new Set((Array.isArray(j.plant) ? j.plant : []).map((x) => String(x?.id || '')));   // 0.13 FX.745: a member keeps its `gen` tag only while the record it names is in this file (a paste brings none)
   const ids = new Set();
   const uid = (id, prefix) => { let v = cleanText(id, 20); if (!/^[a-z]\d+$/.test(v) || ids.has(v)) v = prefix + (100000 + ids.size); ids.add(v); return v; };
   let dropped = 0;
@@ -831,17 +1061,21 @@ export function readModel(text) {
       };
       if (m.panel) mem.panel = cleanText(m.panel, 40);
       if (m.bu) mem.bu = m.bu;   // Manafe3: built-up member, checked by checkMember (a bad one is dropped with the others)
-      if (m.gen) mem.gen = cleanText(m.gen, 20);   // Manafe3: generated by 'PEB building'
+      if (typeof m.gen === 'string' && (plantIds.has(m.gen.split(':')[0]) || /^peb(:|$)/.test(m.gen))) mem.gen = cleanText(m.gen, 60);   // 0.13 FX.745; Manafe3: and 'PEB building' tags ('peb', 'peb:<id>')
       if (m.m3role) mem.m3role = cleanText(m.m3role, 20);   // Manafe3 (field fix 16): the generator's role (flange_brace, rafter …)
       if (weldId(m.m3weldTo)) mem.m3weldTo = weldId(m.m3weldTo);   // Manafe3 (F1 step 4): a link to a member not in the file stays (build.js: loose, with a problem)
       if (m.m3nd === true) mem.m3nd = true;   // Manafe3 (F1 step 6)
       if (cleanSpl(m.m3spl)) mem.m3spl = cleanSpl(m.m3spl);   // Manafe3 (F2 #6)
+      shapeFields(mem, m);   // FX.852
       checkMember(mem, s.profiles);
       s.members.push(mem);
     } catch { dropped++; }
   }
   if (dropped) warnings.push(t('model.warn.members', { n: dropped }));
   const memberIds = new Set(s.members.map((m) => m.id));
+  // FX.852: an assembly link must name a member of this file that is not itself welded to another
+  const heads = new Map(s.members.map((m) => [m.id, m]));
+  for (const m of s.members) if (m.attach && (!heads.has(m.attach) || heads.get(m.attach).attach)) { delete m.attach; delete m.weld; delete m.role; }
   let droppedC = 0;
   for (const c of (Array.isArray(j.connections) ? j.connections : []).slice(0, 20000)) {
     const base = DEFAULTS_OF[c?.type] || null;
@@ -852,6 +1086,11 @@ export function readModel(text) {
       if (v === undefined) continue;
       if (typeof base[k] === 'number') { const n = Number(v); if (Number.isFinite(n) && n >= 0 && n <= 10000) params[k] = n; }
       else params[k] = cleanText(v, 30) || base[k];
+    }
+    for (const [k, d] of Object.entries(EN_EXTRA[c.type] || {})) {   // 0.13 FX.745: kept only when the file has them
+      const v = c.params?.[k];
+      if (v === undefined) continue;
+      if (typeof d === 'number') { const n = Number(v); if (Number.isFinite(n) && n >= 0 && n <= 10000) params[k] = n; } else params[k] = cleanText(v, 30);
     }
     const conn = c.type === 'splice' ? { id: uid(c.id, 'j'), type: 'splice', a: c.a, aEnd: c.aEnd === 'start' ? 'start' : 'end', b: c.b, params }
       : c.type === 'gusset' ? { id: uid(c.id, 'j'), type: 'gusset', brace: c.brace, end: c.end === 'start' ? 'start' : 'end', support: c.support, params }
@@ -872,6 +1111,14 @@ export function readModel(text) {
     const r = cleanStair(x);
     if (r.ok) s.stairs.push({ id: uid(x.id, 's'), ...r.stair, phase: cleanPhase(x.phase) || 1 }); else warnings.push(t('model.warn.stair', { name: r.error }));
   }
+  for (const x of (Array.isArray(j.plant) ? j.plant : []).slice(0, 2000)) {   // 0.13 FX.745: plant steel records (plantsteel/plantsteel.js checks every field); the key exists only when there is one
+    const rec = plantClean(x?.rec);
+    if (!rec) { warnings.push(t('model.warn.plant')); continue; }
+    const det = Array.isArray(x.detached) ? x.detached.slice(0, 5000).map((k) => cleanText(k, 40)).filter(Boolean) : [];
+    const id = uid(x.id, 'w');
+    if (!s.plant) s.plant = [];
+    s.plant.push({ id, kind: rec.kind, rec, phase: cleanPhase(x.phase) || 1, ...(det.length ? { detached: det } : {}) });
+  }
   const rc = cleanRc(j.rc, uid);   // 0.9 RC.1: reinforced concrete elements and loose bars (rc-detail.js)
   if (rc) { warnings.push(...rc.warnings); delete rc.warnings; if (j.rc?.touched) rc.touched = true; s.rc = rc; }
   // phases: the file's list (numbers 1–999, names ≤ 40, no repeats), plus any a member or footing names
@@ -882,6 +1129,9 @@ export function readModel(text) {
   }
   s.phases = withUsedPhases(ph.length ? ph : [{ n: 1, name: '' }], s);
   s.numbering = { perPhase: j.numbering?.perPhase !== false };
+  s.connTemplates = [];   // 0.14 MW.502
+  for (const x of (Array.isArray(j.connTemplates) ? j.connTemplates : []).slice(0, MAX_TEMPLATES)) { const c = cleanTemplate(x); if (c) s.connTemplates = withTemplate(s.connTemplates, { ...c, id: uid(x.id, 't') }); }
+  if (!s.connTemplates.length) delete s.connTemplates;
   s.issues = (Array.isArray(j.issues) ? j.issues : []).slice(0, 20000).map(cleanIssue).filter(Boolean);
   if (typeof j.regs === 'string' && j.regs.length < 2e5) s.regs = j.regs;   // 0.8 REG.1 step 4: the model's own regulation ticks (JSON text, add-on regs)
   const pa = cleanAcceptedDc(j.problems?.accepted);   // 0.7.1 → 0.8: accepted problems (docs/0.8-PROBLEMS-SPEC.md § File)

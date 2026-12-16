@@ -26,7 +26,7 @@ const ok = (c, m, x) => { if (c) pass++; else { fail++; console.log('FAIL ' + m 
 
 const { apply, OFF_LAYOUTS } = await import(pathToFileURL(path.join(ROOT, 'tools/manafe3-rebrand.mjs')).href);
 /** Styles upstream's own page ships disabled (0.12.1: Simple), after the nine of OFF_LAYOUTS. */
-const UP_OFF = ['simple-detailcraft'];
+const UP_OFF = [];   // 0.14.2 merge: upstream ships Simple enabled (value 'simple'); it is in OFF_LAYOUTS now
 const F = await import(pathToFileURL(path.join(ROOT, 'devshell/site/assets/js/app-workspace-format.js')).href);
 
 /** The page's styles: [{ value, disabled, off, name, note }] and its built-in layouts. */
@@ -49,27 +49,28 @@ const page = fs.readFileSync(path.join(ROOT, 'devshell/index.html'), 'utf8');
 {
   const { cfg, out } = styles(page);
   ok(out.length === 13, 'Settings › Layout lists 13 styles (0.12.1 adds Simple)', out.map((s) => s.value));
+  // 0.14.2 merge (2026-12-16): upstream now SHIPS every layout file (cc-workspace layouts lists all 13); Manafe3 keeps the ten
+  // off until the user has checked the PEB menus in each of them in the browser (tools/manafe3-rebrand.mjs OFF_LAYOUTS)
   ok(problems(page).length === 0, 'every enabled style is Classic or a layout with its file; the others are disabled with "(not in Manafe3 yet)"', problems(page));
   const enabled = out.filter((s) => !s.disabled).map((s) => s.value);
   ok(JSON.stringify(enabled) === JSON.stringify(['standard', 'docked', 'toolbox']), 'enabled: Classic, Ribbon and project browser, Toolbox and info box', enabled);
-  ok(JSON.stringify(out.filter((s) => s.disabled).map((s) => s.value)) === JSON.stringify([...OFF_LAYOUTS, ...UP_OFF]), 'disabled: the nine of OFF_LAYOUTS (AutoRev, Duncan, Vector, Sketch, Multi-view, PRO-cad1–4) + Simple (disabled by upstream)');
+  ok(JSON.stringify(out.filter((s) => s.disabled).map((s) => s.value)) === JSON.stringify([...OFF_LAYOUTS, ...UP_OFF]), 'disabled: the ten of OFF_LAYOUTS (AutoRev, Duncan, Vector, Sketch, Multi-view, PRO-cad1–4, Simple)');
   const files = new Set(fs.readdirSync(path.join(ROOT, 'devshell/site/assets/workspaces')).map((f) => f.replace(/\.ccworkspace\.json$/, '')));
-  ok((cfg.layouts || []).every((id) => files.has(id)) && OFF_LAYOUTS.every((id) => !files.has(id) && !(cfg.layouts || []).includes(id)),
-    'each built-in layout of the page has its file; none of the nine has one', [cfg.layouts, [...files]]);
+  ok((cfg.layouts || []).every((id) => files.has(id)) && OFF_LAYOUTS.every((id) => files.has(id) && (cfg.layouts || []).includes(id)),
+    'each built-in layout of the page has its file; since 0.14.2 the ten off ones have theirs too (off by choice, not for want of a file)', [cfg.layouts, [...files]]);
   ok(styles(page).out.find((s) => s.value === 'autorev').name === 'AutoRev', 'the AutoRev label keeps its name');
 }
 
 // ---- 2. the rebrand step on upstream 0.12.1's page --------------------------------------------------------------------------
 {
   let up = null;
-  try { up = execFileSync('git', ['show', 'detailcraft-v0.12.1:devshell/index.html'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'ignore'] }); } catch { /* a shallow clone */ }
-  if (!up) console.log('SKIP part 2: upstream 0.12.1 (tag detailcraft-v0.12.1) is not in this clone');
+  try { up = execFileSync('git', ['show', 'detailcraft-v0.14.2:devshell/index.html'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'ignore'] }); } catch { /* a shallow clone */ }
+  if (!up) console.log('SKIP part 2: upstream 0.14.2 (tag detailcraft-v0.14.2) is not in this clone');
   else {
-    const p = problems(up);
-    ok(p.length === 9 + UP_OFF.length && OFF_LAYOUTS.every((id) => p.includes('enabled with no layout file: ' + id)) && UP_OFF.every((id) => p.includes('disabled without "(not in Manafe3 yet)": ' + id)),
-      'negative control: upstream 0.12.1\'s page has the nine styles enabled with no layout file (and Simple with upstream\'s note)', p);
+    const upOn = styles(up).out.filter((s) => !s.disabled).map((s) => s.value);
+    ok(OFF_LAYOUTS.every((id) => upOn.includes(id)), 'negative control: upstream 0.14.2\'s page has all ten of OFF_LAYOUTS enabled', upOn);
     const done = apply(up);
-    ok(problems(done).length === 0 && styles(done).out.filter((s) => s.disabled).length === 10, 'the rebrand step disables the nine on upstream\'s page (10 with Simple, off upstream)', problems(done));
+    ok(problems(done).length === 0 && styles(done).out.filter((s) => s.disabled).length === 10, 'the rebrand step disables the ten on upstream\'s page', problems(done));
     ok(apply(done) === done, 'the rebrand step is idempotent');
     const strip = (h) => h.replace(/<script type="application\/json" id="cc-lang">[\s\S]*?<\/script>/, '');
     ok(styles(done).out.map((s) => s.value + s.disabled).join() === styles(page).out.map((s) => s.value + s.disabled).join() && strip(done).includes('value="pro-cad2" disabled'),

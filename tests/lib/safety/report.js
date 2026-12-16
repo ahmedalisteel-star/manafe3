@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /** report.js — the safety file's tables as CSV and one report page as Markdown (0.12 EC.22). DOM-free. Formula-looking cells get a leading quote. */
 import { msg } from './messages.js';
-const cell = (v) => { let s = v === null || v === undefined ? '' : String(v); if (/^[=+\-@\t\r]/.test(s) && !/^-?\d/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+const cell = (v) => { let s = v === null || v === undefined ? '' : String(v); if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+([.,]\d+)?([eE][+-]?\d+)?$/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
 export const csv = (rows) => rows.map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
 const n = (v, sig = 6) => (v === null || v === undefined || !Number.isFinite(v) ? '' : Number(v.toPrecision(sig)));
 const FIT = 1e-9;
@@ -79,4 +79,4 @@ function extraMd(p, res, o) {
 /** The handbook parts count (0.12 EC.22.2) as CSV. */
 export const mil217Csv = (r) => csv([[msg('safety.csv.reference'), msg('safety.csv.part-class-or-your-own-rate'), msg('safety.csv.quantity'), msg('safety.csv.quality'), msg('safety.csv.generic-rate-per-million-hours'), msg('safety.csv.quality-factor'), msg('safety.csv.rate-used-per-million-hours'), msg('safety.csv.source'), msg('safety.csv.share')],
   ...r.rows.map((x) => [x.ref, x.cls || '', x.qty, x.quality || '', x.lambdaG ?? '', x.piQ ?? '', x.lambda === null ? '' : n(x.lambda, 8), x.source === 'yours' ? msg('safety.csv.own-rate') : x.source === 'handbook' ? msg('safety.csv.handbook-source') : '', x.share === null ? '' : n(x.share, 6)]),
-  [], [msg('safety.csv.environment'), r.env], [msg('safety.csv.total-failures-per-million-hours'), n(r.total, 10)], [msg('safety.csv.total-fit'), n(r.fit, 10)], [msg('safety.csv.mtbf-hours'), n(r.mtbf, 10)], [msg('safety.csv.source'), msg('safety.csv.mil-hdbk-217f-2-december-1991-appendix-a-public-domain-rows-for-resistors-and-capacitors-not-compared-with-notice-2')]]);
+  [], [msg('safety.csv.environment'), r.env], [msg('safety.csv.total-failures-per-million-hours'), n(r.total, 10)], [msg('safety.csv.total-fit'), n(r.fit, 10)], [msg('safety.csv.mtbf-hours'), n(r.mtbf, 10)], [msg('safety.csv.source'), msg('safety.csv.mil-hdbk-217f-2-appendix-a-source')]]);

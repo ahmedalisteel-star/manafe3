@@ -99,23 +99,165 @@ a:hover { text-decoration-thickness: 2px; }
 .sheet-section { padding-block: clamp(2.5rem, 2rem + 3vw, 5rem); }
 .sheet-section.tight { padding-block: clamp(1.75rem, 1.5rem + 1.5vw, 3rem); }
 
+/* ---------- Dialogs ---------- */
+/* The veil behind an open dialog: ONE look for every dialog, set here and nowhere else (docs/ELEMENTS-TRACKER.md row A7; the owner,
+   2026-12-08: it follows the theme). Do not give a dialog its own ::backdrop rule, in a stylesheet or in a script. The second value is
+   for a browser too old to hand a theme value to ::backdrop: it gets the dark dim. */
+dialog::backdrop { background: var(--dialog-veil, rgb(23 32 43 / .35)); }
+/* A dialog of an app page: its frame, head, body, buttons row and close button (docs/ELEMENTS-TRACKER.md row A7; the owner, 2026-12-08).
+   ONE look, set here. An app's or an add-on's stylesheet gives a dialog its width, its height and its inner layout, and nothing else:
+   never a color, a fill, a border or a corner for the dialog itself, never a padding or a line for its head or its buttons row.
+   - The frame: every <dialog> of an app page. Kept at the weight of the bare element (:where) so a dialog that is deliberately something
+     else (the full-page download dialog, the splash) can still say so with one class.
+   - The head, the body, the buttons row: dlg-head-cc, dlg-body-cc, dlg-foot-cc; each app's old name for the same part is listed beside
+     them. The head holds the title and, at its end, the close button; the buttons row holds its buttons at the end. A NEW dialog uses the
+     three dlg-…-cc classes.
+   - The close button of a head (a button that holds only the x icon): the same small x in every dialog. Its size in a 0.13+ build is the
+     shell's one dialog size (app-shell.css). */
+:where(body.app-shell) dialog { color: var(--ink); background: var(--sheet-2); border: var(--pen-2) solid var(--ink); border-radius: var(--radius); }
+/* The same frame for a PANEL that is not a <dialog> but is drawn like one: the recovery card (it borrows shell-settings), CivilCraft's
+   floating tool panels (div.cv-dialog), and any panel given dlg-cc. Without this line such a panel has no fill and the page shows through
+   it (the owner's picture, 2026-12-08, 23:50 UTC: the recovery card over PartCraft's side panel). The two lines after it keep such a
+   panel's text at the compact size (an open <dialog> is sized by the shell instead, which outweighs them). */
+:is(.dlg-cc, .shell-settings, .cc-dialog, .bc-dialog, .mc-dialog, .tc-dialog, .cv-dialog, .dc-dialog, .pc-dialog) { color: var(--ink); background: var(--sheet-2); border: var(--pen-2) solid var(--ink); border-radius: var(--radius); }
+:is(.dlg-cc, .cc-dialog, .bc-dialog, .mc-dialog, .tc-dialog, .dc-dialog, .pc-dialog), .cv-dialog :is(.cv-dlg-body, .cv-dlg-foot) { font-size: .8125rem; line-height: 1.4; }
+:is(.dlg-cc, .cc-dialog, .bc-dialog, .mc-dialog, .tc-dialog, .dc-dialog, .pc-dialog) :is(label, input, select, textarea) { font-size: .8125rem; }
+:is(.dlg-head-cc, .shell-dlg-head, .cc-plot-head, .mc-dialog-head, .mc-dlg-head, .tc-dialog-head, .cv-dlg-head, .dc-dlg-head, .pc-dialog-head), :is(.dlg-foot-cc, .shell-dlg-foot, .cc-plot-foot, .mc-dialog-foot, .mc-dlg-foot, .tc-dialog-foot, .cv-dlg-foot, .dc-dlg-foot, .pc-dialog-foot) { display: flex; align-items: center; gap: .75rem; padding: .65rem 1rem; }
+:is(.dlg-head-cc, .shell-dlg-head, .cc-plot-head, .mc-dialog-head, .mc-dlg-head, .tc-dialog-head, .cv-dlg-head, .dc-dlg-head, .pc-dialog-head) { border-bottom: var(--pen-1) solid var(--line); }
+:is(.dlg-head-cc, .shell-dlg-head, .cc-plot-head, .mc-dialog-head, .mc-dlg-head, .tc-dialog-head, .cv-dlg-head, .dc-dlg-head, .pc-dialog-head) > :is(h1, h2, h3, h4, [class$="-h"]) { margin: 0; }
+.dlg-head-cc { justify-content: space-between; }
+:is(.dlg-foot-cc, .shell-dlg-foot, .cc-plot-foot, .mc-dialog-foot, .mc-dlg-foot, .tc-dialog-foot, .cv-dlg-foot, .dc-dlg-foot, .pc-dialog-foot) { justify-content: flex-end; flex-wrap: wrap; border-top: var(--pen-1) solid var(--line); }
+:is(.dlg-body-cc, .shell-dlg-body, .mc-dialog-text, .mc-dlg-body, .cv-dlg-body, .pc-dialog-text) { padding: .9rem 1rem; }
+body.app-shell :is(dialog, .dlg-cc, .shell-settings, .cc-dialog, .bc-dialog, .mc-dialog, .tc-dialog, .cv-dialog, .dc-dialog, .pc-dialog) [class*="-head"] button:has(> .bi-x-lg:only-child, > .bi-x:only-child) { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 1.5rem; height: 1.5rem; min-width: 1.5rem; min-height: 1.5rem; padding: 0; margin: 0 -.25rem 0 auto; font-size: .8125rem; line-height: 1; color: var(--ink); background: transparent; border: var(--pen-1) solid transparent; border-radius: var(--radius); cursor: pointer; }
+body.app-shell :is(dialog, .dlg-cc, .shell-settings, .cc-dialog, .bc-dialog, .mc-dialog, .tc-dialog, .cv-dialog, .dc-dialog, .pc-dialog) [class*="-head"] button:has(> .bi-x-lg:only-child, > .bi-x:only-child):hover { border-color: var(--line); background: var(--sheet); }
+body.app-shell :is(dialog, .dlg-cc, .shell-settings, .cc-dialog, .bc-dialog, .mc-dialog, .tc-dialog, .cv-dialog, .dc-dialog, .pc-dialog) [class*="-head"] button:has(> .bi-x-lg:only-child, > .bi-x:only-child) > .bi { font-size: .8125rem; line-height: 1; }
+@media (pointer: coarse) { body.app-shell :is(dialog, .dlg-cc, .shell-settings, .cc-dialog, .bc-dialog, .mc-dialog, .tc-dialog, .cv-dialog, .dc-dialog, .pc-dialog) [class*="-head"] button:has(> .bi-x-lg:only-child, > .bi-x:only-child) { width: 2.25rem; height: 2.25rem; min-width: 2.25rem; min-height: 2.25rem; } }
+/* A text field or a dropdown of an app (the owner, 2026-12-08: one look for fields too). ONE definition: field-cc, and each app's old
+   name for it (cc-input, cc-select and the like). An app's stylesheet places a field (its width in a row) and nothing else: never a color,
+   a fill, a border, a corner or a focus look. The website's form field (select-cc, form-control, form-select: the tall one, further down)
+   takes the same fill and frame inside an app page; its size there is its place's. field-cc sets the look only, never a width (so do input-cc, shell-input and shell-select, three names that were in use with no definition). Under a layout the side areas recolor every field
+   (app-workspace.css), and in a dialog the one dialog size sets its height (app-shell.css). */
+:is(.field-cc, .input-cc, .shell-input, .shell-select, .cc-input, .cc-select, .bc-input, .bc-select, .mc-input, .mc-select, .tc-input, .tc-select, .cv-input, .cv-select, .dc-input, .dc-select, .pc-input, .pc-select) { font: inherit; font-size: .8125rem; font-weight: 500; color: var(--ink); background: var(--sheet); border: var(--pen-1) solid var(--line); border-radius: var(--radius); padding: .2rem .4rem; font-variant-numeric: tabular-nums; }
+:is(.cc-input, .cc-select, .bc-input, .bc-select, .mc-input, .mc-select, .tc-input, .tc-select, .cv-input, .cv-select, .dc-input, .dc-select, .pc-input, .pc-select) { width: 100%; min-width: 0; }   /* the old names fill their row, as they always did; field-cc alone keeps its own width */
+:is(.field-cc, .input-cc, .shell-input, .shell-select, .cc-input, .cc-select, .bc-input, .bc-select, .mc-input, .mc-select, .tc-input, .tc-select, .cv-input, .cv-select, .dc-input, .dc-select, .pc-input, .pc-select):focus { outline: var(--pen-2) solid var(--btn, var(--action)); outline-offset: 0; border-color: var(--btn, var(--action)); }
+:is(.field-cc, .input-cc, .shell-input, .shell-select, .cc-input, .cc-select, .bc-input, .bc-select, .mc-input, .mc-select, .tc-input, .tc-select, .cv-input, .cv-select, .dc-input, .dc-select, .pc-input, .pc-select):disabled { color: var(--ink-2); background: transparent; cursor: not-allowed; }
+:is(.field-cc, .input-cc, .shell-input, .shell-select, .cc-input, .cc-select, .bc-input, .bc-select, .mc-input, .mc-select, .tc-input, .tc-select, .cv-input, .cv-select, .dc-input, .dc-select, .pc-input, .pc-select):is(.is-invalid, [aria-invalid="true"]) { border-color: var(--layer-red); }
+:is(.field-cc, .input-cc, .shell-input, .shell-select, .cc-input, .cc-select, .bc-input, .bc-select, .mc-input, .mc-select, .tc-input, .tc-select, .cv-input, .cv-select, .dc-input, .dc-select, .pc-input, .pc-select)::placeholder { color: var(--placeholder); opacity: 1; }
+
+
 /* ---------- Buttons ---------- */
+/* Whose button (docs/ELEMENTS-TRACKER.md row A8; the owner, 2026-12-08). A button that BELONGS TO THE APP takes the app's own color: its side
+   panels, its bars, its own dialogs. A HELPER's button is the site's blue, so it reads as "not the program itself": an add-on's panel, the
+   start card and the other start-up cards, the tour, Help, About, Settings, the problems panel, anything that takes you out of the app.
+   --btn is that color. Every button rule below reads it and falls back to the site's blue (the website never sets --btn).
+   - The app's page body (main) and its panels window are the app's. An app names its OWN dialogs in one line of its stylesheet:
+     `:is(.xx-dialog, …) { --btn: var(--layer); }`, or marks an element data-app-own.
+   - Inside those, an add-on's containers and the start card are helpers again; mark any other helper data-helper.
+   Do NOT color a button for a place (color, background, border color): bin/test-ui-rules.mjs section 9 fails on it. */
+body.app-shell :is(main, [data-app-own]), body.app-shell.shell-pw { --btn: var(--layer, var(--action)); }
+body.app-shell :is(.shell-addon-section, .shell-addon-palette, .ws-dock-addon, .shell-pw-bar, .ccp, [data-hint], [data-helper]) { --btn: var(--action); }
 .btn-plot, .btn-line, .btn-primary, .btn-outline-primary, .btn-outline-secondary {
   display: inline-flex; align-items: center; justify-content: center; gap: .5rem;
   font-family: var(--font); font-weight: 700; font-size: var(--fs-base); font-stretch: 105%;
   line-height: 1.2; padding: .8rem 1.25rem; min-height: 3rem;
   border-radius: var(--radius); text-decoration: none; cursor: pointer;
-  border: var(--pen-3) solid var(--action);
+  border: var(--pen-3) solid var(--btn, var(--action));
   transition: background-color .15s ease, color .15s ease;
 }
-.btn-plot, .btn-primary { background: var(--action); color: var(--on-action); }
+.btn-plot, .btn-primary { background: var(--btn, var(--action)); color: var(--on-action); }
 .btn-plot:hover, .btn-primary:hover,
 .btn-plot:focus-visible, .btn-primary:focus-visible { background: var(--ink); border-color: var(--ink); color: var(--sheet); }
-.btn-line, .btn-outline-primary { background: transparent; color: var(--action); }
-.btn-line:hover, .btn-outline-primary:hover { background: color-mix(in srgb, var(--action) 10%, transparent); color: var(--action); }
+.btn-line, .btn-outline-primary { background: transparent; color: var(--btn, var(--action)); }
+.btn-line:hover, .btn-outline-primary:hover { background: color-mix(in srgb, var(--btn, var(--action)) 10%, transparent); color: var(--btn, var(--action)); }
 .btn-outline-secondary { background: transparent; color: var(--ink); border-color: var(--line); }
 .btn-outline-secondary:hover { border-color: var(--ink); color: var(--ink); background: transparent; }
-.btn-sm-cc { min-height: 2.5rem; padding: .5rem .9rem; font-size: var(--fs-sm); }
+.btn-sm-cc, .btn-sm-dc { min-height: 2.5rem; padding: .5rem .9rem; font-size: var(--fs-sm); }   /* btn-sm-dc: DetailCraft's old name for the same button (about 80 places in its code) */
+/* The compact button of the apps (docs/ELEMENTS-TRACKER.md row A8; the owner, 2026-12-08). An app has TWO small sizes and no others: the
+   ordinary small button above (40 px tall, 15 px text) and the compact one, the size of a dialog's controls (24 px tall, 12 px text; inside
+   a dialog app-shell.css sets that same size and scales it with the layout density). Compact is a mouse size: on a touch screen a small
+   button is 40 px tall everywhere: there a compact button is the ordinary small one (second block). New code gives a button the class
+   btn-xs-cc. The places listed after it had a size of their own until now; do NOT give a bar, a panel or a dialog a button size of its own
+   again. (BimCraft's place bar keeps its fields and buttons at one height with --bc-bar-h, which is set to these same numbers.) */
+@media (pointer: fine) {
+  body.app-shell .btn-xs-cc,
+  body.app-shell :is(.cc-cmpbar, .ccp-v2, .mc-scene-nav, .tc-cmpbar, .tc-cabar, .tc-learn, .tc-learnbar) .btn-sm-cc,
+  body.app-shell :is(.ws-palettes, .shell-pw-bar, .mc-areabar) :is(.btn-line, .btn-plot),
+  body.app-shell .shell-addon-section :is(.btn-line, .btn-plot, .btn-sm-cc):not(.shell-x) { min-height: 1.5rem; padding: .15rem .6rem; font-size: .75rem; line-height: 1.2; border-width: var(--pen-1, 1px); }
+}
+@media (pointer: coarse) {
+  body.app-shell .btn-xs-cc,
+  body.app-shell :is(.ws-palettes, .shell-pw-bar, .mc-areabar) :is(.btn-line, .btn-plot),
+  body.app-shell .shell-addon-section :is(.btn-line, .btn-plot):not(.shell-x) { min-height: 2.5rem; padding: .5rem .9rem; font-size: var(--fs-sm); }
+}
+/* A pressed button (docs/ELEMENTS-TRACKER.md row A8; the owner, 2026-12-08: solid blue). ONE look, keyed on aria-pressed="true", which a
+   toggle sets anyway: an outline or small button fills with the action color, like the filled button; a filled button goes dark, like its
+   hover. The second line keeps the look while the pointer is over it. Do NOT give a bar or a panel a pressed look of its own for a site
+   button; a toggle that sets aria-pressed needs no CSS at all. */
+/* (One choice of a set, a button with role="radio", is "on" by aria-checked="true": the same look. Do not add aria-pressed to a radio.) */
+:is(.btn-line, .btn-sm-cc, .btn-xs-cc):is([aria-pressed="true"], [role="radio"][aria-checked="true"]):not(.btn-plot),
+:is(.btn-line, .btn-sm-cc, .btn-xs-cc):is([aria-pressed="true"], [role="radio"][aria-checked="true"]):not(.btn-plot):is(:hover, :focus-visible) { background: var(--btn, var(--action)); border-color: var(--btn, var(--action)); color: var(--on-action); }
+.btn-plot:is([aria-pressed="true"], [role="radio"][aria-checked="true"]) { background: var(--ink); border-color: var(--ink); color: var(--sheet); }
+/* A stop / danger button (row A8; the owner, 2026-12-08: no icon, "a dark stop button", the same in every app; 2026-12-09, on the first
+   version, which was near-black: "not seeing dark danger style buttons"). ONE look: a filled DARK RED with white text, whatever the app's
+   color: the red of the theme darkened by a third, so it reads as danger and is still darker than CadCraft's own red buttons. Add
+   btn-danger to a btn-line or btn-plot button that deletes, removes, discards or stops something ("Delete", "Discard changes", "Stop").
+   Do NOT color a button red, or dark, in a place. */
+.btn-danger { --danger: color-mix(in srgb, var(--layer-red) 66%, #000); background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn-danger:hover, .btn-danger:focus-visible { background: color-mix(in srgb, var(--danger) 80%, #000); border-color: color-mix(in srgb, var(--danger) 80%, #000); color: #fff; }
+/* A card that floats over the page (the recovery card, the start card of a layout) casts ONE shadow (the owner, 2026-12-09: "the Start a
+   part card is also supposed to have dropshadow like Recover"). */
+body.app-shell { --card-shadow: 0 .5rem 2rem rgb(0 0 0 / .3); }
+/* Every app's start card ("Start drawing", "Start a part", …: the element marked data-hint) is such a card, in every layout. The first
+   rule for this named only a layout's own wrapper class, which three apps' cards carry and five do not (the owner's CadCraft picture). */
+body.app-shell main [data-hint] { box-shadow: var(--card-shadow); }
+/* The start card fits its drawing area (the owner, 2026-12-09, a 1280 x 800 touch window: "why are we not responsive"). It never runs
+   past the area: at most the area's height less its own offset and the bar under the drawing, and it scrolls inside past that. Where an
+   app shows its touch keys at the bottom left of the drawing (`cc-touchx-on`), the card ends above them and may use the area's width,
+   so it grows wider instead of taller. An app's stylesheet places the card and gives it a width; never a height. Only a card that is
+   the drawing area's own child is held (its percentages are the area's); a card inside a wrapper of its own is left as the app laid it. */
+body.app-shell main :is(.ws-stage, [data-stage]) > [data-hint] { max-height: calc(100% - 6.5rem); overflow-y: auto; overscroll-behavior: contain; }
+body.app-shell main.cc-touchx-on :is(.ws-stage, [data-stage]) > [data-hint] { max-width: calc(100% - 2rem); max-height: calc(100% - 10.75rem); pointer-events: auto; }
+/* A dialog that builds itself as a padded box with its title first and its buttons last (BimCraft's own dialogs, about 55): the same
+   head and buttons row as every other dialog, drawn on those two children. Its dialogs with real parts carry bc-dlg-parts. */
+.bc-dialog:not(.bc-dlg-parts) > :is(h2, h3):first-child, .bc-dialog:not(.bc-dlg-parts) > form > :is(h2, h3):first-child { margin: -1.1rem -1.25rem .9rem; padding: .65rem 1rem; border-bottom: var(--pen-1) solid var(--line); }
+.bc-dialog:not(.bc-dlg-parts) > :is(.bc-dialog-actions, :last-child:has(> :is(.btn-plot, .btn-line))), .bc-dialog:not(.bc-dlg-parts) > form > :is(.bc-dialog-actions, :last-child:has(> :is(.btn-plot, .btn-line))) { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: .75rem; margin: .9rem -1.25rem -1.1rem; padding: .65rem 1rem; border-top: var(--pen-1) solid var(--line); }
+/* A button that floats over the drawing, outside any bar or panel (the selection filter's "Select: All"): the outline button on the sheet's own
+   fill, so it reads over a model or a drawing. Add btn-over-cc to a btn-line button. (Pressed, it is the pressed look above.) */
+.btn-line.btn-over-cc:not([aria-pressed="true"]) { background: var(--sheet-2); }
+.btn-line.btn-over-cc:not([aria-pressed="true"]):hover { background: color-mix(in srgb, var(--btn, var(--action)) 10%, var(--sheet-2)); }
+/* A button that cannot be pressed now: ONE look, dimmed. Do NOT give a bar or a panel a disabled look of its own for a site button. */
+:is(.btn-plot, .btn-line, .btn-danger):disabled { opacity: .55; cursor: not-allowed; }
+/* A link-button (row A8; the owner, 2026-12-08: no underline). The small text button of a panel's head or a row ("New layer", "Tools"): the
+   button color as text, no frame, no fill, NOT underlined; the underline shows only under the pointer or the keyboard focus. ONE definition:
+   btn-link-cc, and each app's old name for the same thing. An app's stylesheet places it (margins, wrapping) and nothing more. */
+:is(.btn-link-cc, .cc-linkbtn, .bc-linkbtn, .mc-linkbtn, .tc-linkbtn, .cv-linkbtn, .dc-linkbtn, .pc-linkbtn) { appearance: none; margin: 0; padding: 0; border: 0; background: none; font: inherit; font-size: .8125rem; font-weight: 600; color: var(--btn, var(--action)); text-decoration: none; cursor: pointer; }
+:is(.btn-link-cc, .cc-linkbtn, .bc-linkbtn, .mc-linkbtn, .tc-linkbtn, .cv-linkbtn, .dc-linkbtn, .pc-linkbtn):is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: 2px; }
+:is(.btn-link-cc, .cc-linkbtn, .bc-linkbtn, .mc-linkbtn, .tc-linkbtn, .cv-linkbtn, .dc-linkbtn, .pc-linkbtn):focus-visible { outline: var(--pen-2) solid var(--btn, var(--action)); outline-offset: 2px; }
+:is(.btn-link-cc, .cc-linkbtn, .bc-linkbtn, .mc-linkbtn, .tc-linkbtn, .cv-linkbtn, .dc-linkbtn, .pc-linkbtn):disabled { opacity: .55; cursor: not-allowed; text-decoration: none; }
+/* The same, at a weight a RELEASED build's own stylesheet cannot outdo: a released app still carries its own link-button rule (blue,
+   underlined) until its next build, and it loads after this file (the owner on the stage, 2026-12-09: "still has some mismatched styles
+   (links)"). In an app page the link-button is this one, whichever build draws it. */
+body.app-shell :is(.btn-link-cc, .cc-linkbtn, .bc-linkbtn, .mc-linkbtn, .tc-linkbtn, .cv-linkbtn, .dc-linkbtn, .pc-linkbtn) { padding: 0; border: 0; background: none; font-size: .8125rem; font-weight: 600; color: var(--btn, var(--action)); text-decoration: none; }
+body.app-shell :is(.btn-link-cc, .cc-linkbtn, .bc-linkbtn, .mc-linkbtn, .tc-linkbtn, .cv-linkbtn, .dc-linkbtn, .pc-linkbtn):is(:hover, :focus-visible) { text-decoration: underline; text-decoration-thickness: auto; text-underline-offset: 2px; }
+/* A small icon button and its "on" state (the owner, 2026-12-08: a light tint of the button color, no frame). ONE look for the small icon
+   toggles of a panel: nothing at rest, a faint fill under the pointer, a light tint of the button color when on. btn-icon-cc, and the
+   property grid's pg-tool. The place sets its size. Do NOT mark "on" with a frame. */
+:is(.btn-icon-cc, .pg-tool) { color: var(--ink); background: transparent; border: var(--pen-1) solid transparent; border-radius: var(--radius); cursor: pointer; }
+:is(.btn-icon-cc, .pg-tool):hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+:is(.btn-icon-cc, .pg-tool)[aria-pressed="true"], :is(.btn-icon-cc, .pg-tool)[aria-pressed="true"]:hover { background: color-mix(in srgb, var(--btn, var(--action)) 16%, transparent); }
+/* On a touch screen a small icon button is finger-sized like every other small button (40 px; the owner's "40 pixels everywhere"): it
+   measured 26 by 21 px there. Its icon keeps its size; only the target grows. */
+@media (pointer: coarse) { :is(.btn-icon-cc, .pg-tool) { min-width: 2.5rem; min-height: 2.5rem; display: inline-flex; align-items: center; justify-content: center; } }
+:is(.btn-icon-cc, .pg-tool):disabled { opacity: .45; cursor: not-allowed; }
+/* A button on a colored card (docs/ELEMENTS-TRACKER.md row A8; the owner, 2026-12-08: the green card stays). ONE look for every button on
+   it: white on the card's color; the main button white, with the card's color for its text. The colored card is .tour-toast: the tour and
+   its offer, CadCraft's first-drawing tour, ModelCraft's guide. Size: the ordinary small button, with a mouse and on touch; the tour's own
+   button (nh-btn) and ModelCraft's link button are not site buttons, so they get the same numbers in the last line. */
+.tour-toast :is(button, .nh-btn, .btn-line, .btn-plot, .mc-linkbtn, .cc-x, .help-icon) { color: #fff; border-color: rgba(255, 255, 255, .6); background: transparent; }
+.tour-toast :is(button, .nh-btn, .btn-line, .btn-plot, .mc-linkbtn, .cc-x, .help-icon):hover { border-color: #fff; background: rgba(255, 255, 255, .14); }
+.tour-toast :is(.nh-primary, .btn-plot), .tour-toast :is(.nh-primary, .btn-plot):hover { background: #fff; color: #17703A; border-color: #fff; }
+.tour-toast :is(.nh-quiet, .cc-x, .help-icon) { border-color: transparent; }
+.tour-toast :is(.nh-btn, .mc-linkbtn) { min-height: 2.5rem; padding: .5rem .9rem; font-size: var(--fs-sm); }
 .btn-row { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
 
 /* ---------- Navbar ---------- */
@@ -195,7 +337,7 @@ sup.tm { font-size: .5em; font-weight: 500; font-stretch: 100%; letter-spacing: 
 .nav-mobile-panel .sub a { font-weight: 500; }
 .nav-mobile-panel .btn-plot { margin-top: 1rem; width: 100%; }
 
-/* Account menu (signed in) and the "Sign in" link (ACCOUNTS_PUBLIC=1) — desktop; the mobile panel mirrors them. */
+/* Account menu (signed in) and the "Sign in" link — desktop; the mobile panel mirrors them. */
 .nav-acct, .nav-signin { display: none; }
 .nav-acct > summary { border: var(--pen-1) solid var(--line); }
 /* Profile picture or initials (account/avatar.inc). */
@@ -214,6 +356,31 @@ sup.tm { font-size: .5em; font-weight: 500; font-stretch: 100%; letter-spacing: 
 .nav-dd-menu .menu-head.is-supercad { background: color-mix(in srgb, var(--layer-violet) 10%, transparent); }
 .nav-dd-menu .menu-head.is-supercad::before { background: linear-gradient(to right, var(--layer-red) 0 12.5%, var(--layer-orange) 0 25%, var(--layer-ochre) 0 37.5%, var(--layer-green) 0 50%, var(--layer-cyan) 0 62.5%, var(--layer-blue) 0 75%, var(--layer-violet) 0 87.5%, var(--layer-magenta) 0); }
 .nav-products .nav-dd-menu a { padding-left: 1.5rem; }
+.nav-products .nav-dd-menu { overflow: visible; }   /* the apps fly-out sits outside the menu */
+.nav-products .nav-dd-menu > .menu-head:first-child { border-radius: var(--radius) var(--radius) 0 0; }
+.nav-products .nav-dd-menu > .menu-head:first-child::before { border-radius: var(--radius) var(--radius) 0 0; }
+/* The apps submenu (owner 2026-12-03): "Use it in the browser" opens a fly-out of each app on hover or keyboard focus; caret on the right. */
+.nav-sub { position: relative; }
+.nav-sub > a { display: flex !important; align-items: center; gap: .5rem; }
+.nav-sub > a .sub-caret { margin-left: auto; font-size: .625rem; line-height: 1; }
+.nav-sub-menu {
+  display: none; position: absolute; top: -.4rem; left: 100%; min-width: 19rem; z-index: 61; list-style: none; margin: 0 0 0 -.25rem; padding: .4rem 0;
+  background: var(--sheet-2); border: var(--pen-2) solid var(--ink); border-radius: var(--radius); box-shadow: 0 .5rem 1.5rem rgb(0 0 0 / .14);
+}
+.nav-sub:hover > .nav-sub-menu, .nav-sub:focus-within > .nav-sub-menu { display: block; }
+.nav-sub:hover > a, .nav-sub:focus-within > a { background: color-mix(in srgb, var(--action) 10%, transparent); }
+.nav-products .nav-sub-menu a { display: grid; grid-template-columns: auto 1fr; column-gap: .6rem; align-items: center; padding: .45rem 1rem; }
+.sub-dot { width: .7rem; height: .7rem; border-radius: 2px; background: var(--dot, var(--action)); flex: none; }
+.nav-sub-menu .sub-name { font-weight: 600; }
+.nav-sub-menu .sub-role { grid-column: 2; color: var(--ink-2); font-size: var(--fs-sm); font-weight: 400; line-height: 1.25; }
+.nav-sub-menu a[aria-current="page"] .sub-name { text-decoration: underline; text-underline-offset: .25em; }
+/* Touch screens (no hover): the apps are listed open under "Use it in the browser", caret pointing down. */
+@media (hover: none) {
+  .nav-sub > a .sub-caret { transform: rotate(90deg); }
+  .nav-sub-menu { display: block; position: static; min-width: 0; margin: 0; padding: 0 0 .3rem .75rem; border: 0; box-shadow: none; background: none; }
+}
+.nav-mobile-panel .sub-apps { margin: 0 0 .25rem 1rem; }
+.nav-mobile-panel .sub-apps a { display: flex; align-items: center; gap: .6rem; padding: .55rem 0; font-weight: 500; }
 /* Product icons: the CadCraft mark in a ring. CadCraft Studio = a blue ring; SuperCad Studio = its eight-colour ring (as on /apps, .app-wide-mark). */
 .prod-mark { position: relative; flex: none; display: inline-grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: 50%; color: var(--ink); background: var(--action); }
 .prod-mark::before { content: ''; position: absolute; inset: 2.5px; border-radius: 50%; background: var(--sheet-2); }
@@ -244,6 +411,11 @@ sup.tm { font-size: .5em; font-weight: 500; font-stretch: 100%; letter-spacing: 
   .nav-acct { display: block; }
   .nav-signin { display: inline-flex; }
   .nav-mobile { display: none; }
+}
+/* Phones: the Paper / Model switch shows its two icons only (the words stay as each button's title), so the top bar fits the screen and no page scrolls sideways. */
+@media (max-width: 480px) {
+  .space-toggle button:has(> .bi) { font-size: 0; gap: 0; padding-inline: .55rem; }
+  .space-toggle button > .bi { font-size: 1rem; }
 }
 @media (max-width: 420px) {
   .site-nav .nav-inner { gap: .5rem; }
@@ -570,11 +742,41 @@ a.status-chip:hover, a.status-chip:focus-visible { background: var(--ink); color
   padding: .7rem .8rem; min-height: 3rem; line-height: 1.4;
 }
 .form-cc textarea { min-height: 7.5rem; resize: vertical; }
+/* A dropdown's arrow (the owner, 2026-12-08: "the site drawn arrows, but make them respond properly: > = closed state, v = opened state").
+   Drawn here, so it is the same in every browser and in both themes: a small solid arrow at the right end that points RIGHT while the list
+   is closed and DOWN while it is open (:open: a browser that cannot say so keeps the closed arrow). --dd-s is half the arrow's long side,
+   --dd-x its distance from the end: a place that needs the arrow elsewhere sets those two, never the background itself. */
 .select-cc, .form-cc select, .form-select {
-  appearance: none; padding-right: 2.5rem;
+  appearance: none; -webkit-appearance: none; padding-right: 2.5rem; --dd-s: .375rem; --dd-x: 1.0625rem;
+  background-image: linear-gradient(45deg, var(--ink) 50%, transparent 50%), linear-gradient(135deg, var(--ink) 50%, transparent 50%);
+  background-position: right var(--dd-x) top calc(50% - var(--dd-s) / 2), right var(--dd-x) top calc(50% + var(--dd-s) / 2);
+  background-size: var(--dd-s) var(--dd-s); background-repeat: no-repeat;
+}
+:is(.select-cc, .form-cc select, .form-select):open {
   background-image: linear-gradient(45deg, transparent 50%, var(--ink) 50%), linear-gradient(135deg, var(--ink) 50%, transparent 50%);
-  background-position: calc(100% - 1.25rem) 50%, calc(100% - .875rem) 50%;
-  background-size: .375rem .375rem; background-repeat: no-repeat;
+  background-position: right calc(var(--dd-x) + var(--dd-s) / 2) top 50%, right calc(var(--dd-x) - var(--dd-s) / 2) top 50%;
+}
+/* Every dropdown of an APP page takes that arrow, whatever class it has or has not (about 640 showed the browser's own arrow and about 550
+   the drawn one), in the compact size of an app's controls. A list box (multiple, or a size) is not a dropdown. The weight and the
+   !important are deliberate: a place's `background:` or `padding:` must not be able to take the arrow away or put text under it. */
+body.app-shell select:not([multiple], [size]):not([hidden]), body.app-shell select[size="1"]:not([multiple]):not([hidden]) {
+  appearance: none !important; -webkit-appearance: none !important; --dd-s: .25rem; --dd-x: .5rem; padding-inline-end: 1.25rem !important;
+  background-image: linear-gradient(45deg, var(--ink) 50%, transparent 50%), linear-gradient(135deg, var(--ink) 50%, transparent 50%) !important;
+  background-position: right var(--dd-x) top calc(50% - var(--dd-s) / 2), right var(--dd-x) top calc(50% + var(--dd-s) / 2) !important;
+  background-size: var(--dd-s) var(--dd-s) !important; background-repeat: no-repeat !important;
+}
+body.app-shell select:not([multiple], [size]):not([hidden]):open, body.app-shell select[size="1"]:not([multiple]):not([hidden]):open {
+  background-image: linear-gradient(45deg, transparent 50%, var(--ink) 50%), linear-gradient(135deg, var(--ink) 50%, transparent 50%) !important;
+  background-position: right calc(var(--dd-x) + var(--dd-s) / 2) top 50%, right calc(var(--dd-x) - var(--dd-s) / 2) top 50% !important;
+}
+/* a right-to-left language: the arrow sits at the left end and points left while closed */
+html[dir="rtl"] body.app-shell select:not([multiple], [size]):not([hidden]) {
+  background-image: linear-gradient(135deg, transparent 50%, var(--ink) 50%), linear-gradient(45deg, transparent 50%, var(--ink) 50%) !important;
+  background-position: left var(--dd-x) top calc(50% - var(--dd-s) / 2), left var(--dd-x) top calc(50% + var(--dd-s) / 2) !important;
+}
+html[dir="rtl"] body.app-shell select:not([multiple], [size]):not([hidden]):open {
+  background-image: linear-gradient(45deg, transparent 50%, var(--ink) 50%), linear-gradient(135deg, var(--ink) 50%, transparent 50%) !important;
+  background-position: left calc(var(--dd-x) - var(--dd-s) / 2) top 50%, left calc(var(--dd-x) + var(--dd-s) / 2) top 50% !important;
 }
 .form-cc input:focus-visible, .form-cc select:focus-visible, .form-cc textarea:focus-visible, .form-control:focus, .form-select:focus {
   outline: 2px solid var(--action); outline-offset: 1px; border-color: var(--ink); box-shadow: none;
@@ -587,6 +789,10 @@ a.status-chip:hover, a.status-chip:focus-visible { background: var(--ink); color
 .select-cc:has(option.select-placeholder:checked) { color: var(--placeholder); }
 .select-cc option { color: var(--ink); }
 .select-cc option.select-placeholder { color: var(--placeholder); }
+/* The website's form field inside an APP page is the app field: its fill and frame, and its compact size too (it was 3rem tall with wide
+   padding wherever a place had not resized it: 48 px on a touch screen beside 25 px app fields). Same weight as the definition above, so a
+   place that sizes it still can; inside a .form-cc form it stays the website's field. */
+:where(body.app-shell) :is(.select-cc, .form-control, .form-select) { color: var(--ink); background-color: var(--sheet); border: var(--pen-1) solid var(--line); border-radius: var(--radius); min-height: 0; padding: .2rem .4rem; font-size: .8125rem; line-height: 1.4; }
 .form-cc .is-invalid { border-color: var(--layer-red) !important; }
 .field-error { display: block; color: var(--layer-red); font-weight: 600; font-size: var(--fs-sm); margin-top: .35rem; }
 /* Password show/hide eye (account/password-eye.inc + site.js). The input keeps room for it in both states. */
@@ -690,7 +896,7 @@ body:not(.app-shell) > main { flex: 1 0 auto; }
 .tb-community .tb-lang { margin-top: auto; }
 .tb-community > ul, .tb-community > p { margin-bottom: 1rem; }
 /* From 1100px Product's short links need the least room; the spare width goes to Community (owner 2026-11-07). Below that the four columns stay equal. */
-@media (min-width: 1100px) { .tb-links { grid-template-columns: minmax(0, .75fr) minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, .8fr); } }
+@media (min-width: 1100px) { .tb-links { grid-template-columns: minmax(0, .7fr) minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr); } }
 
 /* ---------- Generic list of meta items (never middle-dot strings) ---------- */
 .meta-items { display: flex; flex-wrap: wrap; gap: .4rem 1rem; margin: 0; padding: 0; list-style: none; color: var(--ink-2); font-size: var(--fs-sm); }
@@ -765,7 +971,7 @@ body:not(.app-shell) > main { flex: 1 0 auto; }
 .tb-resources .tb-status { margin-top: auto; padding-top: .45rem; }
 .tb-status .tb-status-ok { color: var(--layer-green); font-size: .85rem; line-height: 1; }   /* shown only while StatusMonitor::allOperational() */
 @media (min-width: 1400px) {
-  .tb-links { grid-template-columns: minmax(0, .75fr) minmax(0, 1fr) minmax(0, 1.55fr) minmax(0, .7fr); }   /* Resources takes the wide share, for its two columns; Community is three short links */
+  .tb-links { grid-template-columns: minmax(0, .7fr) minmax(0, 1fr) minmax(0, 1.45fr) minmax(0, .95fr); }   /* Resources takes the wide share, for its two columns; Community got more room with its fourth link (owner 2026-12-01) */
   .tb-resources ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(4, auto) 1fr; grid-auto-flow: column; column-gap: 1.75rem; }
   .tb-resources .tb-status { grid-column: 1 / -1; grid-row: 5; align-self: end; }
 }
@@ -853,3 +1059,19 @@ body:not(.app-shell) > main { flex: 1 0 auto; }
 .bm-in-menu { display: block; }
 .bm-text { display: inline-flex; align-items: center; gap: .45em; }
 .bm-text[aria-pressed="true"] .bi { color: var(--action); }
+
+/* Header right (owner 2026-12-04): Paper/Model as icons only, a translate icon that jumps to the footer language picker. */
+.space-toggle button:has(> .bi) { width: 2rem; height: 2rem; justify-content: center; padding: 0; }
+.space-toggle button:has(> .bi) > .bi { font-size: 1rem; }
+.nav-lang { display: inline-grid; place-items: center; width: 2rem; height: 2rem; align-self: center; border: var(--pen-1) solid var(--ink); border-radius: var(--radius); color: var(--ink); text-decoration: none; font-size: 1.05rem; }
+.nav-lang:hover { background: var(--ink); color: var(--sheet); }
+.nav-lang:focus-visible { outline: 3px solid var(--action); outline-offset: 2px; }
+#site-lang { scroll-margin-top: 6rem; }
+/* Arriving from the header translate icon: the picker flashes blue and fades back to the page (site.js adds .is-flash each time). */
+#site-lang { border-radius: var(--radius); }
+#site-lang.is-flash { animation: site-lang-flash 2s ease-out; }
+/* A colour fade, no movement, so it plays with reduced motion too (owner 2026-12-04: the outline fallback read as "not doing it"). */
+@keyframes site-lang-flash {
+  0%, 30% { background-color: color-mix(in srgb, var(--action) 28%, var(--sheet)); box-shadow: 0 0 0 .5rem color-mix(in srgb, var(--action) 28%, var(--sheet)); }
+  100% { background-color: transparent; box-shadow: 0 0 0 .5rem transparent; }
+}

@@ -104,6 +104,8 @@ export function pasteInto(tx, clip, offset = [0, 0, 0]) {
   }
   // Manafe3 (F1 step 4): a welded plate copied with its host is welded to the host's copy; copied without it, it has no link (loose)
   for (const m of clip.members) if (m.m3weldTo && ids.has(m.m3weldTo)) tx.updateMember(ids.get(m.id), { m3weldTo: ids.get(m.m3weldTo) });
+  // FX.852: welded-on parts go to the copy of their main part; one copied without it comes in loose
+  for (const m of clip.members) if (m.attach && ids.has(m.attach)) tx.setAttach([ids.get(m.id)], ids.get(m.attach), m.weld || 0);
   for (const c of clip.connections) {
     if (!membersOf(c).every((m) => ids.has(m))) continue;
     const id = c.type === 'splice' ? tx.addConnection({ type: 'splice', a: ids.get(c.a), aEnd: c.aEnd, b: ids.get(c.b), params: c.params })

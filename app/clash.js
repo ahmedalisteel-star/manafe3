@@ -30,6 +30,7 @@
  * The dense pass is OFF by default (option `thin: true`): it opens 378 new clashes on building1-apex and takes 41 s, so it
  * waits for the user's rules (sag-rod holes, lap nesting, item 20) before the app uses it (F2 batch 2, 2026-12-16).
  */
+import { tessellate } from './plate.js';
 import { toLocal, toWorld, clipLoopV } from './geom.js';
 import { membersOf } from './connections.js';
 import { add3 as add, cross3 as cross, dot3 as dot, scale3 as mul, sub3 as sub } from './geom-vec.js';   // shared helpers (0.11 PERF.74; tools/perf/util-copies.mjs)
@@ -46,6 +47,13 @@ export function solids(state, built, phases) {
     if (p.concrete) continue;   // Manafe3 (changed file, field fix 15): a steel profile with a concrete material is not steel
     const w = p.profile.width, d = p.profile.depth;
     const c = add(p.frame.o, add(mul(p.frame.x, p.length / 2), mul(p.frame.v, p.voff)));
+    if (p.outline) {   // FX.852: a shaped plate as a prism of its outline through its thickness: (u, v, x) → (x, u, v) stays right-handed
+      const o = add(p.frame.o, mul(p.frame.v, p.voff - d / 2));
+      out.push({ ref: p.member ? { kind: 'member', id: p.member } : { kind: 'conn', id: p.conn }, id: p.id, kind: 'steel', phase: p.phase || 1, conn: p.conn, member: p.member, stair: null,
+        frame: { o, x: p.frame.v, u: p.frame.x, v: p.frame.u }, L: d, loops: [p.outline.pts, ...(p.outline.inner || [])].map((l) => tessellate(l)), voff: 0, cuts: [], depth: w, lug: false,
+        box: { c, ax: [p.frame.v, p.frame.x, p.frame.u], h: [d / 2, p.length / 2, w / 2] } });
+      continue;
+    }
     out.push({ ref: p.member ? { kind: 'member', id: p.member } : p.stair ? { kind: 'stair', id: p.stair } : { kind: 'conn', id: p.conn }, id: p.id, kind: 'steel', phase: p.phase || 1, conn: p.conn, member: p.member, stair: p.stair || null,
       frame: p.frame, L: p.length, loops: p.profile.loops, voff: p.voff, cuts: p.cuts.filter((k) => k.kind === 'cope'), depth: d, lug: !!p.conn && p.id === p.conn + '.lug', segment: p.segment ?? null, outline: p.profile.kind === 'SPL' ? p.profile.outline : null, thick: p.profile.t, bevelP: p.profile.bevel ? p.profile : null,
       box: { c, ax: [p.frame.x, p.frame.u, p.frame.v], h: [p.length / 2, w / 2, d / 2] } });
@@ -363,6 +371,10 @@ function intended(state, built) {
     if (ids.length === 2) pair(ids[0], ids[1]);
     for (const p of byConn.get(c.id) || []) for (const id of ids) pair(p.id, id);
   }
+  // FX.852: the parts of one welded assembly (a built-up member, an imported one) are meant to meet
+  const welded = new Map();
+  for (const p of built.parts) if (p.member && p.attachTo) { const l = welded.get(p.attachTo); if (l) l.push(p.id); else welded.set(p.attachTo, [p.attachTo, p.id]); }
+  for (const l of welded.values()) for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length; j++) pair(l[i], l[j]);
   return ok;
 }
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 /* SPDX-License-Identifier: Apache-2.0 */
+// lane: browser
 /**
  * browser-elevation.mjs — the ribbon's Elevation and Tile Views (0.10 BT.10, BT.11) in the real page (/lab/bimcraft, headless), in the
  * "Ribbon and project browser" (docked) layout.
@@ -59,7 +60,7 @@ try {
   const view = await inPage((g) => { const inp = window.bimcraftRes.api.host && window.bimcraftViews.api ? null : null; const i = window.bimcraftRes.state && window.bimcraftPlan ? window.bimcraftRes.api.ask?.('sheetInput') : null; const v = (i?.sections || []).find((x) => x.ref === g); return v ? { title: v.title, bounds: v.view.bounds, lines: (v.view.lines || v.view.visible || []).length, keys: Object.keys(v.view) } : null; }, G);
   ok(view && view.title === 'Elevation 1' && view.bounds, 'the sheets have its view, titled "Elevation 1", with something drawn in it', JSON.stringify(view)?.slice(0, 300));
   // the elevation editor
-  await inPage((g) => document.querySelector('[data-pb-elevedit="section:' + g + '"]').click(), G);   // the row's own button (its group may be folded)
+  await inPage((g) => document.querySelector('[data-pb-section="' + g + '"]').click(), G);   // the row's own button (its group may be folded)
   await page.waitForSelector('[data-ev-dialog][open]');
   await page.waitForSelector('[data-ev-wall]', { state: 'attached' });
   const ev = await inPage(() => ({ walls: document.querySelectorAll('[data-ev-wall]').length, levels: document.querySelectorAll('[data-ev-level]').length, title: document.querySelector('[data-ev-dialog] h2, [data-ev-dialog] [data-ev-title]')?.textContent || '' }));
@@ -124,6 +125,24 @@ try {
   await page.keyboard.press('Escape');
   const cmd = await inPage(() => { const c = window.ccInput?.commands; const list = Array.isArray(c) ? c : c ? [...(c.values?.() || Object.values(c))] : []; const x = list.find((k) => k.id === 'build.elevation'); return x ? (x.label || x.id) : null; });
   ok(!!cmd, 'the Elevation command is in the command list for the menu styles', String(cmd));
+  // ---------------------------------------------------------------- MW.276: click a figure in an elevation and type
+  console.log('== Click-and-type figures');
+  await inPage(() => { localStorage.removeItem('bimcraft.tdim'); document.querySelector('[data-model-layout="plan"]').click(); }); await page.waitForTimeout(800); await L.settled();
+  await L.tool('window'); await L.frame(-4000, -5000, 10000, 9000); await planClick(2500, 0); await L.tool('select');
+  const opening = () => inPage(() => window.bimcraftPlan.state.data.openings[0]);
+  await inPage(() => window.bimcraftElevEdit.open('elevation:south')); await page.waitForTimeout(700);
+  await page.locator('[data-ev-opening]').first().scrollIntoViewIfNeeded();
+  await page.locator('[data-ev-opening]').first().click(); await page.waitForTimeout(700);
+  const figs = () => inPage(() => window.bimcraftTempDimViews.list('elev'));
+  let F = await figs();
+  ok(['sill', 'head', 'width', 'height', 'fromstart', 'fromend'].every((k) => F.some((d) => d.id === k)), 'click the window: sill, head, width, height and both wall ends', JSON.stringify(F.map((d) => d.id)));
+  const sill = (await opening()).sill, at = F.find((d) => d.id === 'sill');
+  await page.mouse.click(at.x, at.y); await page.waitForTimeout(300);
+  await page.keyboard.type('1050'); await page.keyboard.press('Enter'); await page.waitForTimeout(900); await L.settled();
+  ok((await opening()).sill === 1050, 'typed 1050: the window\'s sill is at 1050', String((await opening()).sill));
+  await inPage(() => document.querySelector('[data-undo]').click()); await page.waitForTimeout(900); await L.settled();
+  ok((await opening()).sill === sill, 'one Undo restores it', String((await opening()).sill));
+  await inPage(() => window.bimcraftElevEdit.close());
   code = L.done();
 } catch (e) { console.error(e); code = 1; }
 await L.close();
