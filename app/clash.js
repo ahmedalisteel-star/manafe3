@@ -27,6 +27,8 @@
  * 1 mm apart, points every 2 mm round the section and halfway across the material, kept only inside the other's box; a
  * point inside both clashes when its depth in one plus its depth in the other is more than tol (two plates face to face
  * overlapping by d give d; a 2 mm sheet through a 5 mm leg gives up to 3.5). Pairs the samples already find keep their depth.
+ * The dense pass is OFF by default (option `thin: true`): it opens 378 new clashes on building1-apex and takes 41 s, so it
+ * waits for the user's rules (sag-rod holes, lap nesting, item 20) before the app uses it (F2 batch 2, 2026-12-16).
  */
 import { toLocal, toWorld, clipLoopV } from './geom.js';
 import { membersOf } from './connections.js';
@@ -364,7 +366,7 @@ function intended(state, built) {
   return ok;
 }
 
-export function clashCheck(state, built, { tol = 1, phases = null } = {}) {
+export function clashCheck(state, built, { tol = 1, phases = null, thin = false } = {}) {   // Manafe3 (item 19): thin = the dense pass, OFF until the user approves it
   const t0 = Date.now();
   const S = solids(state, built, phases);
   const skip = intended(state, built);
@@ -390,7 +392,7 @@ export function clashCheck(state, built, { tol = 1, phases = null } = {}) {
       }
     }
     // Manafe3 (item 19): a thin element can hide an overlap from the samples: look again, densely, only then
-    if (!best && A.kind === 'steel' && B.kind === 'steel' && Math.min(thinOf(A), thinOf(B)) < 2 * (tol + 1)) {
+    if (thin && !best && A.kind === 'steel' && B.kind === 'steel' && Math.min(thinOf(A), thinOf(B)) < 2 * (tol + 1)) {
       for (const [P, Q] of [[A, B], [B, A]]) { const b2 = thinPass(P, Q, tol); if (b2 && (!best || b2.depth > best.depth)) best = { ...b2, thin: true }; }
     }
     if (best) clashes.push({ a: A.ref, b: B.ref, aPart: A.id, bPart: B.id, depth: Math.round(best.depth * 10) / 10, at: best.at.map((v) => Math.round(v * 10) / 10), kind: A.kind === 'concrete' || B.kind === 'concrete' ? 'concrete' : 'steel', ...(best.thin ? { pass: 'thin' } : {}) });   // Manafe3 (item 19): found by the dense pass

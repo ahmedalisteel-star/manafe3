@@ -29,7 +29,7 @@ const part = (id, prof, s, e, rotation = 0, voff = 0) => {
   const profile = getProfile(prof), f = frame(s, e, rotation);
   return { id, member: id, conn: null, type: 'plate', profile, profileName: profile.name, material: 'S355', frame: f, voff, length: f.len, start: s, end: e, holes: [], cuts: [], phase: 1 };
 };
-const run = (parts) => clashCheck({ connections: [], footings: [] }, { parts, bolts: [] }, { tol: 1 });
+const run = (parts) => clashCheck({ connections: [], footings: [] }, { parts, bolts: [] }, { tol: 1, thin: true });
 const sheet = part('sheet', 'PL2x200', [0, 0, 0], [1000, 0, 0], 90);
 ok(sheet.profile.depth === 2 && Math.abs(Math.abs(sheet.frame.u[2]) - 1) < 1e-9, 'the web: 200 tall (u vertical), 2 thick (v across)', [sheet.frame.u, sheet.frame.v]);
 
@@ -58,6 +58,11 @@ ok(c15.length === 1 && Math.abs(c15[0].depth - 1.5) <= 0.3, 'a plate overlapping
 const sheet2 = part('sheet2', 'PL2x200', [400, -100, 0], [600, 100, 0], 90);
 const c2 = run([sheet, sheet2]).clashes;
 ok(c2.length === 1 && Math.abs(c2[0].depth - 2) <= 0.2, 'two 2 mm sheets crossing: a clash, depth 2', c2);
+
+// the pass is opt-in (off in the app until the user approves it): without `thin` the old coarse result comes back
+const off = [];
+for (let k = 0; k <= 60; k++) off.push(clashCheck({ connections: [], footings: [] }, { parts: [sheet, leg(500 + k * 0.5)], bolts: [] }, { tol: 1 }).clashes.length);
+ok(off.filter((n) => n === 0).length === thin.length, 'negative control: without thin: true the dense-only alignments are missed again (the app default today)', off);
 
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

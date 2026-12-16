@@ -61,7 +61,9 @@ function turnPoint(p, v, L) {
   return { x: flips[0] ? L - p.x : p.x, u: flips[1] ? -p.u : p.u, v: flips[2] ? -p.v : p.v };
 }
 
-const r = (v, tol) => { const n = Math.round(v / tol) * tol; return Number((n === 0 ? 0 : n).toFixed(3)); };
+// Manafe3 (changed file, F2 batch 2): v / tol to 6 decimals first, so float noise at a bucket edge (63.499999999999986 vs 63.5,
+// tol 1) cannot split identical parts into two marks (the 40 plate washers of building1-sized were p2 35 / p3 5)
+const r = (v, tol) => { const n = Math.round(Number((v / tol).toFixed(6))) * tol; return Number((n === 0 ? 0 : n).toFixed(3)); };
 
 /**
  * Plane-cut ends (mitres, 0.7.1 71.20) seen after turning by variant v: for each end, how far its face sits in from that end

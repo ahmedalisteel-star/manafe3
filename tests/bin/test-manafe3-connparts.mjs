@@ -118,6 +118,20 @@ ok(!built.problems.some((p) => p.hard), 'no hard build problem', built.problems.
   ok(pl && near(pl.start[2], 6, 1e-6) && b2.bolts.filter((b) => b.conn === j && b.kind === 'ANCHORBOLT').length === 4, 'NEGATIVE CONTROL: a manual base plate stays as upstream (centre z +6, 4 rods)', [pl?.start, b2.bolts.filter((b) => b.conn === j).length]);
 }
 
+// ---- 1b. one mark for the 40 plate washers (F2 batch 2 RESUME bug "washer marks p2/p3", 2026-12-16) -----------------------------
+// By hand: building1-sized has 10 frame bases x 4 washers = 40 identical loose PL7.9x63.5 (one centred hole), so ONE part mark.
+// Before the fix one washer per CA base (5) came out 63.499999999999986 long (float noise in the upstream base plate's frame)
+// and r(63.4999…, 1) = 63 vs r(63.5, 1) = 64 split them p2 35 / p3 5.
+{
+  const ws = built.parts.filter((p) => /^PL7\.9x63\.5/.test(p.profileName)), mk = markParts(built);
+  const marks = new Set(ws.map((w) => mk.partMark.get(w.id)));
+  ok(ws.length === 40 && marks.size === 1, 'the 40 plate washers share one part mark', [ws.length, [...marks]]);
+  ok(ws.some((w) => w.length !== 63.5), 'the float noise is still there (so the test means something)', ws.map((w) => w.length).filter((l) => l !== 63.5).slice(0, 2));
+  // NEGATIVE CONTROL: the old rounding (no snap) splits exactly these lengths
+  const oldR = (v, tol) => Math.round(v / tol) * tol;
+  ok(new Set(ws.map((w) => oldR(w.length, 1))).size === 2, 'negative control: the old rounding gives two lengths (two marks)', [...new Set(ws.map((w) => oldR(w.length, 1)))]);
+}
+
 // ---- 2. column F2-CA: the stepped top (K1 (a)) ----------------------------------------------------------------------------------
 {
   const top = CON.column_tops.find((x) => x.host_id === 'F2-CA');
