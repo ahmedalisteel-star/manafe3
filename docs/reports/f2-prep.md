@@ -1135,3 +1135,77 @@ Decisions taken (Claude's, VERIFIED False): the ridge plate's top is at the apex
 stands 1.8 mm proud of the rafter top at its weld face; the 1.8 + rounding go into the bottom extension (76.6 instead of 76);
 row levels are set on the weld face (where the flanges are); the bolts are loose field bolts with the heads on the lower /
 RA side.
+
+## 13. Flange brace ends: items 20 and 18 (2026-12-16, cloud session)
+
+User 2026-12-16: "Yes, build both" (brace lengths and weights may change); item 18 by the card the same day: **the
+wind-column-top brace moves to the next purlin** (replaces N7's "slide the low end"). Built in the engine
+(`engine/peb/bracing.py`, `building.py`, `endwall.py`); the app takes the engine's `width_dir` (the angle's roll) and holes
+as they are.
+
+**Item 20.** Every flange brace (rafter, ridge, kink, wind-column top, column, wind-column to gable girt) now bears with its
+connected leg on ONE face of the purlin / girt / gable-girt web, on the side the section leaves free of its bottom flange
+(a Z: +u; a C: the back of its web). The brace plane moves off the web's centre plane by t/2 + b/2 (Z200x2.0: 1 + 25 =
+**26 mm**); on a tapered rafter / column the low end is recomputed on the flange at the new place, so it stays on the
+flange. The old end point (50 into the secondary) is now the bolt (`work_end`); the angle runs on **25 mm** past it (the
+stability check's own `end_distance`), with one **M12 hole (14)** on its gauge line (28 from the heel, the check's
+`gauge`) and the matching hole in every web piece it passes (two at a lap). Bolts: counted in `fasteners`, one per brace,
+**length BLANK** (N10 has no M12 washer / nut sizes; by the N10 formula 7 grip + 2.5 + 10.8 + 3.5 = 23.8 -> 25, lap 30:
+TO CONFIRM). The frame end (N6 clip PL8x60x100) is not built yet: the low end is still the work point on the flange.
+
+**Item 18.** With N7 as written the 4 braces turned about 7 deg out of the purlin web (a straight angle cannot bear flat
+if only its low end slides): leg up to 3.9 mm (building1-sized) / 5.7 mm (building1) off the web, and the engine's
+stiffness check read them **FAILS** ("the brace is not in the web plane"). Built instead (your card): the brace goes to the
+nearest purlin whose seated brace (the angle + the N6 clip's 8 mm) is 25 mm clear of the cap (95 each way) + its 5 mm weld:
+**RA5 -> RA6** (and RB), 1 167 mm up the slope from the column top. The engine now FLAGS WF1 / WF3 / WL1 / WL3 "no flange
+brace at the wind-column top": the rafter's bottom flange takes the column's lateral force between braces, M_lat 12.692
+kN m, U **0.4786** (DESIGNED). The slide rule stays as a setting (`BracingInput.wc_top_rule = "slide"`).
+
+Checks: app `test-manafe3-flange-braces.mjs` (on the app's own parts: every leg face within 0.05 mm of its web face, end
+and 50 back, heel and toe; the two holes on one bolt axis; no brace x secondary clash with the item 19 thin pass on; the 4
+wind-column-top braces 1 022 mm clear of their caps; NEGATIVE CONTROL: a brace moved back onto the web centre plane clashes
+and is 26 off). Engine `test_flange_brace_seats_items_20_and_18` (a column brace by hand; NEGATIVE CONTROL: RA5's brace
+would be 31 mm from the cap centre, inside the 158 needed).
+
+### 13.1 Old -> new
+
+| Value | Old | New |
+|---|---|---|
+| Brace length (each) | to the work point | + 25 (end distance); tapered hosts also -6 ... +2 from the new place |
+| e.g. building1-sized rafter / column / wind column | 516.188 / 670.868 / 511.945 | 541.188 / 696.940 / 536.945 |
+| Brace low end | under the secondary's web centre | 26 along the slope (rafters) or up / down (columns, wind columns) |
+| Wind-column-top brace (4) | at RA5 / RB5 | at RA6 / RB6 (+ 1 186 + 26 along the rafter) |
+| Flange-brace steel, building1 / -sized / -apex | 385.6 / 296.5 / 338.4 kg | 397.2 / 309.0 / 352.5 kg (L50x5 by length) |
+| Holes, building1 / -sized / -apex | 1 684 / 1 672 / 1 672 | 1 992 / 2 044 / 2 088 |
+| Secondary dead load, building1-sized roof / wall | 0.07046 / 0.05407 kPa | 0.07056 / 0.05417 kPa |
+| Members, cleats, counts | - | unchanged |
+| Rafter, column max U (design run, -sized) | 0.8294 / 0.8965 | 0.8295 / 0.8966 |
+| Cleat FAILS rows (approved as measured 2026-12-02), -sized | 1.0639 / 1.0369 / 1.0183 | 1.0616 / 1.0341 / 1.0210 (same 10 cleats, still FAILS) |
+| the same, -apex | 1.0431 / 1.0101 / 1.0020 | 1.0407 / 1.0071 / 1.0046 |
+| Stability braces, building1-sized: counts | 82 PARTIAL | 82 PARTIAL |
+| worst web bearing / H2 compression / stiffness | 0.9576 / 0.7891 / 0.3612 | 0.9610 / 0.8026 / 0.3644 |
+| end-frame point 3060.4 -> 3086.5: web U; its cleats CL16/20/71/75 | 0.3699; 0.3111 | **0.6557; 0.4321** (the wind-column-top brace no longer next to it) |
+| end-frame ridge point Lbr | 5 929.9 | 4 743.9 |
+| PL12 strut cleat max U; largest cleat U_after | 0.8548; 1.0639 | 0.8536; 1.0616 |
+| Ridge-off control, rafter across the ridge | 1.4387 | 1.4361 |
+| Wind-column top WF1 rafter bottom flange | at a brace, M_lat 0 | **FLAG**, M_lat 12.692, U 0.4786 |
+| 5d-off control, WF1 | 0.9393 | 0.9337 |
+| Wind-column flange-brace rows (first wall / last wall) | 1250, 3750, 6250 | 1224 ... / 1276 ... (the last wall's girts face the other way) |
+| Frame bases (braced bays): worst uplift F1-BA / F2-BA | -38.282 / -47.074 (control: -35.519 / -44.327) | -38.277 / -47.064 (-35.515 / -44.319) |
+| Ridge-off control: inner flange segment across the ridge | 3086.8 ... 20058.6 | 3112.8 ... 20032.6 |
+
+App values (today's app code passes every one of these files on the OLD fixtures, checked first, so each change below
+comes from the fixtures):
+
+| App value | Old | New |
+|---|---|---|
+| building1 part / assembly marks | 54 / 51 | 77 / 74 (purlins 3 -> 14, girts 5 -> 13, gable girts 6 -> 10 marks: the brace holes; braces stay 6) |
+| apex / post-and-beam marks | 51 / 44; 64 / 55 | 75 / 68; 85 / 76 |
+| building1 / apex / post-and-beam kg | 21 427.971 / 16 969.804 / 20 243.566 | 21 439.538 / 16 983.987 / 20 253.360 (each = the engine's extra L50x5 length x 3.72875 kg/m) |
+| building1 clashes (hide generated) | 404 (4 shown: cap plate x flange brace) | **378 (0 shown)**; brace x purlin / girt / ridge purlin / cap 58 -> 0; brace x rafter 128 -> 136, brace x brace 26 -> 50 (the pairs' shared low ends: N6) |
+| apex clashes | 524 (14 shown) | 446 (6 shown) |
+| purlin RA1-2 holes | 14 | 16 (+ 2 brace bolts) |
+| hashes of sheets / IFC import locks | measured before | re-measured on the new fixtures |
+
+Not closed: the N6 frame-end clip and its hole (the brace's low end); M12 bolt length; lap nesting (the two lapped pieces
+still overlap each other); the wind-column top is no longer braced at RA5 (your card accepted it; flagged in the output).

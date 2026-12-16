@@ -54,7 +54,10 @@ def test_building_1_composition():
     for m in out["members"]:
         if "section" in m:
             BuiltUpMember.from_dicts(m["section"]["segments"])
-    assert out["fasteners"] == [{"item": "nut M12", "count": 336}, {"item": "washer M12", "count": 336}]
+    # item 20 (2026-12-16): one M12 bolt per flange brace at its purlin / girt end (128 braces); its length BLANK (no N10 M12 sizes)
+    assert out["fasteners"] == [{"item": "nut M12", "count": 336}, {"item": "washer M12", "count": 336},
+                                {"item": "bolt M12 8.8 with nut and washer (flange brace to purlin / girt web; length BLANK: N10 has no "
+                                         "M12 washer / nut sizes)", "count": 128}]
 
 
 def test_spot_positions_through_the_whole_call():
@@ -109,15 +112,61 @@ def test_wind_column_flange_braces():
     fb = [m for m in out["members"] if m["role"] == "flange_brace" and m["host"].startswith("wind column")]
     at = lambda cid: sorted({m["start"][2] for m in fb if m["host"] == "wind column " + cid})
     # WF1 (top 6 163.8) carries rows 1250 … 5000 → from the top every second: 5000, 2500; WF2 (top 6 764) also 6250 → 6250, 3750, 1250
-    assert at("WF1") == [2500, 5000] and at("WF2") == [1250, 3750, 6250] and len(fb) == 2 * (2 + 3 + 2) * 2
-    b = next(m for m in fb if m["host"] == "wind column WF1" and m["start"][2] == 2500 and m["end"][1] < 6000)
-    # inner flange mid-thickness x = −125 + 316 − 4 = 187; 50 into the girt x = −175; run 362 → y 5 638; length 362 √2
-    assert b["start"] == [187, 6000, 2500] and b["end"] == [-175, 5638, 2500] and b["length"] == pytest.approx(362 * 2 ** 0.5, abs=1e-3)
+    # item 20 (2026-12-16): each brace 26 mm (t/2 + b/2 = 1 + 25) below its girt row, on the Z200 gable girt web's free
+    # face (rotation 270: the girt's u = -Z, a Z's free side +u): rows 2500 → 2474 and so on (old → new, f2-prep 13)
+    assert at("WF1") == [2474, 4974] and at("WF2") == [1224, 3724, 6224] and len(fb) == 2 * (2 + 3 + 2) * 2
+    b = next(m for m in fb if m["host"] == "wind column WF1" and m["start"][2] == 2474 and m["end"][1] < 6000)
+    # inner flange mid-thickness x = −125 + 316 − 4 = 187; 50 into the girt x = −175 (the bolt, work_end); run 362 → y 5 638;
+    # the angle runs on 25 mm past the bolt (end distance): end = work end + 25 (−1, −1, 0)/√2; length 362 √2 + 25
+    e = 25 / 2 ** 0.5
+    assert b["start"] == [187, 6000, 2474] and b["work_end"] == [-175, 5638, 2474]
+    assert b["end"] == [pytest.approx(-175 - e, abs=1e-3), pytest.approx(5638 - e, abs=1e-3), 2474]
+    assert b["length"] == pytest.approx(362 * 2 ** 0.5 + 25, abs=1e-3)
+    assert b["width_dir"] == [0.0, 0.0, -1.0] and b["holes"] == [{"face": "web", "x": pytest.approx(362 * 2 ** 0.5, abs=1e-3), "y": 3.0,
+                                                                   "d": 14.0, "bolt": "M12", "end": "secondary"}]
     assert b["profile"] == "L50x5" and b["type"] == "brace"
     off = peb_building(BuildingInput(**B1, wc_braces_first=0))
     fb0 = [m for m in off["members"] if m["role"] == "flange_brace" and m["host"].startswith("wind column")]
     assert len(fb0) == 14 and all(m["wall"] == "last" for m in fb0)                      # switched off on the first wall only
     every3 = peb_building(BuildingInput(**B1, wc_braces_last=3))
-    assert sorted({m["start"][2] for m in every3["members"] if m.get("host") == "wind column WL2"}) == [2500, 6250]   # 6250, then every third
+    assert sorted({m["start"][2] for m in every3["members"] if m.get("host") == "wind column WL2"}) == [2526, 6276]   # 6250, then every third
+    # (item 20: the last wall's gable girts are turned the other way, rotation 90, u = +Z: its braces go UP 26 to the free face)
     with pytest.raises(ValueError, match="whole number"):
         peb_building(BuildingInput(**B1, wc_braces_first=-1))
+
+
+def test_flange_brace_seats_items_20_and_18():
+    """Item 20 (user 2026-12-16: lengths and weights may change): every flange brace's connected leg on ONE face of its
+    purlin / girt web (the side free of the bottom flange), one M12 hole in the brace 25 from its end, and the matching hole
+    in the web. Item 18 (Claude's "next purlin" proposal, TO CONFIRM): a wind-column-top brace goes to the nearest purlin
+    whose seated brace clears the cap plate (95 each way along the slope) + 5 weld + 25, the angle + the N6 clip (25 + 8)."""
+    import math
+    from engine.peb.bracing import frame
+    from engine.peb.building import resolve
+    out = peb_building(BuildingInput(**B1))
+    fb = [m for m in out["members"] if m["role"] == "flange_brace"]
+    assert len(fb) == 128 and all(len(m["holes"]) == 1 and m["holes"][0]["d"] == 14.0 for m in fb)
+    for m in fb:                                   # the brace runs in a plane parallel to the web: its axis ⊥ w
+        x, _, _ = frame(m["start"], m["end"])
+        assert abs(sum(x[i] * m["width_dir"][i] for i in range(3))) < 1e-4      # (coordinates to 0.001 mm)
+        assert m["length"] == pytest.approx(math.dist(m["start"], m["work_end"]) + 25, abs=2e-3)
+    # by hand, a column brace: side A girt GA3 at z 3750, Z200 at rotation 90 (u = +Z, the free side): 1 + 25 = 26 up
+    z = resolve(BuildingInput(**B1))[0].sizes
+    d = z.hw_base + (z.hw_knee - z.hw_base) * 3776 / 6000 + 2 * z.tf
+    b = next(m for m in fb if m["line"] == "GA3" and m["start"][0] == 6000.0 and m["work_end"][0] < 6000)
+    assert b["start"] == [6000.0, pytest.approx(d - z.tf / 2, abs=1e-3), 3776.0]
+    assert b["work_end"] == [pytest.approx(6000 - (d - z.tf / 2 + 50), abs=1e-3), -50.0, 3776.0] and b["width_dir"] == [0.0, 0.0, 1.0]
+    # the web holes: every brace's hole in a piece of its line ("for" = the brace), two where the pieces lap
+    web = Counter(h["for"] for m in out["members"] if m["role"] in ("purlin", "ridge_purlin", "girt", "gable_girt", "eave_strut")
+                  for h in m.get("holes", []) if "for" in h)
+    assert set(web) == {m["id"] for m in fb} and set(web.values()) <= {1, 2}
+    # item 18 by hand: the roof distance along up = (0.995037, 0.0995037) from the eave point (0, 6000)
+    up = (1 / math.sqrt(1.01), 0.1 / math.sqrt(1.01))
+    s = lambda y, zz: y * up[0] + (zz - 6000) * up[1]
+    cap = next(m for m in out["members"] if m["id"] == "WF1-CAP")
+    s_wc = s(cap["start"][1], cap["start"][2])
+    line = {m["line"]: m for m in out["members"] if m["role"] == "purlin" and m["side"] == "A"}
+    near = lambda ln: abs(s(line[ln]["start"][1], line[ln]["start"][2]) + 26 - s_wc)
+    assert near("RA5") < 95 + 5 + 25 + 33 < near("RA6")      # NEGATIVE CONTROL: the nearest purlin (RA5, old) does not clear
+    wc = [m for m in fb if m.get("wc_top")]
+    assert len(wc) == 4 and {m["line"] for m in wc} == {"RA6", "RB6"}

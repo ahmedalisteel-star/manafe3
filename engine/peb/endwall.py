@@ -162,16 +162,17 @@ WC_BRACE_PROFILE = "L50x5"
 
 
 def wind_column_braces(end: str, x_face: float, columns: list[dict], girts: list[dict], every: int = WC_BRACE_EVERY,
-                       profile: str = WC_BRACE_PROFILE, wc: dict | None = None) -> list[dict]:
+                       profile: str = WC_BRACE_PROFILE, wc: dict | None = None, seat=None) -> list[dict]:
     """Flange braces from the gable girts to each wind column's INNER flange (user decision 2026-11-09), like the main
     columns' (bracing.py): a pair at 45°, horizontal in plan, from the inner flange's mid-thickness to 50 mm into the girt
     on the outer face. Rows: the girt rows a column carries (below its top), the TOP one and then every `every`-th row
     downward (Claude's default count from the top: the upper part of the column, where suction moments are largest,
     is braced first; editable per wall, 0 = none). A brace is made only where a girt piece actually runs past its end
-    (openings, wall ends)."""
+    (openings, wall ends). seat: item 20, as bracing.flange_braces (the gable girt's web is horizontal: the brace moves
+    up or down onto its free face)."""
     if not every:
         return []
-    from .bracing import INTO_SECONDARY
+    from .bracing import INTO_SECONDARY, finish_brace
     out_dir = -1.0 if end == "first" else 1.0
     WC = wind_column_section(wc)
     wd = WC["hw"] + 2 * WC["tf"]
@@ -187,9 +188,19 @@ def wind_column_braces(end: str, x_face: float, columns: list[dict], girts: list
                 yb = y + sy * run
                 if not any(g["z"] == zr and min(g["start"][1], g["end"][1]) - 1e-6 <= yb <= max(g["start"][1], g["end"][1]) + 1e-6 for g in girts):
                     continue                                             # no girt there (a wall end, an opening)
-                out.append({"role": "flange_brace", "host": "wind column " + c["id"], "line": next(g["id"] for g in girts if g["z"] == zr and min(g["start"][1], g["end"][1]) - 1e-6 <= yb <= max(g["start"][1], g["end"][1]) + 1e-6),
-                            "profile": profile, "start": [_r(x_in), _r(y), _r(zr)], "end": [_r(x_out), _r(yb), _r(zr)],
-                            "length": _r(run * math.sqrt(2)), "wall": end, "designed": False})
+                gid = next(g["id"] for g in girts if g["z"] == zr and min(g["start"][1], g["end"][1]) - 1e-6 <= yb <= max(g["start"][1], g["end"][1]) + 1e-6)
+                zb, w = zr, None
+                if seat is not None:
+                    st = seat(gid, [x_out, yb, zr])
+                    if st is not None:
+                        w, dl = st
+                        zb = zr + dl * (1.0 if w[2] > 0 else -1.0)
+                br = {"role": "flange_brace", "host": "wind column " + c["id"], "line": gid,
+                      "profile": profile, "start": [_r(x_in), _r(y), _r(zb)], "end": [_r(x_out), _r(yb), _r(zb)],
+                      "length": _r(run * math.sqrt(2)), "wall": end, "designed": False}
+                if w is not None:
+                    finish_brace(br, w)
+                out.append(br)
     return out
 
 

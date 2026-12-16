@@ -63,7 +63,11 @@ ok(b.parts.length === 708 + 1, '708 parts by hand (+ my own beam)', b.parts.leng
   const part = b.byId.get(gc.id);
   ok(Math.abs(Math.abs(part.frame.u[0]) - 1) < 1e-9 && part.length === 180 && part.holes.length === 2, 'girt cleat: width along X, 180 long, 2 holes', { u: part.frame.u, L: part.length });
   const pieces = m.state.members.filter((x) => x.name === 'RA1-2');
-  ok(pieces.length === 1 && pieces[0].holes.length === 14, 'purlin piece 5 400 → 12 600: 12 frame/lap holes + 2 sag-rod holes (row 9 000: x 8 960, 9 040)', pieces[0]?.holes.length);
+  // + 2 flange-brace bolt holes (items 20 / 18, 2026-12-16): the braces from frame 6 000 toward +X (bolt at x 6 804.0) and from
+  // 12 000 toward −X (11 196.0); the other two of these pairs end at 5 196.0 and 12 804.0, outside the piece
+  ok(pieces.length === 1 && pieces[0].holes.length === 16, 'purlin piece 5 400 → 12 600: 12 frame/lap holes + 2 sag-rod holes (row 9 000: x 8 960, 9 040) + 2 flange-brace holes', pieces[0]?.holes.length);
+  const fbh = pieces[0].holes.filter((h) => h.x > 1300 && h.x < 1500 || h.x > 5700 && h.x < 5900).map((h) => h.x + 5400);
+  ok(fbh.length === 2 && Math.abs(fbh[0] - 6801.9) < 0.1 && Math.abs(fbh[1] - 11193.857) < 0.1, 'the brace holes at x 6 801.9 / 11 193.9 (the bolt 6 804.0 / 11 196.0, gauge line 3 off at 45°: ∓2.1)', fbh);
   const mk = markParts(b);
   ok(mk.parts.length > 20 && mk.assemblies.length > 5, 'marks made', [mk.parts.length, mk.assemblies.length]);
 }

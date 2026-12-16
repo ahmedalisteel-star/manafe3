@@ -57,7 +57,10 @@ function missingFlags(b, k, bom) {
 
 // ---- 1. the p3 split --------------------------------------------------------------------------------------------------------
 const M = {};
-for (const [name, want] of [['building1', [54, 51, 'p2 x6 NA, p3 x142, p4 x20 NA', 21427.971]], ['apex', [51, 44, 'p1 x6 NA, p2 x146, p3 x20 NA', 16969.804]], ['post-and-beam', [64, 55, 'p1 x6 NA, p2 x142, p3 x24 NA', 20243.566]]]) {
+// items 20 / 18 (2026-12-16): the flange braces seated with holes (+ marks for the secondaries with brace holes) and 25 longer;
+// weights + the engine fixtures' extra L50x5 length × 3.72875 kg/m: building1 3 101.9 mm (+ 11.566), apex 3 803.7 (+ 14.183),
+// post-and-beam 2 626.5 (+ 9.794). Was 54 / 51, 21 427.971; 51 / 44, 16 969.804; 64 / 55, 20 243.566.
+for (const [name, want] of [['building1', [77, 74, 'p2 x6 NA, p3 x142, p4 x20 NA', 21439.538]], ['apex', [75, 68, 'p1 x6 NA, p2 x146, p3 x20 NA', 16983.987]], ['post-and-beam', [85, 76, 'p1 x6 NA, p2 x142, p3 x24 NA', 20253.36]]]) {
   const m = load(RES[name]), r = all(m);
   M[name] = { m, ...r };
   ok(r.k.parts.length === want[0] && r.k.assemblies.length === want[1], `${name}: ${want[0]} part marks, ${want[1]} assembly marks`, [r.k.parts.length, r.k.assemblies.length]);
@@ -113,7 +116,7 @@ for (const name of Object.keys(M)) {
   for (const p of bare) p.m3na = true;
   const k3 = markParts(M.building1.b);
   ok(missingFlags(M.building1.b, k3, bom2).length === 2, 'negative control: a BOM made without the flags → the check names p2 and p4', missingFlags(M.building1.b, k3, bom2));
-  ok(k2.parts.length === 53, '… and without the split there are 53 part marks (the old count)', k2.parts.length);
+  ok(k2.parts.length === 76, '… and without the split there are 76 part marks (the old count; 53 before items 20 / 18)', k2.parts.length);
 }
 
 // ---- 4. NC ------------------------------------------------------------------------------------------------------------------------

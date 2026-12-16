@@ -218,16 +218,20 @@ def test_building_1_step_5c():
     # open item 16.5 (user 2026-11-22, approved): Δo = Lbr / 500 (App. 6's own Lbr, was the shorter segment) and washers
     # by default (mf 1.00): {FAILS (AISI) 30, FAILS 4, PARTIAL 48} → all 82 PARTIAL (old → new in docs/reports/item16.md)
     assert r["counts"]["flange_braces"] == {"PARTIAL": 82}
-    e3060 = [x for x in r["flange_braces"] if x["host"] in ("F1-RA", "F1-RB", "F5-RA", "F5-RB") and abs(x["s"] - 3060.4) < 1]
-    assert len(e3060) == 4 and all(next(c["U"] for c in x["checks"] if c["key"] == "web") == pytest.approx(0.3699, abs=2e-3) for x in e3060)
+    # items 20 / 18 (2026-12-16; old -> new in f2-prep 13): every rafter point 26 up the slope (3060.4 -> 3086.5), and the
+    # end frames' wind-column-top brace one purlin further (5432.4 -> 6644.4), so this point braces a longer reach:
+    # web U 0.3699 -> 0.6557, its cleats' U_after 0.3111 -> 0.4321
+    e3060 = [x for x in r["flange_braces"] if x["host"] in ("F1-RA", "F1-RB", "F5-RA", "F5-RB") and abs(x["s"] - 3086.5) < 1]
+    assert len(e3060) == 4 and all(next(c["U"] for c in x["checks"] if c["key"] == "web") == pytest.approx(0.6557, abs=2e-3) for x in e3060)
     ch = {c["joint"]: c for c in r["cleats_changed"]}
-    assert all(ch[j]["U_after"] == pytest.approx(0.3111, abs=2e-3) for j in ("CL16", "CL20", "CL71", "CL75"))
+    assert all(ch[j]["U_after"] == pytest.approx(0.4321, abs=2e-3) for j in ("CL16", "CL20", "CL71", "CL75"))
     rp = [x for x in r["flange_braces"] if x["s"] > 11000 and x["host_role"] == "rafter"]
     # interior frames: the outside segments 8301.9 both sides (factor 1.1205); end frames: the wind-column-top brace at
-    # 5432.4 is the neighbour → 11 362.3 − 5432.4 = 5929.9 (step 5d)
+    # 5432.4 is the neighbour → 11 362.3 − 5432.4 = 5929.9 (step 5d); items 20 / 18 (2026-12-16): both 26 up the slope and the
+    # wind-column-top brace at the next purlin (+ 1 185.985): 11 388.3 − 6 644.4 = 4 743.9
     assert len(rp) == 10 and all(x["status"] == "PARTIAL" for x in rp)
     for x in rp:
-        Ls = 5929.9 if x["host"][:2] in ("F1", "F5") else 8301.9
+        Ls = 4743.9 if x["host"][:2] in ("F1", "F5") else 8301.9
         assert x["demand"]["Lbr"] == pytest.approx(Ls, abs=0.2) and x["demand"]["slip_factor"] == pytest.approx(1 + 2 / (Ls / 500), abs=1e-3)
     assert sorted({x["split"]["group_braces"] for x in rp}) == [2, 4]                 # end frames 2, interior 4
     # the fix options still come with a failure: with the washers off (mf 0.75, NEGATIVE CONTROL below) 24 points fail
@@ -239,14 +243,15 @@ def test_building_1_step_5c():
     assert sorted(w["host"] for w in r["geometry_warnings"]) == ["WF1", "WF3", "WL1", "WL3"]
     # the largest slip factor: the first purlin's group (Lbr 1186.0 mm); with the shorter segment it was WF2 / WL2 (618.4)
     top = max(r["flange_braces"], key=lambda x: x["demand"]["slip_factor"])
-    assert top["demand"]["slip_factor"] == pytest.approx(1 + 2 / (1186.0 / 500), abs=1e-3) and abs(top["s"] - 688.6) < 1
+    assert top["demand"]["slip_factor"] == pytest.approx(1 + 2 / (1186.0 / 500), abs=1e-3) and abs(top["s"] - 714.5) < 1   # item 20: 688.6 + 26
     assert sum(x["n"] for x in r["flange_braces"]) == 116 + 16 + 4
     assert all(S.FRAME_END_NOTE in x["notes"] and any("E5 does not apply" in n for n in x["notes"]) for x in r["flange_braces"])
     assert not any(c["name"].startswith("flange brace compression (E5") for x in r["flange_braces"] for c in x["checks"])
     worst = lambda name: max(next(c["U"] for c in x["checks"] if c["name"] == name) for x in r["flange_braces"])
-    assert worst("bearing on the purlin / girt web") == pytest.approx(0.9576, abs=2e-3)
-    assert worst("flange brace compression on the gauge line (1 bolt: H2, eccentric both axes)") == pytest.approx(0.7891, abs=2e-3)
-    assert worst("brace stiffness βbr (App. 6.3.2a) vs every spring in series") == pytest.approx(0.3612, abs=2e-3)
+    # items 20 / 18 (2026-12-16): 0.9576 -> 0.9610, 0.7891 -> 0.8026 (the braces 25 longer), 0.3612 -> 0.3644
+    assert worst("bearing on the purlin / girt web") == pytest.approx(0.9610, abs=2e-3)
+    assert worst("flange brace compression on the gauge line (1 bolt: H2, eccentric both axes)") == pytest.approx(0.8026, abs=2e-3)
+    assert worst("brace stiffness βbr (App. 6.3.2a) vs every spring in series") == pytest.approx(0.3644, abs=2e-3)
     assert all(x["stiffness"]["web_normal_cos"] < 1e-6 and x["demand"]["slip_mm"] == 2.0 for x in r["flange_braces"])
     for x in r["flange_braces"]:
         dm = x["demand"]
@@ -260,7 +265,7 @@ def test_building_1_step_5c():
     assert r["cleats"]["detail"]["weld_legs"] == {"PL8x100": 6.0, "PL12x100": 10.0}
     st12 = [x for x in r["cleats"]["cleats"] if x["cleat"] == "PL12x100"]
     assert len(st12) == 24 and all(x["status"] == "DESIGNED" and x["weld_leg"] == 10.0 for x in st12)
-    assert max(x["governing"]["U"] for x in st12) == pytest.approx(0.8548, abs=2e-3)
+    assert max(x["governing"]["U"] for x in st12) == pytest.approx(0.8536, abs=2e-3)          # items 20 / 18: was 0.8548
     # the AISI-governed note (user 2026-11-23): exactly the records whose governing check is AISI J3.3; status unchanged
     for x in (x for x in r["cleats"]["cleats"] if "checks" in x):
         gov_aisi = x["checks"][0]["ref"].startswith("AISI")
@@ -280,14 +285,14 @@ def test_building_1_step_5c():
     assert len(j["cleats_needing_more_than_max"]) == 10
     g12 = next(g for g in j["by_cleat"] if g["cleat"] == "PL12x100")
     assert (g12["leg"], g12["fixed_leg"], g12["max_leg"], g12["cleats_needing_more_than_max"]) == (10.0, 10.0, 10.0, [])
-    assert max(x["U_after"] for x in r["cleats_changed"]) == pytest.approx(1.0639, abs=2e-3)
+    assert max(x["U_after"] for x in r["cleats_changed"]) == pytest.approx(1.0616, abs=2e-3)      # items 20 / 18: was 1.0639
     # NEGATIVE CONTROL: slip 0 gives the forces without the slip (all PARTIAL, the cleats DESIGNED but for the 26 with no host, 6 mm weld)
     r0 = S.building_stability_braces(jr, out, an, li, S.StabilitySettings(slip=0.0), b=b)
     assert r0["counts"]["flange_braces"] == {"PARTIAL": 82} and r0["cleats"]["counts"] == {"DESIGNED": 170, "NOT EVALUATED": 26}
     # NEGATIVE CONTROL for the washers (item 16.5): off → mf 0.75, the web bearing × 4 / 3, 24 points fail again
     rw = S.building_stability_braces(jr, out, an, li, S.StabilitySettings(web_washers=False), b=b)
     assert rw["counts"]["flange_braces"] == {S.FAILS_AISI: 24, "PARTIAL": 58}
-    assert max(next(c["U"] for c in x["checks"] if c["key"] == "web") for x in rw["flange_braces"]) == pytest.approx(0.9576 * 4 / 3, abs=3e-3)
+    assert max(next(c["U"] for c in x["checks"] if c["key"] == "web") for x in rw["flange_braces"]) == pytest.approx(0.9610 * 4 / 3, abs=3e-3)   # items 20 / 18: 0.9576 → 0.9610
     for x in (x for x in rw["flange_braces"] if x["status"] == S.FAILS_AISI):
         Uw = next(c["U"] for c in x["checks"] if c["key"] == "web")
         assert x["fix_options"][0] == f"2 bolts per end: web bearing U {Uw / 2:.3f} (E5 then applies instead of H2)"
@@ -310,10 +315,11 @@ def test_building_1_step_5c():
     out_off = _pb(b_off)
     from engine.connections.joints import joint_list as _jl
     r_off = S.building_stability_braces({"joints": _jl(b_off, out_off)}, out_off, analyse_building(b_off, li), li, b=b_off)
-    old = [x for x in r_off["flange_braces"] if x["host"] == "F1-RA" and abs(x["s"] - 3060.4) < 1][0]
+    old = [x for x in r_off["flange_braces"] if x["host"] == "F1-RA" and abs(x["s"] - 3086.5) < 1][0]
     # (the 5d off values were 1.2784 / 0.5604 before item 16.5; with Lbr / 500 and the washers 0.583 / 0.4013)
-    assert next(c["U"] for c in old["checks"] if c["key"] == "web") == pytest.approx(0.583, abs=2e-3)
-    assert next(x for x in r_off["cleats"]["cleats"] if x["joint"] == "CL16")["governing"]["U"] == pytest.approx(0.4013, abs=2e-3)
+    # item 20 (2026-12-16): the point 26 up the slope (3060.4 → 3086.5): 0.583 → 0.5748
+    assert next(c["U"] for c in old["checks"] if c["key"] == "web") == pytest.approx(0.5748, abs=2e-3)
+    assert next(x for x in r_off["cleats"]["cleats"] if x["joint"] == "CL16")["governing"]["U"] == pytest.approx(0.3978, abs=2e-3)   # item 20: was 0.4013
     assert r0["cleats"]["detail"]["weld_leg"] == 6.0 and not r0["cleats"]["weld_j2_2b"]["capped"]
     assert all(x["fixes"] for x in r["flange_braces"] if x["status"] == S.FAILS)
     # 2 bolts per end: E5 instead of H2 (and the H2 rows gone)

@@ -292,13 +292,17 @@ const spec = { ...B.BUILDING_DEFAULTS };
   // × wind column 0 → 56 (+56), × ridge purlin 0 → 12 (+12), cap plate × flange brace 0 → 4 (+4, open item 18),
   // rafter × roof brace 24 → 32 (+8), column × roof brace 16 → 0 (−16: the eave node moved off the column)
   // (4 more ridge-brace overlaps exist but fall between the sample points: open item 19)
-  ok(r0.clashes.length === 404 && !r0.clashes.some((c) => c.a.id === c.b.id), 'no clash between plates of one built-up segment: 404 (splices between segments still listed)', r0.clashes.length);
+  // Items 20 / 18 (2026-12-16): 404 → 378 — flange brace × purlin 28, × girt 14, × ridge purlin 12, cap plate × flange brace 4
+  // all → 0 (the braces bear on the web faces; the wind-column-top braces off the caps); × rafter 128 → 136 (+8) and × flange
+  // brace 26 → 50 (+24): the pairs' shared low ends on the rafter / column flange (the N6 frame-end clip, not built yet)
+  ok(r0.clashes.length === 378 && !r0.clashes.some((c) => c.a.id === c.b.id), 'no clash between plates of one built-up segment: 378 (splices between segments still listed)', r0.clashes.length);
   const all = G.groupClashes(m.state, r0.clashes);
   const fb = all.groups.find((g) => g.key === 'flange_brace×rafter');
-  ok(fb && fb.clashes.length === 128 && fb.generatedJoint && fb.label === 'flange brace × rafter', 'grouped by type: flange brace × rafter, 128, a generated joint', fb && [fb.label, fb.clashes.length]);
+  ok(fb && fb.clashes.length === 136 && fb.generatedJoint && fb.label === 'flange brace × rafter', 'grouped by type: flange brace × rafter, 136, a generated joint', fb && [fb.label, fb.clashes.length]);
   const hid = G.groupClashes(m.state, r0.clashes, { hideGenerated: true });
-  // hidden 400 / shown 4: the 4 cap plate × wind-column-top brace clashes stay shown (a real fit-up clash, open item 18)
-  ok(hid.hidden === 400 && hid.shown === 4 && hid.groups.length === 1 && hid.groups[0].key === 'cap_plate×flange_brace' && !hid.groups[0].generatedJoint, 'filter on: every generated connection point hidden, the 4 cap-plate clashes shown', [hid.hidden, hid.shown, hid.groups.map((g) => g.key)]);
+  // hidden 400 / shown 4 before item 18: the 4 cap plate × wind-column-top brace clashes were shown (a real fit-up clash);
+  // items 20 / 18 (2026-12-16): gone → 378 hidden, none shown
+  ok(hid.hidden === 378 && hid.shown === 0 && hid.groups.length === 0, 'filter on: every generated connection point hidden, nothing else (the cap-plate clashes gone: item 18)', [hid.hidden, hid.shown, hid.groups.map((g) => g.key)]);
   ok(!all.groups.find((g) => g.key === 'flange_brace×ridge_purlin') || all.groups.find((g) => g.key === 'flange_brace×ridge_purlin').generatedJoint, 'ridge flange brace × ridge purlin is a generated joint (user 2026-11-24)');
   // a real clash: my own beam through column F2-CA at 3 m, and a beam the PEB generator did not join (purlin role) through a wind column
   const ca = m.state.members.find((x) => x.name === 'F2-CA');
@@ -306,7 +310,7 @@ const spec = { ...B.BUILDING_DEFAULTS };
   const r1 = clashCheck(m.state, build(m.state), { tol: 1 });
   const g1 = G.groupClashes(m.state, r1.clashes, { hideGenerated: true });
   ok(g1.shown >= 1 && g1.groups.every((g) => !g.generatedJoint) && g1.groups.some((g) => g.clashes.some((c) => c.a.id === ca.id || c.b.id === ca.id)), 'filter on: my beam into the column is still shown', g1.groups.map((g) => [g.label, g.clashes.length]));
-  ok(g1.hidden === 400, 'the generated ones stay hidden', g1.hidden);
+  ok(g1.hidden === 378, 'the generated ones stay hidden', g1.hidden);
   // a generated pair that is NOT a known joint shows (e.g. a girt into a rafter would be a real fault)
   ok(!G.clashKind({ members: [{ id: 'a', gen: 'peb:B1', m3role: 'girt' }, { id: 'b', gen: 'peb:B1', m3role: 'rafter' }] }, { a: { kind: 'member', id: 'a' }, b: { kind: 'member', id: 'b' } }).generatedJoint, 'girt × rafter is not a generated joint: shown');
 }

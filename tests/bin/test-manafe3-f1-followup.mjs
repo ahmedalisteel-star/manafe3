@@ -45,11 +45,15 @@ function make(name, st = emptyState('t'), opts = {}) { const m = new Model(st); 
 
 // ---- 1. assembly sheets --------------------------------------------------------------------------------------------------------------
 section('1. NOT ATTACHED / NOT DESIGNED on assembly sheets');
-// before the change (dfb23efd, English strings loaded): the other sheets' combined hash, A-P1, A-P2, and the part marks of the loose cleats
+// before the change (dfb23efd, English strings loaded): the other sheets' combined hash, A-P1, A-P2, and the part marks of the loose cleats.
+// Items 20 / 18 (2026-12-16) changed the fixtures' braces and secondaries (more part marks, so more sheets): re-measured on the new
+// fixtures with today's code and the F1 flags cleared (A-P1 / A-P2) — on the OLD fixtures today's code still gave the dfb23efd values
+// (d7943795b0c3e805 / 74d6d0582eeb / 395fcf7a0df1; 39d7f2cecb23d33b / af5cd5f5e042 / ec3352f07194; 0f86a6af3e21093f / 9462530ad531 /
+// b52660e3f5ec), checked 2026-12-16 before this change; so the flag note is still the only F1 change.
 const OLD = {
-  'building1.json': { rest: [43, 'd7943795b0c3e805'], P1: '74d6d0582eeb', P2: '395fcf7a0df1', marks: ['p2', 'p4'] },
-  'building1-apex-result.json': { rest: [40, '39d7f2cecb23d33b'], P1: 'af5cd5f5e042', P2: 'ec3352f07194', marks: ['p1', 'p3'] },
-  'building1-post-beam.json': { rest: [45, '0f86a6af3e21093f'], P1: '9462530ad531', P2: 'b52660e3f5ec', marks: ['p1', 'p3'] },
+  'building1.json': { rest: [66, '57c48c04b71f58e5'], P1: '76a040ffcd36', P2: 'a9a6d54e376c', marks: ['p2', 'p4'] },
+  'building1-apex-result.json': { rest: [64, '5e73b76cf19d0860'], P1: '2988be25c6f1', P2: '6555598eb1f2', marks: ['p1', 'p3'] },
+  'building1-post-beam.json': { rest: [66, '86ec7f2fb06c43a4'], P1: '7d67d9959de5', P2: 'eb43399d7779', marks: ['p1', 'p3'] },
 };
 const NA = 'NOT ATTACHED - needs detail (item 28)';
 for (const [name, o] of Object.entries(OLD)) {

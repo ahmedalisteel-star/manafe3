@@ -105,9 +105,19 @@ def test_building_1_eave_and_wind_column_tops():
     assert ck["bolt shear"]["U"] == pytest.approx(0.451277, abs=1e-4)
     assert ck["bearing / tear-out on the clip"]["capacity"] == pytest.approx(75.270, rel=5e-4)
     assert next(c for c in w["WF1"]["checks"] if c["name"].startswith("clip weld metal"))["U"] == pytest.approx(0.290133, abs=1e-4)
-    # 7a with the wind-column-top brace (setting on): a brace 45 mm from the column top → no lateral moment
-    assert w["WF2"]["flange"]["at_brace"] and w["WF1"]["flange"]["at_brace"] and w["WF1"]["flange"]["M_lat"] == 0.0
-    # NEGATIVE CONTROL: the 5d brace setting off → the bottom flange spans 3060.5 → 11 362.4 again, U 0.9393 (H1-1, wind
+    # 7a with the wind-column-top brace (setting on): a brace 45 mm from the column top → no lateral moment.
+    # Item 18 (2026-12-16, Claude's "next purlin", TO CONFIRM): the quarter-span columns' brace (RA5, on the cap) moves to RA6,
+    # 1 167 mm up the slope: WF1 / WF3 are no longer at a brace (FLAGGED), the flange spans 3 086.5 → 6 644.4 with the column
+    # top at 5 477.7: M_lat 12.692 kN·m, U 0.4786 (DESIGNED; was at a brace, M_lat 0). WF2 (the ridge column) stays at its brace.
+    assert w["WF2"]["flange"]["at_brace"] and not w["WF1"]["flange"]["at_brace"]
+    f = w["WF1"]["flange"]
+    assert (f["left"], f["right"], f["u_wind_column"]) == (pytest.approx(3086.5, abs=0.1), pytest.approx(6644.4, abs=0.1), pytest.approx(5477.7, abs=0.1))
+    a_, b_ = f["u_wind_column"] - f["left"], f["right"] - f["u_wind_column"]
+    assert f["M_lat"] == pytest.approx(16.186 * a_ * b_ / (a_ + b_) / 1000.0, abs=2e-3) and f["M_lat"] == pytest.approx(12.692, abs=2e-3)
+    assert next(c for c in w["WF1"]["checks"] if c["name"].startswith("rafter bottom"))["U"] == pytest.approx(0.4786, abs=2e-3)
+    assert w["WF1"]["status"] == "DESIGNED" and any(n.startswith("FLAG: no flange brace") for n in w["WF1"]["notes"])
+    # NEGATIVE CONTROL: the 5d brace setting off → the bottom flange spans 3060.5 → 11 362.4 again (item 20: 3 086.5 →
+    # 11 388.4), U 0.9393 (0.9337) (H1-1, wind
     # combinations; the old linear / full-envelope rule gave 1.011) — accepted by the user 2026-11-17
     # (brace_axial off too: open item 7's chord axial is not part of this control)
     import dataclasses as _dc
@@ -124,7 +134,8 @@ def test_building_1_eave_and_wind_column_tops():
     assert not f1["at_brace"] and any(n.startswith("FLAG: no flange brace") for n in w_off["WF1"]["notes"])
     a_, b_ = f1["u_wind_column"] - f1["left"], f1["right"] - f1["u_wind_column"]
     assert f1["M_lat"] == pytest.approx(16.186 * a_ * b_ / (a_ + b_) / 1000.0, abs=2e-3)
-    assert next(c for c in w_off["WF1"]["checks"] if c["name"].startswith("rafter bottom"))["U"] == pytest.approx(0.9393, abs=2e-3)
+    # item 20 (2026-12-16): the brace points 26 up the slope (3 086.5 → 11 388.4): 0.9393 → 0.9337
+    assert next(c for c in w_off["WF1"]["checks"] if c["name"].startswith("rafter bottom"))["U"] == pytest.approx(0.9337, abs=2e-3)
     # NEGATIVE CONTROL: no bracing split in the analysis → every eave node NOT EVALUATED, never a U
     an2 = {**an, "bracing": {**an["bracing"], "minimum_scale": None}}
     r2 = E.building_eave_transfer(b, jr, out, an2, ep)

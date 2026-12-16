@@ -22,16 +22,30 @@ Axes and roof distance s as in secondary.py.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field
 
 from .builtup_frame import BuiltUpSizes
-from .secondary import cf_dims, roof_point
+from .secondary import HOLE, cf_dims, roof_point
 
 SAG_HOLE_OFFSET = 40.0       # each rod end 40 mm from the row line (adjacent pieces 80 mm apart)
 THREAD = 50.0                # per rod end, added to the web-to-web length
 ROOF_BRACE_BELOW = 75.0      # below the rafter's top flange
 WALL_BRACE_TOP = 100.0       # below the eave
-INTO_SECONDARY = 50.0        # flange brace end into the purlin / girt
+INTO_SECONDARY = 50.0        # flange brace end into the purlin / girt (the bolt's work point, item 20)
+# item 20 (user 2026-12-16: brace lengths and weights may change): the brace's connected leg bears on ONE face of the
+# purlin / girt web, on the side the section leaves free of its bottom flange (a Z: +u, toward the top flange's side; a C:
+# the back of its web, -u); one M12 bolt through the leg's gauge line and the web at the work point above; the brace runs
+# on past the bolt by the end distance. Both values are the stability-brace check's settings (StabilitySettings
+# end_distance / gauge, VERIFIED False) so the model and the check use the same bolt.
+BRACE_END_DISTANCE = 25.0
+BRACE_GAUGE = 28.0           # from the heel, in the connected leg
+BRACE_BOLT = "M12"
+# item 18 (N7, user 2026-11-30): a wind-column-top brace's low end moves along the rafter until its end (the angle plus the
+# N6 frame-end clip PL8 on its bearing side, NOT built yet) is 25 mm clear of the column's cap plate and its 5 mm weld
+WC_CAP_CLEAR = 25.0
+WC_CAP_WELD = 5.0            # the cap weld (CAP_WELD in connections/parts.py, user 2026-12-06)
+FRAME_CLIP_T = 8.0           # N6 clip PL8x60x100 (VERIFIED False)
 NODE_TIE = 1.0               # mm: roof-brace node candidates this close in distance are a tie → the one nearer the eave
 
 
@@ -54,6 +68,13 @@ class BracingInput:
     kink_flange_braces: bool = True         # apex haunch ON: a pair at the purlin nearest the kink, eave side (open item 17b)
     wc_top_ys: dict = field(default_factory=dict)   # frame x → the wind columns' y under that END frame's rafter: a flange
                                             # brace at the purlin nearest each (user 2026-11-17, step 5d; setting on)
+    seat: object = None                     # item 20: seat(line id, work point) → (w, δ): the unit direction off the web
+                                            # toward the free face, and how far the brace line moves that way; None = as before
+    wc_cap_half: float = 0.0                # item 18: half the wind-column cap plate along the slope (0 = no move)
+    wc_caps: dict = field(default_factory=dict)     # item 18: frame x → the (y, z) of each wind-column cap's centre
+    wc_top_rule: str = "next_purlin"        # item 18: "next_purlin" (the nearest purlin whose seated brace clears the cap,
+                                            # Claude's proposal 2026-12-16, TO CONFIRM) or "slide" (N7: the low end slides
+                                            # along the rafter; the brace leaves the purlin web plane)
 
 
 def _r(v: float) -> float:
@@ -70,6 +91,80 @@ def _up(side: str, slope: float) -> tuple[float, float]:
     """Up-slope direction (y, z)."""
     c = 1 / math.sqrt(1 + slope * slope)
     return (c, slope * c) if side == "A" else (-c, slope * c)
+
+
+def frame(s, e, rotation=0.0):
+    """(x, u, v) unit vectors of a member, exactly as the app's geom.js frame()."""
+    d = [e[i] - s[i] for i in range(3)]
+    L = math.sqrt(sum(c * c for c in d))
+    x = [c / L for c in d] if L > 0 else [1.0, 0.0, 0.0]
+    if abs(x[2]) > 0.999999:
+        v = [1.0, 0.0, 0.0]
+    else:
+        v = [-x[0] * x[2], -x[1] * x[2], 1.0 - x[2] * x[2]]
+        n = math.sqrt(sum(c * c for c in v))
+        v = [c / n for c in v]
+    u = _cross(v, x)
+    if rotation:
+        a = math.radians(rotation)
+        c, sn = math.cos(a), math.sin(a)
+        u, v = [c * u[i] + sn * v[i] for i in range(3)], [-sn * u[i] + c * v[i] for i in range(3)]
+    return x, u, v
+
+
+def _cross(a, b):
+    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+
+
+def _dot(a, b):
+    return sum(a[i] * b[i] for i in range(3))
+
+
+def rotation_for(a, c, u) -> float:
+    """The roll that turns a member's u toward u (the app's builtup-parts.js rotationFor), degrees in [0, 360)."""
+    _, u0, v0 = frame(a, c, 0.0)
+    return round(math.degrees(math.atan2(_dot(u, v0), _dot(u, u0))) % 360.0, 3)
+
+
+def angle_leg(profile: str) -> tuple[float, float]:
+    """(leg b, thickness t) of an equal angle name L<b>x<t>."""
+    m = re.fullmatch(r"L(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)", profile.strip())
+    if not m:
+        raise ValueError(f"{profile} is not an equal angle name (e.g. L50x5)")
+    return float(m[1]), float(m[2])
+
+
+def seat_delta(section: str, leg: float) -> tuple[float, float]:
+    """(sign along the secondary's u of the free face, distance from its member line to the brace line) — item 20.
+    A Z (web centred on the line): +u, t/2 + b/2; a C (web at its back, -B/2): -u, B/2 + b/2. The angle's line is the
+    centre of its b × b box, its connected leg's outer face b/2 from it."""
+    dm = cf_dims(section)
+    return (1.0, dm["t"] / 2 + leg / 2) if dm["kind"] == "Z" else (-1.0, dm["B"] / 2 + leg / 2)
+
+
+def finish_brace(br: dict, w) -> dict:
+    """Item 20: the brace's roll (its connected leg's outer face toward -w, onto the web), its run past the bolt (the end
+    distance) and the bolt hole in its leg. `end` comes in as the work point in the secondary; `work_end` keeps it."""
+    b, t = angle_leg(br["profile"])
+    a, wp = br["start"], br["end"]
+    L0 = math.dist(a, wp)
+    x = [(wp[i] - a[i]) / L0 for i in range(3)]
+    e = [wp[i] + BRACE_END_DISTANCE * x[i] for i in range(3)]
+    L = math.dist(a, e)
+    br.update(end=[_r(c) for c in e], work_end=wp, length=_r(L), width_dir=[round(c, 9) for c in w],
+              rotation=rotation_for(a, e, w),
+              holes=[{"face": "web", "x": _r(L - BRACE_END_DISTANCE), "y": _r(BRACE_GAUGE - b / 2), "d": HOLE[BRACE_BOLT],
+                      "bolt": BRACE_BOLT, "end": "secondary"}])
+    return br
+
+
+def brace_hole_point(br: dict) -> list[float]:
+    """World centre of the brace's bolt hole on its leg's gauge line (on the leg's outer face plane, -b/2 along u)."""
+    b, _ = angle_leg(br["profile"])
+    x, u, v = frame(br["start"], br["end"], br.get("rotation", 0.0))
+    h = br["holes"][0]
+    return [br["start"][i] + h["x"] * x[i] + h["y"] * v[i] - b / 2 * u[i] for i in range(3)]
+
 
 
 def _pt(side, s, h, slope, span, eave, along=0.0):
@@ -217,6 +312,42 @@ def x_bracing(lines: dict, girts: dict, inp: BracingInput) -> list[dict]:
     return out
 
 
+def _cap_target(side, s1, w, xf, inp: BracingInput):
+    """Item 18: the roof distance a wind-column-top brace's low end must move to so that the angle and the N6 clip on its
+    bearing side are WC_CAP_CLEAR clear of the cap plate and its weld (the cap lies on the slope, centred on the column,
+    wc_cap_half each way); None when the brace line s1 is already clear."""
+    span, eave, slope = inp.span, inp.eave_height, inp.roof_slope
+    uy, uz = _up(side, slope)
+    sg = 1.0 if w[1] * uy + w[2] * uz > 0 else -1.0       # w up-slope (+1) or down-slope (-1)
+    b, _ = angle_leg(inp.flange_brace)
+    # along the slope, from the brace line: the angle to +b/2 on the w side, the clip on the bearing (-w) side
+    lo, hi = sorted((sg * b / 2, -sg * (b / 2 + FRAME_CLIP_T)))
+    clear = inp.wc_cap_half + WC_CAP_WELD + WC_CAP_CLEAR
+    best = None
+    y0 = 0.0 if side == "A" else span
+    for y, zc in inp.wc_caps.get(xf, []):
+        if (y < span / 2) != (side == "A") or abs(y - span / 2) < 1.0:
+            continue
+        s_wc = (y - y0) * uy + (zc - eave) * uz                    # the cap centre's distance along the slope
+        if s1 + hi <= s_wc - clear or s1 + lo >= s_wc + clear:
+            continue                                               # already clear
+        best = s_wc - clear - hi if s1 <= s_wc else s_wc + clear - lo
+    return best
+
+
+def _seated_s(side, m, xf, sx, run0, inp: BracingInput):
+    """Item 20: (roof distance of the brace plane, w) for a rafter brace to purlin line m; (m["s"], None) unseated."""
+    if inp.seat is None:
+        return m["s"], None
+    h0 = _pt(side, m["s"], INTO_SECONDARY, inp.roof_slope, inp.span, inp.eave_height)
+    st = inp.seat(m["id"], [xf + sx * run0, h0[0], h0[1]])
+    if st is None:
+        return m["s"], None
+    w, dl = st
+    uy, uz = _up(side, inp.roof_slope)
+    return m["s"] + dl * (1.0 if w[1] * uy + w[2] * uz > 0 else -1.0), w
+
+
 def flange_braces(lines: dict, inp: BracingInput) -> list[dict]:
     span, eave, slope, z = inp.span, inp.eave_height, inp.roof_slope, inp.sizes
     out = []
@@ -238,33 +369,67 @@ def flange_braces(lines: dict, inp: BracingInput) -> list[dict]:
             for y in inp.wc_top_ys.get(xf, []):
                 if abs(y - span / 2) < 1.0 or (y < span / 2) != (side == "A"):
                     continue
-                near = min(purl, key=lambda m: abs(m["start"][1] - y))
+                order = sorted(purl, key=lambda m: abs(m["start"][1] - y))
+                near = order[0]
+                if inp.wc_top_rule == "next_purlin" and inp.seat is not None and inp.wc_cap_half > 0:
+                    # item 18 (Claude's proposal, TO CONFIRM): the nearest purlin whose seated brace clears the cap
+                    for m in order:
+                        d0 = rafter_depth(m["s"], inp)
+                        sx = 1 if xf == inp.frames[0] else -1
+                        s1, w = _seated_s(side, m, xf, sx, d0 - z.tf / 2 + INTO_SECONDARY, inp)
+                        if w is None or _cap_target(side, s1, w, xf, inp) is None:
+                            near = m
+                            break
                 if near not in zone + nxt + ridge + kink + wc:
                     wc.append(near)
             for m in zone + nxt + ridge + kink + wc:
-                d = rafter_depth(m["s"], inp)
-                low = _pt(side, m["s"], -(d - z.tf / 2), slope, span, eave)
-                high = _pt(side, m["s"], INTO_SECONDARY, slope, span, eave)
-                run = d - z.tf / 2 + INTO_SECONDARY          # 45°: the same distance along X
+                d0 = rafter_depth(m["s"], inp)
+                run0 = d0 - z.tf / 2 + INTO_SECONDARY        # 45°: the same distance along X
                 for sx in (-1, 1):
-                    if not (inp.frames[0] <= xf + sx * run <= inp.frames[-1]):
+                    if not (inp.frames[0] <= xf + sx * run0 <= inp.frames[-1]):
                         continue   # an end frame: only the brace that stays inside the building
-                    out.append({"role": "flange_brace", "host": "rafter " + side, "line": m["id"], "profile": inp.flange_brace,
-                                "start": [_r(xf), _r(low[0]), _r(low[1])], "end": [_r(xf + sx * run), _r(high[0]), _r(high[1])],
-                                "length": _r(run * math.sqrt(2)), "designed": False})
+                    s1, w = _seated_s(side, m, xf, sx, run0, inp)   # item 20: the brace plane on the web's free face
+                    d = rafter_depth(s1, inp)
+                    low = _pt(side, s1, -(d - z.tf / 2), slope, span, eave)
+                    high = _pt(side, s1, INTO_SECONDARY, slope, span, eave)
+                    run = d - z.tf / 2 + INTO_SECONDARY
+                    if m in wc and inp.wc_top_rule == "slide" and inp.wc_cap_half > 0 and w is not None:
+                        s_low = _cap_target(side, s1, w, xf, inp)     # N7: the low end slides along the rafter
+                        if s_low is not None:
+                            low = _pt(side, s_low, -(rafter_depth(s_low, inp) - z.tf / 2), slope, span, eave)
+                    br = {"role": "flange_brace", "host": "rafter " + side, "line": m["id"], "profile": inp.flange_brace,
+                          "start": [_r(xf), _r(low[0]), _r(low[1])], "end": [_r(xf + sx * run), _r(high[0]), _r(high[1])],
+                          "length": _r(run * math.sqrt(2)), "designed": False}
+                    if m in wc:
+                        br["wc_top"] = True
+                    if w is not None:
+                        br["length"] = _r(math.dist(br["start"], br["end"]))
+                        finish_brace(br, w)
+                    out.append(br)
     # columns: the top two girts of every column, horizontal in plan
     for side, sgn, y0 in (("A", 1, 0.0), ("B", -1, span)):
         gs = sorted([g for g in lines["walls"] if g["side"] == side], key=lambda g: g["z"])[-2:]
         for xf in inp.frames:
             for g in gs:
-                d = column_depth(g["z"], inp)
-                y_in = y0 + sgn * (d - z.tf / 2)
-                y_out = y0 - sgn * INTO_SECONDARY
-                run = d - z.tf / 2 + INTO_SECONDARY
+                d0 = column_depth(g["z"], inp)
+                run0 = d0 - z.tf / 2 + INTO_SECONDARY
                 for sx in (-1, 1):
-                    if not (inp.frames[0] <= xf + sx * run <= inp.frames[-1]) and xf in (inp.frames[0], inp.frames[-1]):
+                    if not (inp.frames[0] <= xf + sx * run0 <= inp.frames[-1]) and xf in (inp.frames[0], inp.frames[-1]):
                         continue   # an end column: only the brace that stays inside the building
-                    out.append({"role": "flange_brace", "host": "column " + side, "line": g["id"], "profile": inp.flange_brace,
-                                "start": [_r(xf), _r(y_in), _r(g["z"])], "end": [_r(xf + sx * run), _r(y_out), _r(g["z"])],
-                                "length": _r(run * math.sqrt(2)), "designed": False})
+                    zb, w = g["z"], None
+                    if inp.seat is not None:                 # item 20: a girt's web is horizontal; the brace moves up or down
+                        st = inp.seat(g["id"], [xf + sx * run0, y0 - sgn * INTO_SECONDARY, g["z"]])
+                        if st is not None:
+                            w, dl = st
+                            zb = g["z"] + dl * (1.0 if w[2] > 0 else -1.0)
+                    d = column_depth(zb, inp)
+                    y_in = y0 + sgn * (d - z.tf / 2)
+                    y_out = y0 - sgn * INTO_SECONDARY
+                    run = d - z.tf / 2 + INTO_SECONDARY
+                    br = {"role": "flange_brace", "host": "column " + side, "line": g["id"], "profile": inp.flange_brace,
+                          "start": [_r(xf), _r(y_in), _r(zb)], "end": [_r(xf + sx * run), _r(y_out), _r(zb)],
+                          "length": _r(run * math.sqrt(2)), "designed": False}
+                    if w is not None:
+                        finish_brace(br, w)
+                    out.append(br)
     return out

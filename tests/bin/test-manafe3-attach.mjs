@@ -21,6 +21,11 @@
  *      WF1-CAP                          WF1 (lies on its top)                                  → WF1 s1
  *    PL12: 24 cleats PL12x100 × 180; each 4 mm thicker than PL8: 4 × 100 × 180 × 7.85e-6 = 0.5652 kg; 24 × 0.5652 =
  *    13.565 kg; 21 414.407 (the step 2 app, all PL8) + 13.565 = 21 427.972 ≈ 21 427.971 kg.
+ *    Items 20 / 18 (2026-12-16, f2-prep 13): the fixtures' flange braces seated on their webs with M12 holes, 25 longer:
+ *      building1  54 -> 77 part marks, 51 -> 74 assembly marks (purlins 3 -> 14, girts 5 -> 13, gable girts 6 -> 10: the brace
+ *                 holes; the braces stay 6), 21 427.971 -> 21 439.538 kg (+ 3 101.9 mm of L50x5 at 3.72875 kg/m = 11.566),
+ *                 404 -> 378 clashes, 4 -> 0 shown (the 4 cap plate x flange brace clashes gone: item 18)
+ *      apex       51 -> 75 / 44 -> 68, 16 969.804 -> 16 983.987 kg, 524 -> 446 clashes, 14 -> 6 shown
  * 4. Save and open keep every link and every value. An old file (no links) builds as before F1: every plate loose, no problem.
  * 5. The host deleted: its plates are loose, each with a problem; undo brings back the same marks; cached build = uncached.
  *    The host moved off the feet: loose with a problem; moved back: attached. Cached = uncached at every step.
@@ -71,11 +76,11 @@ function weldOf(b) { return b.parts.filter((p) => p.weldProblem).map((p) => ({ r
 const m1 = load(RES);
 {
   const { v } = vals(m1, { clashes: true });
-  ok(v.partMarks === 54 && v.asmMarks === 51 && v.assemblies === 460 && v.kg === 21427.971, 'building1: 54 part marks (s4 53 + the NOT ATTACHED split, step 6), 51 assembly marks, 460 assemblies, 21 427.971 kg (s4)', v);
-  ok(v.clashes === 404 && v.shown === 4, 'building1: 404 clashes, 4 shown (s4)', v);
+  ok(v.partMarks === 77 && v.asmMarks === 74 && v.assemblies === 460 && v.kg === 21439.538, 'building1: 77 part marks (s4 53 + the NOT ATTACHED split + items 20 / 18), 74 assembly marks, 460 assemblies, 21 439.538 kg', v);
+  ok(v.clashes === 378 && v.shown === 0, 'building1: 378 clashes, 0 shown (items 20 / 18: was 404, 4)', v);
   ok(v.attached === 170 && v.loose === 26 && v.caps === 6 && v.problems === 0, 'building1: 170 cleats attached, 26 loose, 6 cap plates attached, no problem', v);
   const a = vals(load(APX), { clashes: true }).v;
-  ok(a.partMarks === 51 && a.asmMarks === 44 && a.assemblies === 478 && a.kg === 16969.804 && a.clashes === 524 && a.shown === 14, 'apex: 51 (s4 50 + the split) / 44, 478 assemblies, 16 969.804 kg, 524 clashes (14 shown) (s4)', a);
+  ok(a.partMarks === 75 && a.asmMarks === 68 && a.assemblies === 478 && a.kg === 16983.987 && a.clashes === 446 && a.shown === 6, 'apex: 75 / 68, 478 assemblies, 16 983.987 kg, 446 clashes (6 shown) (items 20 / 18: was 51 / 44, 16 969.804, 524 (14))', a);
   ok(a.attached === 170 && a.loose === 26 && a.caps === 6 && a.problems === 0, 'apex: 170 / 26 cleats, 6 cap plates, no problem', a);
 }
 
@@ -114,7 +119,8 @@ for (const [name, res] of [['building1', RES], ['apex', APX]]) {
   ok(pieceOf(m1, b, k, byName(m1, 'WF1-CAP').id) === 'WF1 s1', 'WF1-CAP: WF1 s1 (lies on its top)');
   const pl12 = cl.filter((x) => x.profile === 'PL12x100'), w = pl12.map((x) => b.byId.get(x.id));
   ok(pl12.length === 24 && w.every((p) => Math.abs(p.length - 180) < 0.01), '24 PL12x100 cleats, each 180 long', [pl12.length, w.map((p) => p.length).slice(0, 3)]);
-  ok(Math.abs(21414.407 + 24 * 4 * 100 * 180 * 7.85e-6 - vals(m1).v.kg) < 0.002, 'weight: 21 414.407 + 24 × 0.5652 kg = 21 427.972 ≈ 21 427.971', vals(m1).v.kg);
+  // items 20 / 18: + the flange braces' 3 101.9 mm more L50x5 (engine fixture lengths, 103 423.4 -> 106 525.3) at 3.72875 kg/m
+  ok(Math.abs(21414.407 + 24 * 4 * 100 * 180 * 7.85e-6 + 3.1019 * 3.72875 - vals(m1).v.kg) < 0.002, 'weight: 21 414.407 + 24 × 0.5652 + 3.1019 m × 3.72875 kg = 21 439.537 ≈ 21 439.538', vals(m1).v.kg);
 }
 
 // ---- 4. save and open; an old file ---------------------------------------------------------------------------------------------
@@ -188,10 +194,10 @@ for (const [name, res] of [['building1', RES], ['apex', APX]]) {
   const m = load(RES);
   m.change('rotate', (tx) => transformRefs(tx, m.state, all(m), rotateXf([0, 0], 90)));
   let v = vals(m).v;
-  ok(v.attached === 170 && v.caps === 6 && v.problems === 0 && v.asmMarks === 51, 'the whole building rotated 90°: every plate still attached, 51 assembly marks', v);
+  ok(v.attached === 170 && v.caps === 6 && v.problems === 0 && v.asmMarks === 74, 'the whole building rotated 90°: every plate still attached, 74 assembly marks', v);
   m.change('mirror', (tx) => transformRefs(tx, m.state, all(m), mirrorXf([0, 0], [1, 0])));
   v = vals(m).v;
-  ok(v.attached === 170 && v.caps === 6 && v.problems === 0 && v.asmMarks === 51, 'then mirrored about X: every plate still attached, 51 assembly marks', v);
+  ok(v.attached === 170 && v.caps === 6 && v.problems === 0 && v.asmMarks === 74, 'then mirrored about X: every plate still attached, 74 assembly marks', v);
   // a skew mirror and a 30° turn: the plates stay attached (the marks are not compared: a skew mirror splits 3 gable-girt part
   // marks by rounding with or without the links, which is not this step's)
   m.change('mirror', (tx) => transformRefs(tx, m.state, all(m), mirrorXf([0, 0], [1, 0.3])));

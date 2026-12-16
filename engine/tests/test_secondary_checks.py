@@ -76,8 +76,8 @@ def test_wind_column_demand_and_bracing(bld):
     assert outw[10].Mz == pytest.approx(-wo * L * L / 8, rel=1e-9) and inw[10].Mz == pytest.approx(wi_ * L * L / 8, rel=1e-9)
     assert outw[0].Vy == pytest.approx(wo * L / 2, rel=1e-9)
     # inner flange: its flange braces from the gable girts (default every second girt from the top: WF3, top 6 764 → 6250, 3750,
-    # 1250); outer flange: every girt
-    assert inp.bracing.bottom_flange == tuple(meta["flange_braces"]) == (1250.0, 3750.0, 6250.0) and len(inp.bracing.top_flange) >= 3
+    # 1250); outer flange: every girt. Item 20 (2026-12-16): the braces 26 below the girts, on their webs' free face
+    assert inp.bracing.bottom_flange == tuple(meta["flange_braces"]) == (1224.0, 3724.0, 6224.0) and len(inp.bracing.top_flange) >= 3
     assert meta["P_frame"] > 0                                                                        # on an end-rafter wall: the frame's column load
     wl = next(x for x in wind_column_inputs(out, LI, {"first": ef}) if x[0]["id"].startswith("WL"))[0]
     assert wl["P_frame"] == 0.0                                                                       # a main-frame end wall: own weight only

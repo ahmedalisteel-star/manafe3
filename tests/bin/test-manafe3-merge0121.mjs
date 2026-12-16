@@ -54,9 +54,11 @@ const m = load();
 {
   const built = build(m.state), marks = markParts(built);
   const sheet = (s, axis, label) => { const i = s.grids[axis].findIndex((g) => g.label === label); const sh = Dw.elevationSheet(s, built, marks, s.grids[axis][i], axis, i); return { items: sh.S.items.length, hash: sha(JSON.stringify(sh.S.items)) }; };
-  // fast-track before the merge (old.json): [items, hash]
-  const OLD = { 'y:A': [332, 'ad5ed240bcefa65d'], 'y:B': [301, '2199b0a349f3cba1'], 'x:1': [331, '4e9c4022a129607e'], 'x:2': [264, '04a24ada4438aa43'],
-    'x:3': [257, 'd380f510be30872a'], 'x:4': [255, '0c1d7c9b9a2b1656'], 'x:5': [330, '9e41af0fefe58acf'] };
+  // fast-track before the merge (old.json): [items, hash]. Items 20 / 18 (2026-12-16) changed the fixture's braces: re-measured
+  // on the new fixture with today's code (on the OLD fixture today's code still gives the old.json values, checked 2026-12-16:
+  // ad5ed240bcefa65d, 2199b0a349f3cba1, 4e9c4022a129607e, 04a24ada4438aa43, d380f510be30872a, 0c1d7c9b9a2b1656, x:5 330 9e41af0fefe58acf)
+  const OLD = { 'y:A': [332, 'f1159c958777d694'], 'y:B': [301, 'b3718f3632499f68'], 'x:1': [331, 'eb6e0e3e7db095d6'], 'x:2': [264, 'bf2517c22df40053'],
+    'x:3': [257, 'f7bddf14b4affa4a'], 'x:4': [255, '391fa076924d2b09'], 'x:5': [328, 'c386a827106314b3'] };
   const now = Object.fromEntries(Object.keys(OLD).map((k) => { const [a, l] = k.split(':'); const r = sheet(m.state, a, l); return [k, [r.items, r.hash]]; }));
   ok(JSON.stringify(now) === JSON.stringify(OLD), 'no depth set: the 7 elevation sheets are byte for byte those before the merge', now);
 
@@ -140,7 +142,7 @@ section('3. IFC: default IFC4; an IFC 4.3 round trip of building1');
     return { members: s.members.length, attached: pl.filter((x) => kk.asmOf.get(x.id) !== x.id).length, nd: pl.filter((x) => x.m3nd).length, parts: kk.parts.length, asm: kk.assemblies.length };
   };
   const a4 = await sum(t4), a43 = await sum(r.text);
-  ok(JSON.stringify(a43) === JSON.stringify(a4) && a4.attached === 176 && a4.nd === 10 && a4.parts === 54 && a4.asm === 51, 'the 4.3 import = the IFC4 import: 176 attached, 10 NOT DESIGNED, 54 / 51 marks', [a4, a43]);
+  ok(JSON.stringify(a43) === JSON.stringify(a4) && a4.attached === 176 && a4.nd === 10 && a4.parts === 77 && a4.asm === 74, 'the 4.3 import = the IFC4 import: 176 attached, 10 NOT DESIGNED, 77 / 74 marks (54 / 51 before items 20 / 18)', [a4, a43]);
   // negative control: the plates out of the assemblies' relation in the 4.3 text
   const plateIds = new Set();
   for (const ln of r.text.split(/\r?\n/)) { const mm = /^#(\d+)=IFCPLATE\(/.exec(ln); if (mm) plateIds.add(mm[1]); }

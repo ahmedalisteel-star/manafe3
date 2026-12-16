@@ -72,10 +72,13 @@ def test_negative_control_the_counts_differ():
 
 # ---- the FAILS rows (answer 8; user 2026-12-02: approved as measured, the fix options shown, no resize — N11) --------------------
 # V 45, exposure C, through-fastened roof, AISC (the measure: D:\Manafe3-pending\fast-track-f1\step6\fails.py)
-U_APPROVED = {"apex": {"CL8": 1.0431, "CL63": 1.0431, "CL12": 1.0101, "CL14": 1.0101, "CL67": 1.0101, "CL69": 1.0101,
-                       "CL127": 1.002, "CL129": 1.002, "CL147": 1.002, "CL149": 1.002},
-              "sized": {"CL8": 1.0639, "CL63": 1.0639, "CL12": 1.0369, "CL14": 1.0369, "CL67": 1.0369, "CL69": 1.0369,
-                        "CL127": 1.0183, "CL129": 1.0183, "CL147": 1.0183, "CL149": 1.0183}}
+# items 20 / 18 (2026-12-16, old -> new in f2-prep 13): the flange braces 26 up the slope and 25 longer change the brace
+# forces at these cleats: apex 1.0431 / 1.0101 / 1.002 -> 1.0407 / 1.0071 / 1.0046; sized 1.0639 / 1.0369 / 1.0183 ->
+# 1.0616 / 1.0341 / 1.021. Same 10 cleats, all still FAILS, no resize.
+U_APPROVED = {"apex": {"CL8": 1.0407, "CL63": 1.0407, "CL12": 1.0071, "CL14": 1.0071, "CL67": 1.0071, "CL69": 1.0071,
+                       "CL127": 1.0046, "CL129": 1.0046, "CL147": 1.0046, "CL149": 1.0046},
+              "sized": {"CL8": 1.0616, "CL63": 1.0616, "CL12": 1.0341, "CL14": 1.0341, "CL67": 1.0341, "CL69": 1.0341,
+                        "CL127": 1.021, "CL129": 1.021, "CL147": 1.021, "CL149": 1.021}}
 
 
 def _fixture_tf(name):
@@ -95,7 +98,7 @@ def test_fails_rows_as_approved(name):
     got = {r["id"]: r["ratio"] for r in rows}
     assert got == U_APPROVED[name], got
     s = d["summary"]                                   # approved old -> new: rows, not evaluated, largest ratio
-    assert (len(d["rows"]), s["not_evaluated"], s["max_ratio"]) == {"apex": (358, 26, 1.0431), "sized": (342, 26, 1.0639)}[name]
+    assert (len(d["rows"]), s["not_evaluated"], s["max_ratio"]) == {"apex": (358, 26, 1.0407), "sized": (342, 26, 1.0616)}[name]
     assert s["max_by_type"]["cleat"]["max_ratio"] == s["max_ratio"] and s["max_by_type"]["cleat"]["not_evaluated"] == 26
     for r in rows:
         assert r["kind"] == "cleat" and not r["verified"] and not r["not_evaluated"] and r["status"].startswith("FAILS")

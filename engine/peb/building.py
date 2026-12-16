@@ -13,7 +13,8 @@ import math
 import string
 from dataclasses import dataclass, field
 
-from .bracing import BracingInput, flange_braces, sag_rods, x_bracing
+from .bracing import (BRACE_BOLT, BracingInput, angle_leg, brace_hole_point, flange_braces, frame, sag_rods, seat_delta,
+                      x_bracing)
 from .builtup_frame import BuiltUpSizes, builtup_frame_members, default_sizes
 from .endwall import check_section, end_wall, endwall_braces, wind_column_braces
 from .openings import apply_openings
@@ -175,8 +176,19 @@ def peb_building(b: BuildingInput) -> dict:
         end_walls.append({"end": end, "kind": kind, "x_frame": _r(x), "x_face": w["x_face"], "supports": w["supports"]})
         if kind == "frame" and b.wc_top_flange_braces:
             wc_ys[x] = sorted(m["start"][1] for m in w["members"] if m["role"] == "wind_column")
-    # flange braces (after the end walls: the end frames' rafters are braced at their wind-column tops too — step 5d)
-    fb = [m for m in flange_braces(lines, dataclasses.replace(bi, wc_top_ys=wc_ys)) if m["start"][0] not in rafter_ends]
+    # flange braces (after the end walls: the end frames' rafters are braced at their wind-column tops too — step 5d);
+    # item 20: each one seated on its purlin / girt web's free face (the pieces are found by line and position)
+    seats = SeatFinder(angle_leg(bi.flange_brace)[0])
+    seats.add(others + girts)
+    caps = [m for m in members if m["role"] == "cap_plate"]
+    cap_half = float(caps[0]["profile"].split("x")[1]) / 2 if caps else 0.0
+    wc_caps = {}
+    for m in caps:                       # the cap's centre (its line runs along X across the column)
+        xs = [x for x in wc_ys if min(m["start"][0], m["end"][0]) - z.bf <= x <= max(m["start"][0], m["end"][0]) + z.bf]
+        for x in xs:
+            wc_caps.setdefault(x, []).append((m["start"][1], m["start"][2]))
+    fb = [m for m in flange_braces(lines, dataclasses.replace(bi, wc_top_ys=wc_ys, seat=seats, wc_cap_half=cap_half, wc_caps=wc_caps))
+          if m["start"][0] not in rafter_ends]
 
     op = apply_openings(girts, list(b.openings), b.eave_height, jamb=b.sections.eave_strut, bolt=b.bolt)
     # wind-column flange braces from the gable girts (after the openings: only where a girt piece runs)
@@ -185,17 +197,21 @@ def peb_building(b: BuildingInput) -> dict:
         cols = [m for m in members if m["role"] == "wind_column" and m["id"].startswith(tag)]
         gg = [g for g in op["girts"] if g.get("role") == "gable_girt" and g["id"].startswith("G" + ew["end"][0].upper())]
         every = b.wc_braces_first if ew["end"] == "first" else b.wc_braces_last
-        for m in wind_column_braces(ew["end"], ew["x_face"], cols, gg, every, wc=b.wind_column):
-            members.append({**m, "type": "brace", "position": "middle", "rotation": 0.0})
+        seats.add(gg)
+        for m in wind_column_braces(ew["end"], ew["x_face"], cols, gg, every, wc=b.wind_column, seat=seats):
+            members.append({**m, "type": "brace", "position": "middle", "rotation": m.get("rotation", 0.0)})
     cleats = sec["cleats"] + [c for end, sup in gable_sets for c in gable_cleats(op["girts"], end, sup, b.bolt)]
     for m in others + op["girts"] + op["members"]:
         members.append({**m, "type": ROLE_TYPE.get(m["role"], "beam")})
     for m in rods["members"] + xb + fb:
-        members.append({**m, "type": "brace", "position": "middle", "rotation": 0.0})
+        members.append({**m, "type": "brace", "position": "middle", "rotation": m.get("rotation", 0.0)})
     for k, m in enumerate(members):
         m.setdefault("id", f"P{k + 1}")
         m["gen"] = "peb"
         m.setdefault("material", "S350GD" if "profile" in m and m["profile"][:1] in "CZ" and "section" not in m else z.grade)
+    final = SeatFinder(seats.leg)                 # the pieces as built (after the openings split the girts)
+    final.add(members)
+    n_fb_bolts = final.web_holes([m for m in members if m["role"] == "flange_brace"])
 
     set_cleat_hosts(cleats, members, len(frames), b.span)
     lengthen_gable_cleats(cleats, members, len(frames), b.span)
@@ -215,11 +231,71 @@ def peb_building(b: BuildingInput) -> dict:
         "y_shift": _r(y0),
         "grids": {"x": [{"label": str(i + 1), "at": _r(x)} for i, x in enumerate(frames)], "y": [{"label": labels[0], "at": 0.0}, {"label": labels[1], "at": _r(typed.span)}]},
         "levels": [{"name": "Ground", "z": 0.0}, {"name": "Eave", "z": _r(b.eave_height)}],
-        "members": members, "cleats": cleats, "fasteners": rods["fasteners"], "bolt": b.bolt,
+        "members": members, "cleats": cleats, "bolt": b.bolt,
+        "fasteners": rods["fasteners"] + ([{"item": f"bolt {BRACE_BOLT} 8.8 with nut and washer (flange brace to purlin / girt web; "
+                                            "length BLANK: N10 has no M12 washer / nut sizes)", "count": n_fb_bolts}] if n_fb_bolts else []),
         "braced_bays": [j + 1 for j in braced], "end_walls": end_walls, "apex_height": _r(b.eave_height + b.roof_slope * b.span / 2),
         "notes": ["Geometry only: NOT designed (Phase 4). Splices, knee, ridge and brace connections are points only (Phase 5).",
                   "Cold-formed design properties come from the supplier's catalogue (needed before Phase 4)."],
     }
+
+
+class SeatFinder:
+    """Item 20 (user 2026-12-16): where a flange brace bears on its purlin / girt / gable girt. Called with the brace's
+    line id and its work point in the secondary; finds the piece of that line the point lies on and returns (w, δ): the
+    unit direction from the web to its free face (bracing.seat_delta) and the distance from the piece's line to the
+    brace line. web_holes() then puts the matching bolt hole in every piece of the line at the brace's hole."""
+
+    ROLES = ("purlin", "ridge_purlin", "eave_strut", "girt", "gable_girt")
+
+    def __init__(self, leg: float):
+        self.leg, self.by_line, self.missed = leg, {}, []
+
+    @staticmethod
+    def _key(line: str) -> str:
+        return line.split("-")[0]
+
+    def add(self, pieces: list[dict]) -> None:
+        for p in pieces:
+            if p.get("role") in self.ROLES and p.get("profile", "")[:1] in "CZ":
+                self.by_line.setdefault(self._key(p.get("line") or p["id"]), []).append(p)
+
+    def _on(self, line: str, pt) -> list[tuple[dict, float]]:
+        out = []
+        for p in self.by_line.get(self._key(line), []):
+            x, _, _ = frame(p["start"], p["end"], p.get("rotation", 0.0))
+            t = sum((pt[i] - p["start"][i]) * x[i] for i in range(3))
+            if -1.0 <= t <= math.dist(p["start"], p["end"]) + 1.0:
+                out.append((p, t))
+        return out
+
+    def __call__(self, line: str, pt):
+        on = self._on(line, pt)
+        if not on:
+            self.missed.append((line, list(pt)))
+            return None
+        p = on[0][0]
+        sg, dl = seat_delta(p["profile"], self.leg)
+        _, u, _ = frame(p["start"], p["end"], p.get("rotation", 0.0))
+        return [sg * c for c in u], dl
+
+    def web_holes(self, braces: list[dict]) -> int:
+        """Add each seated brace's bolt hole to the web of every piece it passes (two at a lap); returns the bolt count."""
+        n = 0
+        for br in braces:
+            if not br.get("holes"):
+                continue
+            P = brace_hole_point(br)
+            on = self._on(br["line"], P)
+            for p, t in on:
+                _, _, v = frame(p["start"], p["end"], p.get("rotation", 0.0))
+                H = cf_dims(p["profile"])["H"]
+                voff = H / 2 if p.get("position") == "bottom" else -H / 2 if p.get("position") == "top" else 0.0
+                y = sum((P[i] - p["start"][i]) * v[i] for i in range(3)) - voff
+                p.setdefault("holes", []).append({"face": "web", "x": _r(t), "y": _r(y), "d": br["holes"][0]["d"],
+                                                  "bolt": br["holes"][0]["bolt"], "for": br["id"]})
+            n += 1 if on else 0
+        return n
 
 
 #: the cleat of a strut purlin at a braced-bay frame line (open item 16.2, user 2026-11-18: PL10 — the PL8 cleat fails in

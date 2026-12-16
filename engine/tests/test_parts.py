@@ -150,7 +150,9 @@ def test_frame_rods_keep_plate_and_status_old_new(sized):
         if x["type"] == "base":
             assert (y["geometry"]["s_along_d"], y["geometry"]["s_across"]) == (80, 100)
             assert (x["geometry"]["s_along_d"], x["geometry"]["s_across"]) == (100, 120)
-            assert x["t_inside"] == pytest.approx(y["t_inside"] * k, abs=0.006)
+            # both t_inside values are rounded to 0.01: the ratio holds to 0.005 (1 + k) (was 0.006, which item 20's slightly
+            # changed reactions crossed: 7.99 vs 7.9838, 2026-12-16)
+            assert x["t_inside"] == pytest.approx(y["t_inside"] * k, abs=0.005 * (1 + k) + 1e-9)
         else:                                                     # wind-column bases keep the rule
             assert x["geometry"]["s_along_d"] == y["geometry"]["s_along_d"] == 65
     assert {x["joint"]: x["t_inside"] for x in sized["bs"]["bases"] if x["joint"] in ("F1-BA", "F1-BB", "F2-BA")} == {

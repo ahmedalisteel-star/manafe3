@@ -73,8 +73,8 @@ def test_building_1_ridge_on_off():
     assert on1["rafter A"]["ratio"] == pytest.approx(0.4364, abs=5e-4)
     assert all(m["knee"]["braced"] for m in on2.values() if "knee" in m)
     a = off2["rafter A"]["across_ridge"]
-    assert not a["ridge_braced"] and a["ratio"] == pytest.approx(1.4387, abs=2e-3) and off2["rafter A"]["ratio"] == a["ratio"]
-    assert a["inner_flange_segment_across_ridge"] == [pytest.approx(3086.8, abs=0.2), pytest.approx(20058.6, abs=0.2)]
+    assert not a["ridge_braced"] and a["ratio"] == pytest.approx(1.4361, abs=2e-3)   # item 20 (2026-12-16): was 1.4387 and off2["rafter A"]["ratio"] == a["ratio"]
+    assert a["inner_flange_segment_across_ridge"] == [pytest.approx(3086.8 + 26, abs=0.2), pytest.approx(20058.6 - 26, abs=0.2)]   # item 20: the braces 26 up the slope
     u = a["axial_half"] / 2 + a["flexure_across"] if a["axial_half"] < 0.2 else a["axial_half"] + 8 / 9 * a["flexure_across"]
     assert a["ratio"] == pytest.approx(u, abs=1e-4)                                   # H1 with the half's axial term
     assert off1["rafter A"]["ratio"] == pytest.approx(0.6832, abs=2e-3)

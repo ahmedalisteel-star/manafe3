@@ -102,6 +102,11 @@ Record: `docs/reports/test-speedup.md`, `docs/reports/f2-prep.md`.
   **2026-12-16 (cloud):** washer marks p2/p3 fixed; the item 19 pass made opt-in (it had broken 3 app test files); app 31 / 31.
   **DetailCraft 0.14.2 is out (13 Dec): REPORT ONLY `docs/reports/detailcraft-0.14.md`** (FX.852 draws a built-up web face on
   with both depths and gives shaped plates part sheets with a point table: much of F3; 31 code conflict hunks in 12 files).
+  **Later 2026-12-16 (cloud, branch `claude/project-thread-8fz214`):** 0.14.2 merged; ridge / splice end plates option (a);
+  **items 20 and 18 DONE** (f2-prep section 13, old -> new): every flange brace bears on one web face (26 mm off the
+  centre plane for Z200x2), M12 hole 25 from its end + the web hole, bolt length BLANK; item 18 = the wind-column-top brace
+  at the NEXT purlin clear of the cap (user's card; N7's slide gave FAILS), WF1/WF3 now FLAGGED "no flange brace at the
+  wind-column top" (U 0.4786, DESIGNED). Still open: N6 frame-end clip, M12 bolt length, lap nesting, item 19 rules.
 - **F3 note (#12, user 2026-12-08):** the built-up assembly sheet must draw the tapered web and the stepped column top.
 - **Proved detailing-only:** the Design result (`check_building`, building1-sized) with the K1 / K2 detail on the generator
   output equals the plain run byte for byte (`test_design_result_identical_with_knee_detail`, negative control included).

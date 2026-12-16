@@ -157,7 +157,8 @@ const same = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].s
 }
 
 // ---- 3. an IFC exported before F1 ------------------------------------------------------------------------------------------------
-const OLD_IMPORT = { 'building1.json': 'fe3932cc26328486', 'building1-apex-result.json': '78ee4fa3120af220', 'building1-post-beam.json': '04e6db5ac347a80d' };
+// items 20 / 18 (2026-12-16): the fixtures' flange braces changed (seated, holes); with the old fixtures these were fe3932cc26328486 / 78ee4fa3120af220 / 04e6db5ac347a80d (the importer unchanged)
+const OLD_IMPORT = { 'building1.json': 'f5af58fc75c99d52', 'building1-apex-result.json': 'a3f87c20674b838f', 'building1-post-beam.json': 'b5e82d6d7e90fa8d' };
 for (const [name, file] of CASES) {
   const old = exportOf(model(fx(file), { preF1: true }).state);
   ok(!/Manafe3_(Plate|AttachedPlate)/.test(old), `${name}: the pre-F1 file has no marker`);

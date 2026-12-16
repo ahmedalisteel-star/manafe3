@@ -256,12 +256,12 @@ const bpId = model.state.connections.find((c) => c.type === 'baseplate').id;
   const braces = model.state.members.filter((m) => m.m3role === 'flange_brace');
   const kinkB = braces.filter((m) => /^P\d+$/.test(m.name) && RES.members.find((x) => x.id === m.name)?.line?.match(/^R[AB]8$/));
   ok(braces.length === 152 && kinkB.length === 16, '152 flange braces, 16 of them at the kink purlins RA8 / RB8', [braces.length, kinkB.length]);
-  ok(kinkB.every((m) => b.byId.get(m.id)?.profileName === 'L50x5' && near(b.byId.get(m.id).length, 516.188, 0.01)), 'each kink brace is built: L50x5, 516.188 long', kinkB.map((m) => b.byId.get(m.id)?.length));
+  ok(kinkB.every((m) => b.byId.get(m.id)?.profileName === 'L50x5' && near(b.byId.get(m.id).length, 541.188, 0.01)), 'each kink brace is built: L50x5, 541.188 long (items 20 / 18: 516.188 + the 25 end distance)', kinkB.map((m) => b.byId.get(m.id)?.length));
   // rafter F3-RA: the brace's flange end vs the kink on the app's bottom-flange plates (971.97 by hand)
   const raf = apex.find((m) => m.name === 'F3-RA'), kp = b.byId.get(raf.id + '.s3.bot'), fl = b.byId.get(raf.id + '.s2.bot');
   const br = kinkB.find((m) => Math.abs(m.start[0] - raf.start[0]) < 1 && m.start[1] < 12000);
   const d = br && Math.hypot(...[0, 1, 2].map((i) => kp.start[i] - br.start[i]));
-  ok(br && near(d, 971.97, 0.01), 'kink → the kink brace 971.97 mm (hand) on the app plates', { d, kink: kp?.start, brace: br?.start });
+  ok(br && near(d, 971.97 - 26, 0.01), 'kink → the kink brace 945.97 mm (971.97 by hand − 26: item 20 moved the brace up the slope) on the app plates', { d, kink: kp?.start, brace: br?.start });
 }
 
 // ---- 7. large ids ------------------------------------------------------------------------------------------------------

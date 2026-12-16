@@ -178,29 +178,30 @@ def test_no_flange_brace_on_building_1_uses_a_not_evaluated_cleat(made, constant
 def test_a_wind_column_brace_on_a_not_evaluated_cleat(made, constant_moment, change):
     b, out = made
     p0 = points(braces(b, out), "WF2")
-    assert {k: x["demand"]["Lbr"] for k, x in p0.items()} == {1250: 2500.0, 3750: 2500.0, 6250: 2500.0}
+    # item 20 (2026-12-16): the brace points 26 lower, on the first wall's gable girt webs (old keys 1250 / 3750 / 6250)
+    assert {k: x["demand"]["Lbr"] for k, x in p0.items()} == {1224: 2500.0, 3724: 2500.0, 6224: 2500.0}
     cut = copy.deepcopy(out)
     i, c = cl(cut, "GF3750", 12000)
     c.update(change)
     r = braces(b, cut)
     p = points(r, "WF2")
-    x = p[3750]
+    x = p[3724]
     assert x["status"] == S.NOT_EVALUATED and f"its cleat CL{i + 1} (the brace's support) is NOT EVALUATED" in x["missing"][0]
     assert not {"checks", "governing", "demand", "stiffness", "split", "angle"} & set(x)
     assert "GF3750@12000" not in r["flange_brace_N"] and uses_a_bad_cleat(cut, r) == []
-    assert p[1250]["demand"]["Lbr"] == p[6250]["demand"]["Lbr"] == 5000.0         # it braces nothing for its neighbours
+    assert p[1224]["demand"]["Lbr"] == p[6224]["demand"]["Lbr"] == 5000.0         # it braces nothing for its neighbours
     assert r["counts"]["flange_braces"][S.NOT_EVALUATED] == 1
 
 
 def test_a_ridge_group_never_shares_its_force_with_a_not_evaluated_cleat(made, constant_moment):
     b, out = made
     r0 = braces(b, out)
-    a0, b0 = points(r0, "F3-RA")[11032], points(r0, "F3-RB")[11032]
+    a0, b0 = points(r0, "F3-RA")[11058], points(r0, "F3-RB")[11058]       # item 20: 26 up the slope (old 11032)
     assert a0["split"]["group"] == b0["split"]["group"] and b0["split"]["shares"] == [0.25, 0.25]
     cut = copy.deepcopy(out)
     cl(cut, "RA10", 12000)[1]["host_id"] = None
     r = braces(b, cut)
-    x, y = points(r, "F3-RA")[11032], points(r, "F3-RB")[11032]
+    x, y = points(r, "F3-RA")[11058], points(r, "F3-RB")[11058]
     assert x["status"] == S.NOT_EVALUATED and not {"checks", "governing"} & set(x) and uses_a_bad_cleat(cut, r) == []
     assert y["split"]["shares"] == [0.5, 0.5] and (y["split"]["group_points"], y["split"]["group_braces"]) == (1, 2)
     assert y["stiffness"]["group_system"] == pytest.approx(b0["stiffness"]["group_system"] / 2, abs=1e-3)
@@ -213,19 +214,20 @@ def test_a_ridge_group_never_shares_its_force_with_a_not_evaluated_cleat(made, c
 
 
 def test_the_inflection_factor_skips_a_not_evaluated_brace(made, monkeypatch):
-    """Cd = 2 goes to the brace point nearest the inflection point: 3 700 → the point at 3 750, else the one at 5 000."""
+    """Cd = 2 goes to the brace point nearest the inflection point: 3 700 → the point at 3 776, else the one at 5 026
+    (item 20, 2026-12-16: the column brace points 26 up on the girt webs; old 3 750 / 5 000)."""
     b, out = made
     monkeypatch.setattr(S, "_moment_rows", lambda host, analysis, wc: {"C": [(0.0, 3.7), (3700.0, 0.0), (20000.0, -16.3)]})
     seen = {}
     real = S.cd_factors
     monkeypatch.setattr(S, "cd_factors", lambda pts, rows: seen.setdefault(tuple(pts), real(pts, rows)))
     braces(b, out)
-    assert seen[(3750.0, 5000.0)] == {3750.0: 2.0, 5000.0: 1.0}
+    assert seen[(3776.0, 5026.0)] == {3776.0: 2.0, 5026.0: 1.0}
     seen.clear()
     cut = copy.deepcopy(out)
     cl(cut, "GA3", 12000)[1]["host_id"] = None
     braces(b, cut)
-    assert seen[(5000.0,)] == {5000.0: 2.0}
+    assert seen[(5026.0,)] == {5026.0: 2.0}
 
 
 def test_any_reason_for_not_evaluated_counts(made, constant_moment):
@@ -241,7 +243,8 @@ def test_any_reason_for_not_evaluated_counts(made, constant_moment):
     assert {"CL7", "CL27", "CL52"} <= ne and len(ne) == 33
     p = points(r, "F2-RA")
     off = {k for k, x in p.items() if x["status"] == S.NOT_EVALUATED}
-    assert off == {358, 11032} and all("CL7 " in p[358]["missing"][0] or "CL52" in p[k]["missing"][0] for k in off)
+    # item 20: both points 26 up the slope (old 358, 11032)
+    assert off == {384, 11058} and all("CL7 " in p[384]["missing"][0] or "CL52" in p[k]["missing"][0] for k in off)
     assert uses_a_bad_cleat(thin, r) == []
 
 
