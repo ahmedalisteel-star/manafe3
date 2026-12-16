@@ -1106,3 +1106,32 @@ Interrupted (user pause, 2026-12-08): app 30 of 30 files, UI smoke ok (preview d
 - What clock speed the 191 s smoke ran at (not sampled then).
 - Whether the cached suite gives 381 passed on `fast-track` (not run: report only).
 - Every N9 / N10 value: VERIFIED False until checked against an independent source or your documents.
+
+## 12. Ridge and splice end plates, option (a) (2026-12-16, cloud session)
+
+User 2026-12-16 (through the project chat: "answer as an expert PEB detailer" -> option (a)). The plate is flush at the top
+and runs to the engine's DESIGNED 4E extension below the bottom flange; length = depth in the plate's plane + that
+extension, rounded up to 5. **No design value changes:** bolt rows are the design's h rows (DG 4 / DG 16: h from the
+compression flange's centre), t, bp, g, hole, bolt from the end plate result; the weld rows are the result's (flanges double
+fillet 8, web 5 over the tension zones, CJP for the shear between them), status DESIGNED.
+
+| Value | Old (D1 flush rule, 2026-12-03) | New (option (a)) |
+|---|---|---|
+| Splice plate, building1-sized | 320 (not built) | **400** (320 + 76 = 396 -> 400), PL18x250 |
+| Ridge plate, building1-sized | 325 (not built) | **400** (plumb: 321.6 in plane + 1.8 (top at the apex) + 76 -> 400) |
+| Ridge plate, building1-apex | 475 (not built) | **545** (engine; t 15) |
+| Bolts per ridge / splice joint | - | 8 x M24 8.8 x 70 (N10, grip 2 x 18) |
+| Rafter steel at a splice | ran to the splice | each segment stops 18 short (gap 36 for the two plates) |
+| Rafter at the ridge | ran to the apex | plumb end moved back 18 / cos = 18.09 along the member (apex 15.075) |
+| Connection parts, building1-sized | 82 plates, 80 bolts, 160 holes | **112 plates, 200 bolts, 400 holes** |
+
+Where each plate goes: the splice's lower plate ships with the lower segment, the upper one and the ridge plate with the last
+segment (checked in `test-manafe3-connparts.mjs` 6b). Hand checks (engine `test_rafter_end_plates_option_a_by_hand`, app 6b):
+plate centres, top / bottom row levels (top row 40 below the top flange's inner face; the outer +M row 40 below the bottom
+face), the two plates' holes on one bolt line, the rafter's room; NEGATIVE CONTROLS: a ridge without a DESIGNED result is
+NOT MODELLED; without the room the web reaches 18 into the plate.
+
+Decisions taken (Claude's, VERIFIED False): the ridge plate's top is at the apex (the highest point of the rafter top), so it
+stands 1.8 mm proud of the rafter top at its weld face; the 1.8 + rounding go into the bottom extension (76.6 instead of 76);
+row levels are set on the weld face (where the flanges are); the bolts are loose field bolts with the heads on the lower /
+RA side.

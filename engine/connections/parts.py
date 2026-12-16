@@ -154,15 +154,24 @@ def column_parts(out: dict, bases_result: dict, welds_result: dict | None = None
         bolts += kp["bolts"]
         tops.append(kp["column_top"])
         rafters.append(kp["rafter"])
+    rj = rafter_joint_parts(out, endplates_result) if endplates_result is not None else None
+    if rj is not None:                                     # F2 batch 2 (2): ridge / splice end plates, option (a)
+        parts += rj["plates"]
+        welds += rj["welds"]
+        holes += rj["holes"]
+        bolts += rj["bolts"]
+        not_modelled += rj["not_modelled"]
     counts: dict[str, int] = {}
     for p in parts:
         counts[p["kind"]] = counts.get(p["kind"], 0) + 1
     counts["anchor_hole"] = sum(len(p.get("holes", [])) for p in parts)
-    counts["knee_hole"] = len(holes)
+    counts["knee_hole"] = sum(1 for h in holes if h.get("kind") == "knee_hole")
+    if rj is not None:
+        counts["end_plate_hole"] = sum(1 for h in holes if h.get("kind") == "end_plate_hole")
     counts["bolt"] = len(bolts)
     counts["weld"] = len(welds)
     return {"banner": BANNER, "designed": False, "parts": parts, "welds": welds, "holes": holes, "bolts": bolts,
-            "column_tops": tops, "rafter_details": rafters, "not_modelled": not_modelled,
+            "column_tops": tops, "rafter_details": rafters, "rafter_trims": rj["trims"] if rj else [], "not_modelled": not_modelled,
             "counts": counts, "verified": dict(VERIFIED)}
 
 
@@ -621,3 +630,158 @@ def building_connection_parts(b0, li) -> dict:
     lst["base_connections"] = base_connections(bs, wr)
     lst["y_shift"] = out.get("y_shift", 0.0)
     return lst
+
+
+# ---- ridge and splice end plates (F2 batch 2 item (2), option (a), user 2026-12-16) -------------------------------------
+#: option (a): the plate is flush at the top and runs to the engine's designed 4E extension below the bottom flange; its
+#: length = (depth in the plate's plane + that extension), rounded up to 5 (building1: splice 320 + 76 = 396 -> 400; ridge
+#: 321.6 + 1.8 (the plumb plate's top at the apex) + 76 -> 400). No design value changes: the rows are the design's h rows.
+RAFTER_EP_OPTION = "(a) flush top + the designed 4E extension below (user 2026-12-16)"
+
+
+def _field_splices(raf: dict) -> list[float]:
+    """x (along the member line from its start) of each FIELD joint between segments (a 'shop' joint is welded)."""
+    xs, x = [], 0.0
+    segs = raf["section"]["segments"]
+    for i, s in enumerate(segs[:-1]):
+        x += float(s["length"])
+        if segs[i + 1].get("joint") != "shop":
+            xs.append(x)
+    return xs
+
+
+def rafter_end_parts(raf: dict, joint: dict, kind: str, x_joint: float | None, ridge_side_plates: bool = True) -> dict:
+    """The end plates of ONE ridge or rafter-splice joint on rafter `raf` (engine coordinates, mm). kind 'ridge': one plumb
+    plate at the rafter's end (the other rafter gets its own from its call); kind 'rafter_splice': two plates square to the
+    member at x_joint (one on each segment). Rows from the end plate result's h rows (DG 4 / DG 16 convention: h from the
+    compression flange's centre), gauge g, width bp, t; holes = the result's hole; bolts M x L (N10) through both plates.
+    Returns {plates, holes, bolts, welds, trim} - trim says how far the rafter steel stops short of the joint."""
+    S = [float(v) for v in raf["start"]]
+    E = [float(v) for v in raf["end"]]
+    ph = math.hypot(E[0] - S[0], E[1] - S[1])
+    e = ((E[0] - S[0]) / ph, (E[1] - S[1]) / ph)          # plan direction, start -> end
+    th = math.atan2(E[2] - S[2], ph)
+    c, s_ = math.cos(th), math.sin(th)
+    W = [_r(e[1]), _r(-e[0]), 0.0]                          # across the frame (horizontal)
+    t, sec = float(joint["t"]), joint["rafter_section"]
+    d, tft, tfb = float(sec["d"]), float(sec["tf_top"]), float(sec["tf_bot"])
+    sides = joint["sides"]
+    neg = next(v for k, v in sides.items() if k.startswith("-M"))
+    pos = next(v for k, v in sides.items() if k.startswith("+M"))
+    bp, g, ext = float(pos["bp"]), float(pos["g"]), float(pos["rows"].get("extension") or 0.0)
+    bolt = joint["bolt"]
+    jid, host = joint["joint"], raf["id"]
+    w3 = lambda hh, z: [_r(S[0] + hh * e[0]), _r(S[1] + hh * e[1]), _r(z)]
+    plates, holes, bolts, welds = [], [], [], []
+    flags = ["NOT FOR ISSUE", "option " + RAFTER_EP_OPTION, "hole 27 (J3.3M) VERIFIED False"]
+
+    def rows(z_top_face: float, cosv: float) -> list[float]:
+        """Row levels along the plate (measured downwards from the top face, in the plate's plane)."""
+        tc, bc = tft / 2 / cosv, d / cosv - tfb / 2 / cosv     # flange centres below the top face
+        lv = [bc - h for h in neg["rows"]["h_rows"]] + [tc + h for h in pos["rows"]["h_rows"]]
+        out = []
+        for v in sorted(lv):
+            if not any(abs(v - o) < 0.5 for o in out):
+                out.append(v)
+        return out
+
+    def make(pid, centre, ldir, tdir, L, row_pts, side_note):
+        p = {"id": pid, "kind": "end_plate", "joint": jid, "host_id": host, "designed": False, "status": joint.get("status"),
+             "not_for_issue": True, "material": raf.get("material"), "profile": f"PL{t:g}x{bp:g}", "t": t, "width": bp,
+             "length": _r(L), "centre": centre, "length_dir": ldir, "width_dir": W, "thickness_dir": tdir,
+             "option": RAFTER_EP_OPTION, "flags": list(flags), "note": side_note}
+        plates.append(p)
+        for i, (pt, depth) in enumerate(row_pts):
+            for j, wv in enumerate((-g / 2, g / 2)):
+                holes.append({"id": f"{pid}-H{i + 1}{j + 1}", "kind": "end_plate_hole", "plate": pid, "host_id": host, "joint": jid,
+                              "at": [_r(pt[k] + wv * W[k]) for k in range(3)], "axis": tdir, "d": bolt["hole"], "through": t,
+                              "row": i + 1, "depth_from_top": _r(depth)})
+        wf, ww = joint["welds"]["flanges"], joint["welds"]["web"]
+        welds.append({"id": f"{pid}-WF", "kind": "weld", "between": [pid, host], "type": wf["type"], "leg": wf["leg"],
+                      "length": _r(2 * 2 * float(wf["length"])), "site": False, "status": "DESIGNED",
+                      "note": f"both flanges, {wf['type']} {wf['leg']:g} (2 lines x {float(wf['length']):g} per flange)"})
+        welds.append({"id": f"{pid}-WW", "kind": "weld", "between": [pid, host], "type": "double fillet", "leg": ww["leg"],
+                      "length": _r(2 * 2 * float(ww["zone_length"])), "site": False, "status": "DESIGNED",
+                      "note": f"web, double fillet {ww['leg']:g} over each tension-bolt zone ({float(ww['zone_length']):g} each)"})
+        sh = ww.get("shear") or {}
+        if sh:
+            welds.append({"id": f"{pid}-WS", "kind": "weld", "between": [pid, host], "type": sh.get("type", ""), "leg": sh.get("leg"),
+                          "length": _r(float(sh.get("length") or 0.0)), "site": False, "status": "DESIGNED",
+                          "note": "web between the tension zones (shear), as designed"})
+        return p
+
+    L_b = bolt_length(2 * t, bolt["d"])
+    if kind == "ridge":
+        H = ph                                              # the plumb end face (cut_end), at the rafter's end
+        zt = lambda hh: S[2] + hh * math.tan(th)
+        hw = H - t                                          # the weld face (the rafter's steel stops here)
+        L = _up5(zt(H) - (zt(hw) - d / c) + ext)
+        lvl = rows(zt(hw), c)
+        pts = [(w3(H - t / 2, zt(hw) - dv), dv) for dv in lvl]
+        make(f"{jid}-EP-{host}", w3(H - t / 2, zt(H) - L / 2), [0.0, 0.0, -1.0], [_r(e[0]), _r(e[1]), 0.0], L, pts,
+             "plumb, top at the apex (flush), the designed extension below the bottom flange")
+        for i, (pt, _) in enumerate(pts):
+            for j, wv in enumerate((-g / 2, g / 2)):
+                if ridge_side_plates:
+                    head = [_r(pt[k] + wv * W[k] - t / 2 * (e[0], e[1], 0.0)[k]) for k in range(3)]
+                    bolts.append({"id": f"{jid}-B{i + 1}{j + 1}", "kind": "bolt", "joint": jid, "assembly": "field (loose)",
+                                  "label": f"{bolt['label']} {bolt['grade']} x {L_b:g}" if L_b else None, "d": bolt["d"],
+                                  "grade": bolt["grade"], "length": L_b, "at": head, "axis": [_r(e[0]), _r(e[1]), 0.0],
+                                  "nut": "ISO 4032", "washer": "one ISO 7089 under the nut", "standard": "ISO 4014 / 4017",
+                                  "grip": 2 * t, "flags": ["N10 lengths VERIFIED False until the catalogue", "hole 27 (J3.3M) VERIFIED False"]})
+        trim = {"host_id": host, "joint": jid, "end": "end", "by": _r(t / c),
+                "note": "the rafter's plumb end face moved back by the plate's thickness (t / cos along the member)"}
+    else:
+        xs = float(x_joint)
+        r3 = [e[0] * c, e[1] * c, s_]                      # along the member (unrounded: they multiply metres)
+        nd = [e[0] * s_, e[1] * s_, -c]                    # perpendicular, down (the plate's length direction)
+        P = lambda x, v: [_r(S[k] + x * r3[k] + v * nd[k]) for k in range(3)]
+        L = _up5(d + ext)
+        lvl = rows(0.0, 1.0)
+        for side, (xc, tag) in enumerate(((xs - t / 2, "lower"), (xs + t / 2, "upper"))):
+            pts = [(P(xc, dv), dv) for dv in lvl]
+            make(f"{jid}-EP{side + 1}", P(xc, L / 2), [round(v, 9) for v in nd], [round(v, 9) for v in r3], L, pts,
+                 f"square to the member, on the {tag} segment's end; top flush, the designed extension below")
+        for i, dv in enumerate(lvl):
+            for j, wv in enumerate((-g / 2, g / 2)):
+                at = P(xs - t, dv)
+                bolts.append({"id": f"{jid}-B{i + 1}{j + 1}", "kind": "bolt", "joint": jid, "assembly": "field (loose)",
+                              "label": f"{bolt['label']} {bolt['grade']} x {L_b:g}" if L_b else None, "d": bolt["d"],
+                              "grade": bolt["grade"], "length": L_b, "at": [_r(at[k] + wv * W[k]) for k in range(3)], "axis": [round(v, 9) for v in r3],
+                              "nut": "ISO 4032", "washer": "one ISO 7089 under the nut", "standard": "ISO 4014 / 4017",
+                              "grip": 2 * t, "flags": ["N10 lengths VERIFIED False until the catalogue", "hole 27 (J3.3M) VERIFIED False"]})
+        trim = {"host_id": host, "joint": jid, "splice_x": _r(xs), "gap": [t, t],
+                "note": "the lower segment ends t before the splice, the upper one starts t after it (square)"}
+    return {"plates": plates, "holes": holes, "bolts": bolts, "welds": welds, "trim": trim}
+
+
+def rafter_joint_parts(out: dict, endplates_result: dict) -> dict:
+    """Every DESIGNED ridge / rafter-splice joint of an end plate result as end plates, holes, bolts, welds and rafter trims
+    (option (a)). A joint that is not DESIGNED, or whose rafter is not found, is listed NOT MODELLED with the reason."""
+    mem = {m["id"]: m for m in out["members"] if m.get("id")}
+    res = {"plates": [], "holes": [], "bolts": [], "welds": [], "trims": [], "not_modelled": []}
+    for j in endplates_result.get("joints", []):
+        if j.get("type") not in ("ridge", "rafter_splice"):
+            continue
+        jid = j["joint"]
+        if j.get("status") != "DESIGNED" or "sides" not in j:
+            res["not_modelled"].append({"what": f"{j['type']} end plates", "joint": jid, "why": f"the joint has no DESIGNED end plate result ({j.get('status')})"})
+            continue
+        fl = jid.split("-")[0][1:]
+        if j["type"] == "ridge":
+            calls = [(mem.get(f"F{fl}-RA"), None, True), (mem.get(f"F{fl}-RB"), None, False)]
+        else:
+            tag = jid.split("-")[1]                         # 'SA1' -> side A, the 1st field splice
+            raf = mem.get(f"F{fl}-R{tag[1]}")
+            xs = _field_splices(raf) if raf else []
+            n = int(tag[2:]) - 1
+            calls = [(raf, xs[n] if 0 <= n < len(xs) else None, True)]
+        for raf, xs, with_bolts in calls:
+            if raf is None or (j["type"] == "rafter_splice" and xs is None):
+                res["not_modelled"].append({"what": f"{j['type']} end plates", "joint": jid, "why": "its rafter or splice point is not in the generator output"})
+                continue
+            r = rafter_end_parts(raf, j, j["type"], xs, with_bolts)
+            for k in ("plates", "holes", "bolts", "welds"):
+                res[k] += r[k]
+            res["trims"].append(r["trim"])
+    return res

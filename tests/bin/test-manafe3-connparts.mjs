@@ -78,7 +78,9 @@ const col = byName(st, 'F2-CA'), raf = byName(st, 'F2-RA');
 
 // ---- 0. what was added ------------------------------------------------------------------------------------------------------
 ok(sum.bases === 16 && !sum.basesSkipped.length && sum.columns === 10 && sum.rafters === 10 && !sum.missing.length, '16 base plates, 10 column tops, 10 rafter trims', sum);
-ok(sum.plates === 20 + 40 + 12 + 10 && sum.bolts === 80 && sum.holes === 160, 'plates 82 (20 caps, 40 stiffeners, 12 diagonals, 10 end plates), 80 bolts, 160 holes', sum);
+// F2 batch 2 (2), option (a) (2026-12-16), old -> new: plates 82 -> 112 (+30 ridge / splice end plates: 5 frames x (2 splices x 2 + 2
+// ridge)), bolts 80 -> 200 (+120 = 15 joints x 8), holes 160 -> 400 (+240 = 30 plates x 8)
+ok(sum.plates === 20 + 40 + 12 + 10 + 30 && sum.bolts === 80 + 120 && sum.holes === 160 + 240, 'plates 112 (20 caps, 40 stiffeners, 12 diagonals, 10 knee end plates, 30 ridge / splice end plates), 200 bolts, 400 holes', sum);
 ok(st.m3conn?.B1?.preview === col.id && sum.preview === 'F2-CA', 'the preview column is F2-CA', st.m3conn?.B1?.preview);
 ok(!built.problems.some((p) => p.hard), 'no hard build problem', built.problems.filter((p) => p.hard).slice(0, 3));
 
@@ -180,7 +182,8 @@ ok(!built.problems.some((p) => p.hard), 'no hard build problem', built.problems.
   const w2 = Math.max(...want.map((w) => Math.min(...fh.map((g) => onLine({ c: w }, line(g))))));
   ok(w2 < 0.05, 'and with the engine hole points', w2);
   const bs = (st.bolts || []).filter((b) => st.m3conn.B1.bolts.includes(b.id));
-  ok(bs.length === 80 && bs.every((b) => b.d === 24 && b.length === 60 && b.kind === 'BOLT'), '80 bolts M24 x 60', bs.length);
+  const knee = bs.filter((b) => b.length === 60), rj = bs.filter((b) => b.length === 70);
+  ok(knee.length === 80 && rj.length === 120 && bs.length === 200 && bs.every((b) => b.d === 24 && b.kind === 'BOLT'), '80 knee bolts M24 x 60 and 120 ridge / splice bolts M24 x 70 (N10: grip 2 x 18)', [knee.length, rj.length, bs.length]);
   // #9 (user 2026-12-08): the knee bolts are in the building's field bolt list (the BOM's fasteners table, the report's list)
   const bt = bomTables(markParts(built), built.bolts).bolts, row = bt.find((r) => r[1] === '24' && r[2] === '60');
   ok(row && row[3] === '8.8' && row[4] === '80', '#9 the BOM fasteners: M24 x 60 8.8, 80', row);
@@ -265,6 +268,52 @@ ok(!built.problems.some((p) => p.hard), 'no hard build problem', built.problems.
     ok(set2.sheets.filter((s) => /PREVIEW/.test(s.title)).length === 1, 'the preview sheet is found through any instance of the mark');
   } else ok(row.ids.length > 0, 'F2-CA has its own mark (no second instance to try)');
 }
+// ---- 6b. F2 batch 2 (2), option (a) (user 2026-12-16): ridge and splice end plates ----------------------------------------------
+// By hand (building1-sized rafter BU 300-475x6 200x10, slope 1:10, splice at 2 400 along the member line, end plates PL18x250):
+//   splice: plate = 320 + 76 = 396 -> 400; the lower segment's steel stops 18 before the splice and the upper one starts 18
+//   after it (gap 36); ridge: plumb, the rafter end moved back 18 / cos(5.711 deg) = 18.09 along the member; plate 400.
+//   Weight 400 x 250 x 18 x 7.85e-6 = 14.13 kg. The two plates of a joint have their 8 holes on the same 8 bolt lines (an
+//   independent check of both hole conversions), and each plate's back face lies on the rafter steel it is welded to.
+{
+  const { clashCheck } = await mod('clash.js');
+  const { holeGeom: hg } = await mod('drawings.js');
+  const { frame } = await mod('geom.js');
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const eps = st.members.filter((m) => m.m3role === 'end_plate' && /-(S[AB]1-EP[12]|R-EP-)/.test(m.name));
+  ok(eps.length === 30 && eps.every((m) => m.profile === 'PL18x250' && m.m3weldTo), '30 ridge / splice end plates PL18x250, welded to their rafter', eps.length);
+  const partOf = (name) => built.parts.find((p) => p.member === byName(st, name)?.id);
+  const ep1 = partOf('F2-SA1-EP1'), ep2 = partOf('F2-SA1-EP2'), er = partOf('F2-R-EP-F2-RA'), eb = partOf('F2-R-EP-F2-RB');
+  ok([ep1, ep2, er, eb].every((p) => p && near(p.length, 400, 0.01)), 'plates 400 long (option (a); the app stores ends to 0.001)', [ep1, ep2, er, eb].map((p) => p?.length));
+  ok(near(ep1.weight, 400 * 250 * 18 * 7.85e-6, 0.01), 'weight 14.13 kg', ep1.weight);
+  // the two plates' holes on the same bolt lines
+  const pts = (p) => p.holes.map((h) => hg(p, h).c);
+  const pair = (a, b) => Math.max(...pts(a).map((q) => Math.min(...pts(b).map((r) => Math.hypot(q[0] - r[0], q[1] - r[1], q[2] - r[2]) - 18 /* the other plate's mid-plane */))));
+  ok(ep1.holes.length === 8 && ep2.holes.length === 8 && Math.abs(pair(ep1, ep2)) < 0.05, 'splice: 8 + 8 holes, pairwise on one bolt line (18 apart, the plate thickness)', pair(ep1, ep2));
+  ok(er.holes.length === 8 && eb.holes.length === 8 && Math.abs(pair(er, eb)) < 0.05, 'ridge: 8 + 8 holes, pairwise on one bolt line', pair(er, eb));
+  // the rafter's room: the drawn segments stop 18 short of the splice on each side
+  const R = byName(st, 'F2-RA'), F = frame(R.start, R.end, R.rotation);
+  const xOf = (w) => dot(sub(w, R.start), F.x);
+  const w1 = built.parts.find((p) => p.id === R.id + '.s1.web'), w2 = built.parts.find((p) => p.id === R.id + '.s2.web');
+  const x1max = Math.max(...w1.profile.outline.map((q) => q[0])) + xOf(w1.start), x2min = xOf(w2.start);
+  ok(near(x1max, 2400 - 18, 1e-3) && near(x2min, 2400 + 18, 1e-3), 'splice room: web s1 ends at 2 382, s2 starts at 2 418 (gap 36)', [x1max, x2min]);
+  // the plates' faces (along the member, from the app's own plate solids) against the steel's ends: touching, no overlap
+  const span = (p) => { const c = dot(sub(p.start.map((v, i) => (v + p.end[i]) / 2), R.start), F.x), h = 9 * Math.abs(dot(p.frame.v, F.x)) + 9 * Math.abs(dot(p.frame.u, F.x)) * 0; return [c - 9, c + 9]; };
+  const [a1, b1] = span(ep1), [a2, b2] = span(ep2);
+  ok(near(b1, a2, 0.01) && near(a1, x1max, 0.01) && near(b2, x2min, 0.01), 'splice: EP1 2 382 - 2 400 on the end of s1, EP2 2 400 - 2 418 on the start of s2 (touching, no overlap, no gap)', [a1, b1, a2, b2]);
+  // NEGATIVE CONTROL: the same rafter without the room (no gaps / trimEnd): s1 runs to 2 400 and overlaps EP1 by 18
+  const st2 = JSON.parse(JSON.stringify(st)), R2 = st2.members.find((m) => m.id === R.id);
+  delete R2.bu.gaps; delete R2.bu.trimEnd;
+  const b2p = build(st2).parts.find((p) => p.id === R.id + '.s1.web');
+  const x1old = Math.max(...b2p.profile.outline.map((q) => q[0])) + xOf(b2p.start);
+  ok(near(x1old - a1, 18, 0.01), 'negative control: without the room web s1 reaches 2 400, 18 into EP1', x1old - a1);
+  // ridge: the RA plate's inner face on the rafter's trimmed end (plumb): its mid-plane 9 + 0 from the end along the plan
+  const rEnd = built.parts.find((p) => p.id === R.id + '.s2.web'), xEnd = Math.max(...rEnd.profile.outline.map((q) => q[0])) + xOf(rEnd.start);
+  // the web's farthest corner is its top one (v = -10 under the 10 mm top flange) on the plumb face x = L - by + 0.1 v
+  ok(near(xEnd, F.len - 18.09 - 1.0, 0.02), 'ridge room: the rafter end moved back 18.09 along the member (18 / cos; web top corner at L - 18.09 - 1.0)', [F.len, xEnd]);
+  // each plate welded into the assembly of the segment it touches
+  const mk = markParts(built), asmOf = (p) => mk.asmOf.get(p.id) || p.id;
+  ok(asmOf(ep1) === asmOf(w1) && asmOf(ep2) === asmOf(w2) && asmOf(ep1) !== asmOf(ep2) && asmOf(er) === asmOf(w2), 'EP1 ships with segment 1, EP2 and the ridge plate with segment 2', [asmOf(ep1), asmOf(ep2), asmOf(er)]);
+}
 // ---- 7. NEGATIVE CONTROLS: web holes; remove; regenerate ---------------------------------------------------------------------
 {
   const m3 = new Model(emptyState('web hole'));
@@ -276,7 +325,7 @@ ok(!built.problems.some((p) => p.hard), 'no hard build problem', built.problems.
   const after = JSON.stringify({ m: model.state.members, c: model.state.connections, b: model.state.bolts || [] });
   ok(after === before && !model.state.m3conn, 'removeConnectionParts leaves the model as it was (members, connections, bolts, bu)', [after.length, before.length]);
   model.undo();
-  ok((model.state.bolts || []).length === 80, 'undo brings them back (one step)');
+  ok((model.state.bolts || []).length === 200, 'undo brings them back (one step)');
   model.change('again', (tx) => Bld.applyBuilding(tx, RES, { ...Bld.BUILDING_DEFAULTS, name: 'B1' }, { id: 'B1' }));
   ok(!(model.state.bolts || []).length && !model.state.m3conn && !model.state.connections.length, 'regenerating the building takes the bolts, base plates and m3conn out', [(model.state.bolts || []).length, model.state.connections.length]);
 }

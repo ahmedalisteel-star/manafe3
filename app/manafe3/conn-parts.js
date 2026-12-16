@@ -13,6 +13,8 @@
  *                  caps, stiffeners and diagonals as plate members welded to the column (m3weldTo); the end plate a plate
  *                  member welded to the rafter, its 8 holes; 8 holes in the column's inner flange (member holes, face
  *                  'bottom'); 8 bolts (loose bolts of the model, the column's phase)
+ *     ridge / splice  (F2 batch 2 (2), option (a), user 2026-12-16) the end plates welded to the rafter, 8 holes each, the
+ *                  bolts through each pair; the rafter's room for them (bu.gaps at a field splice, bu.trimEnd at the ridge)
  *     state.m3conn[buildingId] = { bases, bolts, holes, preview, banner }   what this put in, so a re-run or a
  *                  regenerated building (peb-building.js) takes it out again; preview = the column whose assembly sheet
  *                  drawings.js draws as the F2 preview (NOT FOR ISSUE)
@@ -71,8 +73,8 @@ export function designView(state, buildingId) {
   return { members, connections: (state.connections || []).filter((c) => !bases.has(c.id)) };
 }
 
-/** A member's bu without the knee detail (null when it had none). */
-const plain = (bu) => { if (!bu || (!bu.top && !bu.trim)) return null; const { top, trim, ...rest } = bu; return rest; };
+/** A member's bu without the knee detail and the end plate room (null when it had none). */
+const plain = (bu) => { if (!bu || (!bu.top && !bu.trim && !bu.gaps && !bu.trimEnd)) return null; const { top, trim, gaps, trimEnd, ...rest } = bu; return rest; };
 
 export function removeConnectionParts(tx, buildingId) {
   const mc = tx.s.m3conn?.[buildingId];
@@ -161,6 +163,35 @@ export function applyConnections(tx, result, buildingId = null) {
       const P = sub(applyPt(xf, addv(h.at, mul(n, ep.t / 2))), F.o);
       tx.addHole(mid, { face: 'plate', x: r3(dot(P, F.x)), y: r3(dot(P, F.u)), d: h.d }); out.holes++;
     }
+  }
+  // F2 batch 2 (2), option (a) (user 2026-12-16): the ridge / splice end plates - room in the rafter (bu.gaps at a field
+  // splice, bu.trimEnd at the ridge), the plates welded to the rafter (the segment they touch), their 8 holes, the bolts
+  const trims = new Map();
+  for (const r of result.rafter_trims || []) { const l = trims.get(r.host_id); if (l) l.push(r); else trims.set(r.host_id, [r]); }
+  for (const [host, rs] of trims) {
+    const raf = byName.get(host), m = raf && tx.s.members.find((x) => x.id === raf.id);
+    if (!m?.bu) { out.missing.push(host); continue; }
+    const gaps = rs.filter((r) => r.gap).map((r) => ({ x: r.splice_x, a: r.gap[0], b: r.gap[1] }));
+    const end = rs.find((r) => r.end === 'end');
+    tx.updateMember(m.id, { bu: { ...m.bu, ...(gaps.length ? { gaps } : {}), ...(end ? { trimEnd: { by: end.by } } : {}) } });
+  }
+  const epHoles = new Map();
+  for (const h of result.holes || []) if (h.kind === 'end_plate_hole') { const l = epHoles.get(h.plate); if (l) l.push(h); else epHoles.set(h.plate, [h]); }
+  for (const p of result.parts.filter((q) => q.kind === 'end_plate')) {
+    const raf = byName.get(p.host_id);
+    if (!raf) { out.missing.push(p.host_id); continue; }
+    const mid = tx.addMember({ ...plateMember(p, gen, END_PLATE_ROLE, xf), m3weldTo: raf.id });
+    out.plates++;
+    const pm = tx.s.members.find((x) => x.id === mid), F = frame(pm.start, pm.end, pm.rotation);
+    for (const h of epHoles.get(p.id) || []) {
+      const P = sub(applyPt(xf, h.at), F.o);
+      tx.addHole(mid, { face: 'plate', x: r3(dot(P, F.x)), y: r3(dot(P, F.u)), d: h.d }); out.holes++;
+    }
+  }
+  for (const bt of (result.bolts || []).filter((x) => x.length && /(-S[AB]\d+|-R)$/.test(x.joint))) {
+    const ax = unit(bt.axis), raf = byName.get(String(bt.joint).split('-')[0] + '-RA');
+    mc.bolts.push(tx.addBolt({ d: bt.d, length: bt.length, grade: bt.grade, head: applyPt(xf, bt.at), axis: applyDir(xf, ax), kind: 'BOLT', phase: raf?.phase || 1 }));
+    out.bolts++;
   }
   // knee plates (caps, stiffeners, diagonals), welded to their column
   for (const p of result.parts) {

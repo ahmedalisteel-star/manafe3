@@ -266,7 +266,9 @@ def test_knee_weights_counts_welds(sized):
         old, new = tops[host]["kg"]
         assert old == pytest.approx(299.08, abs=0.01) and new - old == pytest.approx(longhand, abs=0.02)
     assert full["counts"] == {"base_plate": 16, "plate_washer": 64, "cap_plate": 20, "stiffener": 40, "diagonal_stiffener": 12,
-                              "anchor_hole": 64, "knee_hole": 80, "bolt": 80, "weld": full["counts"]["weld"]}
+                              "anchor_hole": 64, "knee_hole": 80, "bolt": 80, "weld": full["counts"]["weld"],
+                              # F2 batch 2 (2), option (a), old -> new (2026-12-16): + 30 end plates, 240 holes, 120 bolts
+                              "end_plate": 30, "end_plate_hole": 240} | {"bolt": 80 + 120}
     w = {x["id"]: x for x in full["welds"]}
     assert (w["F2-KA-WCI"]["leg"], w["F2-KA-WCI"]["status"]) == (5.0, "NOT DESIGNED") and "J2.4 MINIMUM, NOT DESIGNED" in w["F2-KA-WCI"]["note"]
     assert w["F2-KA-WCO"]["leg"] == 10.0 and w["F1-KA-WCO"]["leg"] == 5.0          # max(5, the stiffener's flange weld)
@@ -379,3 +381,40 @@ def test_connections_endpoint(monkeypatch):
     monkeypatch.setattr(P, "building_connection_parts", refuse)   # a refusal reads as 422 with its message
     bad = TestClient(app).post("/peb/connections", json=body)
     assert bad.status_code == 422 and bad.json()["detail"] == "no frame"
+
+
+def test_rafter_end_plates_option_a_by_hand(sized):
+    """F2 batch 2 (2), option (a) (user 2026-12-16): ridge / splice end plates flush at the top with the designed 4E
+    extension below. Hand values (building1-sized: rafter top line from (y 495, z 6 049.5) at slope 1:10, splice at 2 400
+    along the member, t 18, bp 250, g 100, M24 hole 27)."""
+    full = sized["full"]
+    th = math.atan(0.1)
+    c, s = math.cos(th), math.sin(th)
+    eps = [p for p in full["parts"] if p["kind"] == "end_plate"]
+    assert len(eps) == 30 and all(p["profile"] == "PL18x250" and p["length"] == 400.0 for p in eps)
+    sp = next(p for p in eps if p["id"] == "F2-SA1-EP1")
+    # its mid-plane 9 before the splice (x 2 391), its centre 200 down from the top face
+    assert sp["centre"] == pytest.approx([6000.0, 495 + 2391 * c + 200 * s, 6049.5 + 2391 * s - 200 * c], abs=1e-3)
+    rp = next(p for p in eps if p["id"] == "F2-R-EP-F2-RA")
+    assert rp["centre"] == pytest.approx([6000.0, 12000 - 9, 7200 - 200], abs=1e-3)
+    # rows: 40 below the top flange's inner face and 40 below the bottom face (+M), at the weld face (12 000 - 18)
+    hs = sorted((h for h in full["holes"] if h.get("plate") == rp["id"]), key=lambda h: -h["at"][2])
+    z_top_w = 7200 - 18 * 0.1
+    assert len(hs) == 8 and hs[0]["at"][2] == pytest.approx(z_top_w - 10 / c - 40, abs=1e-3)
+    assert hs[-1]["at"][2] == pytest.approx(z_top_w - 320 / c - 40, abs=1e-3)
+    assert {h["d"] for h in hs} == {27.0}
+    # the mating plate's holes on the same lines
+    hb = sorted((h for h in full["holes"] if h.get("plate") == "F2-R-EP-F2-RB"), key=lambda h: (-h["at"][2], h["at"][0]))
+    ha = sorted(hs, key=lambda h: (-h["at"][2], h["at"][0]))
+    assert all(a["at"][0] == b["at"][0] and a["at"][2] == b["at"][2] and b["at"][1] - a["at"][1] == pytest.approx(18) for a, b in zip(ha, hb))
+    rb = [b for b in full["bolts"] if b["joint"] in ("F2-SA1", "F2-SB1", "F2-R")]
+    assert len(rb) == 24 and {b["length"] for b in rb} == {70.0} and {b["grip"] for b in rb} == {36.0}
+    tr = {(t["host_id"], t["joint"]): t for t in full["rafter_trims"]}
+    assert tr[("F2-RA", "F2-SA1")]["splice_x"] == 2400.0 and tr[("F2-RA", "F2-SA1")]["gap"] == [18.0, 18.0]
+    assert tr[("F2-RA", "F2-R")]["by"] == pytest.approx(18 / c, abs=1e-3)
+    # NEGATIVE CONTROL: a ridge without a DESIGNED result is NOT MODELLED with the reason, never given a plate
+    ep = json.loads(json.dumps(sized["ep"]))
+    next(j for j in ep["joints"] if j["joint"] == "F2-R")["status"] = "FAILS"
+    lst = P.column_parts(sized["out"], sized["bs"], sized["wr"], ep)
+    assert not any(p["id"].startswith("F2-R-EP") for p in lst["parts"])
+    assert any(n["joint"] == "F2-R" and "DESIGNED" in n["why"] for n in lst["not_modelled"])

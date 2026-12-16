@@ -33,6 +33,11 @@
  *             + k·v), under the outer cap; the web outline gets the step's two corners
  *   bu.trim = { a, k }   the FIRST segment starts at the face x = a + k·v (the rafter cut back to the end plate); its lines
  *             (flanges, web edges) stay the lines the untrimmed member has, so the haunch is not moved
+ * Ridge and splice end plates (F2 batch 2 (2), option (a), user 2026-12-16), both optional, from the engine's rafter_trims:
+ *   bu.gaps = [{ x, a, b }]   at the field splice x (a segment boundary): the segment before it ends a short (square), the one
+ *             after it starts b later - room for the two end plates
+ *   bu.trimEnd = { by }      the LAST segment ends on its end cut moved back by `by` along the member (x = L − by + kEnd·v):
+ *             the plumb ridge face moved back by the plate's thickness
  */
 
 export const MIN_WEB_T = 6;
@@ -110,6 +115,19 @@ export function cleanBuiltUp(bu, L) {
     out.top = top;
   }
   if (bu.trim != null) out.trim = { a: num(bu.trim.a, -1000, 1000, 'The start trim'), k: num(bu.trim.k, -2, 2, 'The start trim slope') };
+  // F2 batch 2 (2): the end plate room at field splices and at the ridge (header)
+  if (bu.gaps != null) {
+    if (!Array.isArray(bu.gaps)) throw new Error('The splice gaps must be a list');
+    const bounds = []; let xb = 0;
+    for (const sg of segs.slice(0, -1)) { xb += sg.length; bounds.push(xb); }
+    out.gaps = bu.gaps.map((g) => {
+      const x = num(g.x, 0, 1e6, 'A splice gap position'), a = num(g.a, 0, 200, 'A splice gap'), b = num(g.b, 0, 200, 'A splice gap');
+      if (!bounds.some((q) => Math.abs(q - x) < 1e-3)) throw new Error('A splice gap must sit on a segment boundary');
+      return { x, a, b };
+    });
+    if (!out.gaps.length) delete out.gaps;
+  }
+  if (bu.trimEnd != null) out.trimEnd = { by: num(bu.trimEnd.by, 0, 200, 'The end trim') };
   return out;
 }
 
@@ -138,6 +156,8 @@ export function segmentPlates(bu, L) {
   let x0 = 0;
   c.segments.forEach((s, index) => {
     const x1 = x0 + s.length;
+    const gapAt = (x) => (c.gaps || []).find((g) => Math.abs(g.x - x) < 1e-3);   // F2 batch 2 (2): the end plate room
+    const g0 = index > 0 ? gapAt(x0) : null, g1 = index < n - 1 ? gapAt(x1) : null, by = index === n - 1 && c.trimEnd ? c.trimEnd.by : 0;
     const at0 = (v) => (index === 0 ? x0 + ks * v : x0), at1 = (v) => (index === n - 1 ? x1 + ke * v : x1);   // member end cuts; splices square
     const a = levels(s, s.hwStart), b = levels(s, s.hwEnd);
     // F2 batch 1 (header): a line from its untrimmed start to its untrimmed end, ended on a face x = x0' + k v instead
@@ -145,7 +165,10 @@ export function segmentPlates(bu, L) {
     const trim = index === 0 && c.trim, top = index === n - 1 && c.top;
     const ends = (v0, v1, inner) => {   // the start and end points of a line at v0 (start) … v1 (end)
       const P = [at0(v0), v0], Q = [at1(v1), v1];
-      return [trim ? onFace(P, Q, c.trim.a, c.trim.k) : P, top ? onFace(P, Q, x1 + (inner ? c.top.ext : -c.top.drop), ke) : Q];
+      // F2 batch 2 (2): a gap or the ridge trim ends the untrimmed line on the moved face (a tapered flange keeps its line)
+      const A = trim ? onFace(P, Q, c.trim.a, c.trim.k) : g0 ? onFace(P, Q, x0 + g0.b, 0) : P;
+      const B = top ? onFace(P, Q, x1 + (inner ? c.top.ext : -c.top.drop), ke) : g1 ? onFace(P, Q, x1 - g1.a, 0) : by ? onFace(P, Q, x1 - by, ke) : Q;
+      return [A, B];
     };
     const flange = (o, side) => {
       const mid = (lv) => (side === 'top' ? lv.topOut - o.t / 2 : lv.botOut + o.t / 2);
