@@ -82,7 +82,9 @@ const m1 = load(RES);
   ok(v.clashes === 72 && v.shown === 0, 'building1: 72 clashes, 0 shown (N6: was 378, 0 - every brace x frame and brace x brace clash gone)', v);
   ok(v.attached === 170 && v.loose === 26 && v.caps === 6 && v.problems === 0, 'building1: 170 cleats attached, 26 loose, 6 cap plates attached, no problem', v);
   const a = vals(load(APX), { clashes: true }).v;
-  ok(a.partMarks === 85 && a.asmMarks === 81 && a.assemblies === 478 && a.kg === 17012.184 && a.clashes === 82 && a.shown === 6, 'apex: 85 / 81, 478 assemblies, 17 012.184 kg, 82 clashes (6 shown) (N6: was 75 / 68, 16 983.987, 446 (6))', a);
+  // item 24 (2026-12-23), old -> new: the top gable row 6250 -> 6200 is 13 -> 14 m long on each end wall: 2 m x 5.6 kg/m = + 11.2 kg
+  // (17 012.184 before); 82 clashes (6 shown) -> 71 (2): the row's flange no longer passes through the cap plates
+  ok(a.partMarks === 85 && a.asmMarks === 81 && a.assemblies === 478 && a.kg === 17023.389 && a.clashes === 71 && a.shown === 2, 'apex: 85 / 81, 478 assemblies, 17 023.389 kg, 71 clashes (2 shown)', a);
   ok(a.attached === 170 && a.loose === 26 && a.caps === 6 && a.problems === 0, 'apex: 170 / 26 cleats, 6 cap plates, no problem', a);
 }
 

@@ -18,7 +18,7 @@
  *     agree to 0.05 mm: an independent check of both hole conversions); 8 bolts M24 x 60.
  *   knee plates: attached to the column's piece (cap, stiffeners, diagonals) and the end plate to the rafter's.
  * NEGATIVE CONTROLS: a manual base plate (no m3conn) keeps the upstream / field fix 10 place (plate bottom at z 0) and its
- * rods; a member hole on the web stays a "not built yet" problem; removeConnectionParts leaves the model as before
+ * rods; a member hole off the web stays a problem; removeConnectionParts leaves the model as before
  * (members, connections, bolts, bu); regenerating the building takes the bolts out.
  */
 import fs from 'node:fs';
@@ -80,7 +80,8 @@ const col = byName(st, 'F2-CA'), raf = byName(st, 'F2-RA');
 ok(sum.bases === 16 && !sum.basesSkipped.length && sum.columns === 10 && sum.rafters === 10 && !sum.missing.length, '16 base plates, 10 column tops, 10 rafter trims', sum);
 // F2 batch 2 (2), option (a) (2026-12-16), old -> new: plates 82 -> 112 (+30 ridge / splice end plates: 5 frames x (2 splices x 2 + 2
 // ridge)), bolts 80 -> 200 (+120 = 15 joints x 8), holes 160 -> 400 (+240 = 30 plates x 8)
-ok(sum.plates === 20 + 40 + 12 + 10 + 30 && sum.bolts === 80 + 120 && sum.holes === 160 + 240, 'plates 112 (20 caps, 40 stiffeners, 12 diagonals, 10 knee end plates, 30 ridge / splice end plates), 200 bolts, 400 holes', sum);
+// D7 (2026-12-23), old -> new: + 20 plates (6 clips, 6 slot washers, 4 x 2 rafter stiffeners), + 12 bolts, + 24 holes (12 column webs, 12 washers)
+ok(sum.plates === 20 + 40 + 12 + 10 + 30 + 20 && sum.bolts === 80 + 120 + 12 && sum.holes === 160 + 240 + 24 && sum.tops === 6, 'plates 132, 212 bolts, 424 holes, 6 wind-column tops', sum);
 ok(st.m3conn?.B1?.preview === col.id && sum.preview === 'F2-CA', 'the preview column is F2-CA', st.m3conn?.B1?.preview);
 ok(!built.problems.some((p) => p.hard), 'no hard build problem', built.problems.filter((p) => p.hard).slice(0, 3));
 
@@ -183,7 +184,7 @@ ok(!built.problems.some((p) => p.hard), 'no hard build problem', built.problems.
   ok(w2 < 0.05, 'and with the engine hole points', w2);
   const bs = (st.bolts || []).filter((b) => st.m3conn.B1.bolts.includes(b.id));
   const knee = bs.filter((b) => b.length === 60), rj = bs.filter((b) => b.length === 70);
-  ok(knee.length === 80 && rj.length === 120 && bs.length === 200 && bs.every((b) => b.d === 24 && b.kind === 'BOLT'), '80 knee bolts M24 x 60 and 120 ridge / splice bolts M24 x 70 (N10: grip 2 x 18)', [knee.length, rj.length, bs.length]);
+  ok(knee.length === 80 && rj.length === 120 && bs.length === 212 && bs.filter((b) => b.d === 16 && b.length === 50).length === 12 && [...knee, ...rj].every((b) => b.d === 24 && b.kind === 'BOLT'), '80 knee bolts M24 x 60 and 120 ridge / splice bolts M24 x 70 (N10: grip 2 x 18)', [knee.length, rj.length, bs.length]);
   // #9 (user 2026-12-08): the knee bolts are in the building's field bolt list (the BOM's fasteners table, the report's list)
   const bt = bomTables(markParts(built), built.bolts).bolts, row = bt.find((r) => r[1] === '24' && r[2] === '60');
   ok(row && row[3] === '8.8' && row[4] === '80', '#9 the BOM fasteners: M24 x 60 8.8, 80', row);
@@ -344,14 +345,14 @@ ok(!built.problems.some((p) => p.hard), 'no hard build problem', built.problems.
   m3.change('b', (tx) => Bld.applyBuilding(tx, RES, { ...Bld.BUILDING_DEFAULTS, name: 'B1' }));
   const c3 = byName(m3.state, 'F2-CA');
   m3.change('h', (tx) => tx.addHole(c3.id, { face: 'web', x: 100, y: 0, d: 22 }));
-  ok(build(m3.state).problems.some((p) => p.ref === c3.id && /Holes on a built-up member are not built yet \(Phase 5\): 1 left out/.test(p.text)), 'NEGATIVE CONTROL: a web hole is still reported, not built');
+  ok(build(m3.state).problems.some((p) => p.ref === c3.id && /Holes off the web of a built-up member: 1 left out/.test(p.text)), 'NEGATIVE CONTROL: a hole off the web (y 0 = the outer flange face) is reported, not built');
   model.change('remove', (tx) => CP.removeConnectionParts(tx, 'B1'));
   const after = JSON.stringify({ m: model.state.members, c: model.state.connections, b: model.state.bolts || [] });
   ok(after === before && !model.state.m3conn, 'removeConnectionParts leaves the model as it was (members, connections, bolts, bu)', [after.length, before.length]);
   model.undo();
   // 2026-12-23: + the building's 272 flange-brace M12 bolts: 136 at the purlins / girts (36 x 25, 100 x 30 at laps) and 136 at
-  // the frame-end clips (N6: 8 + 5 grip -> 30); was 200 before them
-  ok((model.state.bolts || []).length === 200 + 272, 'undo brings them back (one step)', (model.state.bolts || []).length);
+  // the frame-end clips (N6: 8 + 5 grip -> 30); was 200 before them; + 12 M16 at the wind-column tops (D7)
+  ok((model.state.bolts || []).length === 200 + 272 + 12, 'undo brings them back (one step)', (model.state.bolts || []).length);
   model.change('again', (tx) => Bld.applyBuilding(tx, RES, { ...Bld.BUILDING_DEFAULTS, name: 'B1' }, { id: 'B1' }));
   const fbIds = model.state.m3fbolts?.B1 || [], bl = model.state.bolts || [];
   ok(bl.length === 272 && fbIds.length === 272 && bl.every((b) => fbIds.includes(b.id)) && !model.state.m3conn && !model.state.connections.length,

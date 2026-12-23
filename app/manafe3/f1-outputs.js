@@ -18,7 +18,7 @@
  *     of the assembly's parts: NOT ATTACHED (item 28), a long cleat NOT DESIGNED (item 22), a cap plate NOT DESIGNED;
  *     none for an assembly without such a part
  */
-import { NOT_ATTACHED, NOT_DESIGNED, ITEM13_NOTE, PLATE_ROLES, distToPart } from './attach.js';
+import { WC_TOP_NOTE, NOT_ATTACHED, NOT_DESIGNED, ITEM13_NOTE, PLATE_ROLES, distToPart } from './attach.js';
 import { buildingOfMember, buildingsOf } from './peb-building.js';
 import { FIELD_WELD } from './engine-base.js';
 
@@ -54,7 +54,8 @@ function facts(state, built, marks) {
   const builtUp = marks.assemblies.filter((a) => built.byId.get(a.ids[0])?.builtUp).map((a) => a.mark);
   const rafters = state.members.filter((m) => { const p = built.byId.get(m.id + '.s1.web') || built.byId.get(m.id); return p?.m3item13; })
     .map((m) => ({ m, mark: marks.asmMark.get(marks.asmOf.get((built.byId.get(m.id + '.s1.web') || built.byId.get(m.id)).id)) }));
-  const clips = state.members.filter((m) => m.m3role === 'wind_column');
+  const tops = new Set(Object.values(state.m3conn || {}).flatMap((x) => x?.tops || []));   // D7: detailed by Connection parts
+  const clips = state.members.filter((m) => m.m3role === 'wind_column' && !tops.has(m.id));
   return { plates, byBuilding, markList, tight, builtUp, rafters, clips };
 }
 
@@ -101,6 +102,7 @@ export function f1AsmNotes(parts, partMark) {
     if (p.m3na) lines.set(mark + '|1', `${mark}: ${NOT_ATTACHED}`);
     if (p.m3long) lines.set(mark + '|2', `${mark}: long cleat, ${NOT_DESIGNED}; check NOT EVALUATED (item 22)`);
     else if (p.m3nd) lines.set(mark + '|2', `${mark}: cap plate, ${NOT_DESIGNED}`);
+    if (p.m3wct) lines.set(mark + '|4', `${mark}: ${WC_TOP_NOTE}`);   // D7
     if (p.m3fw) lines.set(mark + '|3', `${mark}: ${FIELD_WELD}`);   // F2 #3
   }
   return [...lines].sort((a, b) => a[0].localeCompare(b[0], 'en', { numeric: true })).map(([, s]) => s);

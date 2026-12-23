@@ -44,6 +44,7 @@ import { crc32 } from './zip.js';
 import { cloudBase } from './issues.js';
 import { paperOf, DEFAULT_PAPER } from './paper.js';
 import { t } from './i18n.js';
+import { weldNotes } from './manafe3/welds.js';   // Manafe3 (F2 weld rows)
 import { f1SheetNotes, f1AsmNotes } from './manafe3/f1-outputs.js';   // Manafe3 (F1 step 6): the first GA sheet's notes; (F1 follow-up) an assembly sheet's flags
 import { fieldTypes } from './field-details.js';
 import { viewOf } from './solidview.js';
@@ -209,8 +210,8 @@ function sheetBuilder() {
     taken: [],
     welds: [],
     /** An AWS fillet weld symbol with its arrow at tip (paper mm); dir 1 = the reference line runs right, −1 left, the other way or higher where that spot is taken. */
-    weldSymbol(tip, size, { allAround = false, dir: want = 1 } = {}) {
-      const box = (d, up) => ({ x0: tip[0] + Math.min(d * 5, d * 19) - 0.5, x1: tip[0] + Math.max(d * 5, d * 19) + 0.5, y0: tip[1] + up - 3.2, y1: tip[1] + up + 0.5 });
+    weldSymbol(tip, size, { allAround = false, dir: want = 1, both = false, site = false, cjp = false } = {}) {   // Manafe3 (F2 weld rows): + both sides, a field weld, a groove weld (CJP in the tail), a blank size
+      const box = (d, up) => ({ x0: tip[0] + Math.min(d * 5, d * 19) - 0.5, x1: tip[0] + Math.max(d * 5, d * 19) + 0.5, y0: tip[1] + up - 3.2, y1: tip[1] + up + (both || site ? 4.2 : 0.5) });
       const ways = [6, 9.5, 13, 16.5, 20].flatMap((up) => [[want, up], [-want, up]]);
       const spot = (f, d, u) => ({ x0: tip[0] + d * 5 * f, x1: tip[0] + d * 5 * f, y0: tip[1] + u * f, y1: tip[1] + u * f });   // a point of the leader
       const through = (d, u) => [0.2, 0.4, 0.6, 0.8].some((f) => S.taken.some((t) => overlap(t, spot(f, d, u))));
@@ -223,11 +224,16 @@ function sheetBuilder() {
       const rx = kx + dir * 14;
       S.P([[kx, ky], [rx, ky]], { w: 0.18 });
       const t0 = Math.min(kx, rx) + 6;                                   // fillet: upright leg on the left, below the line (arrow side)
-      S.P([[t0, ky], [t0, ky - 2.6], [t0 + 2.6, ky]], { w: 0.18, closed: true });
-      S.T(String(size), t0 - 0.8, ky - 2.4, 2, { align: 'right' });
+      if (cjp) S.T('CJP', t0 - 1, ky - 2.4, 2);   // Manafe3: no groove shape is given, so none is drawn (AWS A2.4: CJP says the rest)   // i18n-ignore
+      else {
+        S.P([[t0, ky], [t0, ky - 2.6], [t0 + 2.6, ky]], { w: 0.18, closed: true });
+        S.T(size == null ? '?' : String(size), t0 - 0.8, ky - 2.4, 2, { align: 'right' });
+        if (both) { S.P([[t0, ky], [t0, ky + 2.6], [t0 + 2.6, ky]], { w: 0.18, closed: true }); S.T(size == null ? '?' : String(size), t0 - 0.8, ky + 0.5, 2, { align: 'right' }); }
+      }
+      if (site) { S.P([[kx, ky], [kx, ky + 3.8]], { w: 0.18 }); S.P([[kx, ky + 3.8], [kx + dir * 2.2, ky + 3], [kx, ky + 2.2]], { w: 0.18, closed: true, fill: true }); }
       S.taken.push(box(dir, up));
       if (allAround) S.C([kx, ky], 1.2, { w: 0.18 });
-      S.welds.push({ x: tip[0], y: tip[1], size, allAround });
+      S.welds.push({ x: tip[0], y: tip[1], size, allAround, ...(cjp ? { cjp } : {}), ...(both ? { both } : {}), ...(site ? { site } : {}) });
     },
   };
   return S;
@@ -787,8 +793,8 @@ export function assemblySheet(built, marks, row, i) {
       tip = [X(xc), Yf(Math.min(bv1, h2))];
     }
     // the same weld at the same spot (a plate on each side of the web) is one symbol; the notes count the places
-    if (S.welds.some((q) => Math.hypot(q.x - tip[0], q.y - tip[1]) < 1 && q.size === w.size && q.allAround === !!w.allRound)) continue;
-    S.weldSymbol(tip, w.size, { allAround: !!w.allRound, dir: tip[0] <= xMidPaper ? 1 : -1 });
+    if (S.welds.some((q) => Math.hypot(q.x - tip[0], q.y - tip[1]) < 1 && q.size === w.size && q.allAround === !!w.allRound && !!q.cjp === (w.kind === 'cjp') && !!q.both === !!w.both)) continue;
+    S.weldSymbol(tip, w.size, { allAround: !!w.allRound, dir: tip[0] <= xMidPaper ? 1 : -1, both: !!w.both, site: !!w.site, cjp: w.kind === 'cjp' });
   }
 
   // dimensions: stations along x (holes seen in this or the top view, plate edges), overall below
@@ -902,8 +908,9 @@ export function assemblySheet(built, marks, row, i) {
   const notes = [...f1AsmNotes([main, ...G.subs], marks.partMark)];   // Manafe3 (changed file, F1 follow-up 2026-12-03): NOT ATTACHED / NOT DESIGNED parts (0.16 merge: the notes block placed by upstream)
   const count = (list) => { const m = new Map(); for (const x of list) m.set(x, (m.get(x) || 0) + 1); return m; };
   const to = ' ' + t('sheet.weld.to') + ' ';
-  for (const [weld, n] of count(G.welds.map((w) => t('sheet.weld', { size: w.size, where: w.where.toLowerCase(), between: w.between.map((id) => marks.partMark.get(id)).join(to) }))))
+  for (const [weld, n] of count(G.welds.filter((w) => !w.m3).map((w) => t('sheet.weld', { size: w.size, where: w.where.toLowerCase(), between: w.between.map((id) => marks.partMark.get(id)).join(to) }))))
     notes.push(t('sheet.weld.note', { weld, n }));
+  notes.push(...weldNotes(G.welds, marks.partMark));   // Manafe3 (F2 weld rows)
   // holes per part, said once per part mark
   const perPart = new Map();
   for (const h of holes) { const k = h.part.id + '|' + h.d; perPart.set(k, (perPart.get(k) || 0) + 1); }

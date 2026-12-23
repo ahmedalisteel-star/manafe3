@@ -19,13 +19,14 @@ const FOOT_TOL = 1;   // mm
 // ---- F1 build step 6: the words every output uses, and the flags build.js puts on parts (user 2026-12-02) ----
 export const NOT_ATTACHED = 'NOT ATTACHED - needs detail (item 28)';
 export const NOT_DESIGNED = 'NOT DESIGNED';
+export const WC_TOP_NOTE = 'sliding wind-column top: bolts FINGER TIGHT with LOCKED nuts, long slots under a plate washer; checked by hand only, NOT VERIFIED (rafter flange and web included)';
 export const ITEM13_NOTE = 'roof rod position open (item 13) - holes may move';
 export const longCleatNote = (profile, length) => `Long cleat ${profile} x ${Math.round(length)}: flexible, NOT DESIGNED; check NOT EVALUATED (item 22)`;
-export const PLATE_ROLES = new Set(['cleat', 'cap_plate', 'knee_cap', 'knee_stiffener', 'knee_diagonal', 'end_plate', 'brace_clip']);   // F2 batch 1: + the knee plates; N6 (2026-12-23): + the flange-brace clip
+export const PLATE_ROLES = new Set(['cleat', 'cap_plate', 'knee_cap', 'knee_stiffener', 'knee_diagonal', 'end_plate', 'brace_clip', 'wc_clip', 'wc_stiffener']);   // F2 batch 1: + the knee plates; N6 (2026-12-23): + the flange-brace clip
 /** F2 batch 1: plates welded edge-on to their host (knee stiffeners and diagonals: weldTarget role 'edge') */
-export const EDGE_ROLES = new Set(['knee_stiffener', 'knee_diagonal']);
+export const EDGE_ROLES = new Set(['knee_stiffener', 'knee_diagonal', 'wc_stiffener']);
 /** Plates whose foot is their start end (welded on that edge): a cleat, and the flange-brace clip (N6, 2026-12-23). */
-export const FOOT_ROLES = new Set(['cleat', 'brace_clip']);
+export const FOOT_ROLES = new Set(['cleat', 'brace_clip', 'wc_clip']);   // D7: + the wind-column top clip
 const RAFTER_ROLES = new Set(['rafter', 'end_rafter']);
 const ROD_REACH = 600;   // mm: a roof-rod end this close to a rafter's line is on that rafter
 
@@ -50,9 +51,11 @@ export function f1Flags(state, byId) {
       if (!part) continue;
       setFlag(part, 'm3na', !part.attachTo);
       setFlag(part, 'm3nd', m.m3role === 'cap_plate' || !!m.m3nd);
+      setFlag(part, 'm3wct', m.m3role === 'wc_clip');   // D7: the sliding wind-column top
       setFlag(part, 'm3long', m.m3role === 'cleat' && !!m.m3nd);
     } else if (RAFTER_ROLES.has(m.m3role)) rafters.push(m);
     else if (m.m3role === 'roof_brace') rods.push(m);
+    else if (m.m3role === 'wind_column') { const part = byId.get(m.id + '.s1.web'); if (part) setFlag(part, 'm3wct', !!m.bu?.trimEnd); }   // D7
   }
   const hit = new Set();
   for (const r of rods) for (const P of [r.start, r.end]) {

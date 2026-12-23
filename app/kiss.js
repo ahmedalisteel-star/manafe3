@@ -120,8 +120,8 @@ export function kissFile(state, built, marks, { metric = kissMetric(built), date
     for (const [ph, n] of [...seq].sort((x, y) => x[0] - y[0])) put('S', clean(String(ph), 10), n, clean('Phase ' + ph, 16));
     labor(main);
     const welds = new Map();
-    for (const w of weldsOf(main)) { const k = f2(w.length || 0) + '|' + f2(w.size || 0); welds.set(k, (welds.get(k) || 0) + 1); }
-    for (const [k, n] of welds) { const [len, size] = k.split('|'); put('L', 'Weld', n, len, size, 'Fillet'); }
+    for (const w of weldsOf(main)) { const k = f2(w.length || 0) + '|' + (w.size == null && w.m3 ? '' : f2(w.size || 0)) + '|' + (w.kind === 'cjp' ? 'CJP' : 'Fillet'); welds.set(k, (welds.get(k) || 0) + 1); }
+    for (const [k, n] of welds) { const [len, size, kind] = k.split('|'); put('L', 'Weld', n, len, size, kind); }   // Manafe3 (F2 weld rows): a blank size stays blank, a groove weld is not a fillet
     // attached parts by mark: total quantity
     const subs = new Map();
     for (const s of G.subs) { const m = marks.partMark.get(s.id); if (!subs.has(m)) subs.set(m, { part: s, n: 0 }); subs.get(m).n++; }

@@ -154,6 +154,7 @@ def column_parts(out: dict, bases_result: dict, welds_result: dict | None = None
         bolts += kp["bolts"]
         tops.append(kp["column_top"])
         rafters.append(kp["rafter"])
+        welds += end_plate_weld_rows(k, f"{jid}-EP", raf["id"])   # 2026-12-23: the knee end plate's own welds (were missing)
     rj = rafter_joint_parts(out, endplates_result) if endplates_result is not None else None
     if rj is not None:                                     # F2 batch 2 (2): ridge / splice end plates, option (a)
         parts += rj["plates"]
@@ -180,7 +181,9 @@ def column_parts(out: dict, bases_result: dict, welds_result: dict | None = None
 N10 = {24.0: {"washer_t": 4.0, "nut_m": 21.5, "pitch": 3.0},
        # M12 (coordinator's pick for the user, 2026-12-23: the flange-brace bolts by the N10 rule): ISO 7089 h 2.5, ISO 4032
        # m 10.8, coarse pitch 1.75 (standard tables, VERIFIED False until the catalogue)
-       12.0: {"washer_t": 2.5, "nut_m": 10.8, "pitch": 1.75}}
+       12.0: {"washer_t": 2.5, "nut_m": 10.8, "pitch": 1.75},
+       # M16 (2026-12-23, the wind-column tops, the same rule): ISO 7089 h 3, ISO 4032 m 14.8, pitch 2 (VERIFIED False)
+       16.0: {"washer_t": 3.0, "nut_m": 14.8, "pitch": 2.0}}
 STEP_Q = 100.0           # user 2026-12-06: the column top steps at q = 100 from the outer flange face (eave strut clear)
 INNER_CAP_T = 12.0       # user 2026-12-06: inner cap PL12, NOT DESIGNED
 CAP_WELD = 5.0           # user 2026-12-06: cap welds 5 mm fillet all round
@@ -613,13 +616,68 @@ def base_connections(bases_result: dict, welds_result: dict | None = None) -> li
     return rows
 
 
+def member_weld_rows(out: dict, welds_result: dict) -> list[dict]:
+    """F2 (weld rows, 2026-12-23): the DESIGNED flange-to-web welds of every built-up member (building_welds flange_web) as
+    rows for the drawings: the body weld per segment (a one-sided continuous fillet, both flanges) and the end zones where
+    the weld runs on both sides. `length` is what the designed layout measures along the member line, both flanges; an end
+    zone counts only the SECOND side it adds, so body + zones is the whole weld. A member with no DESIGNED weld gets a row with a
+    blank leg, never a value. Lengths are along the member line (the tapered flange is longer by its slope: NOT counted)."""
+    mem = {m["id"]: m for m in out["members"] if m.get("id")}
+    rows = []
+    for r in welds_result.get("flange_web", []):
+        m = mem.get(r["member"])
+        if m is None:
+            continue
+        for sg in r.get("segments") or [{"segment": 1, "status": r.get("status")}]:
+            w, seg = sg.get("weld") or {}, m["section"]["segments"][int(sg["segment"]) - 1]
+            ok = sg.get("status") == "DESIGNED" and w.get("ok") and w.get("leg")
+            two = ok and str(w.get("sides", "")).startswith("both")
+            rows.append({"id": f"{r['member']}-FW{sg['segment']}", "kind": "weld", "host_id": r["member"], "segment": int(sg["segment"]),
+                         "type": w.get("type", "fillet"), "leg": w["leg"] if ok else None, "sides": 2 if two else 1,
+                         "length": _r(float(seg["length"]) * 2 * (2 if two else 1)), "site": False,
+                         "status": "DESIGNED" if ok else "NOT DESIGNED", "what": "flange_web",
+                         "note": f"web to both flanges, {w.get('sides', 'size BLANK')}"})
+            if two:                                        # the whole weld already runs on both sides
+                continue
+            for k, z in enumerate(r.get("end_zones", []) if sg["segment"] == 1 else []):
+                zw = z.get("weld") or {}
+                zok = bool(zw.get("ok") and zw.get("leg"))
+                rows.append({"id": f"{r['member']}-FZ{k + 1}", "kind": "weld", "host_id": r["member"], "segment": 1, "joint": z["joint"],
+                             "type": zw.get("type", "fillet"), "leg": zw["leg"] if zok else None, "sides": 1,
+                             "from": z["from"], "to": z["to"], "length": _r((z["to"] - z["from"]) * 2), "site": False,
+                             "status": "DESIGNED" if zok else "NOT DESIGNED", "what": "flange_web_zone",
+                             "note": f"end zone {z['from']:g} to {z['to']:g} at {z['joint']}: web to both flanges, the second side"})
+    return rows
+
+
+def cleat_weld_rows(out: dict, cleats_result: dict) -> list[dict]:
+    """F2 (weld rows): every cleat's weld to its frame flange, one leg per cleat type (building_cleats weld_legs, after the
+    flange-brace force: stability_braces "cleats"). `cleat` = the index in out["cleats"]. A cleat that is not DESIGNED, or FAILS, is
+    said so; a cleat with no result has a blank leg. Length = 2 x the cleat's width (a fillet on both faces)."""
+    legs = (cleats_result.get("detail") or {}).get("weld_legs") or {}
+    by = {x["joint"]: x for x in cleats_result.get("cleats", [])}
+    rows = []
+    for i, c in enumerate(out["cleats"]):
+        x = by.get(f"CL{i + 1}") or {}
+        evaluated = x.get("status") not in (None, "NOT EVALUATED")
+        leg = legs.get(c["profile"]) if evaluated else None
+        width = float(c["profile"].split("x")[1])
+        rows.append({"id": f"CL{i + 1}-W", "kind": "weld", "cleat": i, "host_id": c.get("host_id"), "type": "double fillet", "leg": leg,
+                     "length": _r(2 * width), "site": False, "what": "cleat",
+                     "status": x.get("status", "NOT DESIGNED") if leg else "NOT DESIGNED",
+                     "note": "cleat to the flange, both faces" + ("" if leg else ": size BLANK, " + "; ".join(x.get("missing") or ["no cleat result"]))})
+    return rows
+
+
 def building_connection_parts(b0, li) -> dict:
     """POST /peb/connections: the generator, the analysis and the connection results run in turn, then the part list
     (column_parts, with the knee detail) and the base connections for the app. Nothing is stored. NOT FOR ISSUE."""
     from engine.analysis.building_analysis import analyse_building
     from engine.connections.baseplates import BaseSettings, building_bases
+    from engine.connections.eave_transfer import building_eave_transfer
     from engine.connections.endplates import building_endplates
     from engine.connections.joints import building_joints
+    from engine.connections.stability_braces import building_stability_braces
     from engine.connections.welds import building_welds
     from engine.peb.building import peb_building, resolve
     b, _ = resolve(b0)
@@ -630,8 +688,26 @@ def building_connection_parts(b0, li) -> dict:
     wr = building_welds(jr, out, an, bs, base_settings=BaseSettings(), li=li)
     ep = building_endplates(jr, out)
     lst = column_parts(out, bs, wr, ep)
-    lst["base_connections"] = base_connections(bs, wr)
+    braces = building_stability_braces(jr, out, an, li, b=b)
+    return complete_parts(lst, out, bs, wr, building_eave_transfer(b, jr, out, an, ep), braces["cleats"])
+
+
+def complete_parts(lst: dict, out: dict, bases_result: dict, welds_result: dict, eave_result: dict, cleats_result: dict) -> dict:
+    """The rest of the answer, on column_parts' list: the wind-column tops (wc_top.py), the base connections for the app and the
+    weld rows of the built-up members and the cleats."""
+    from engine.connections.wc_top import wind_column_tops
+    wt = wind_column_tops(out, eave_result, lst["parts"])
+    lst["parts"] = lst["parts"] + wt["plates"]
+    for k in ("welds", "holes", "bolts", "not_modelled"):
+        lst[k] = lst[k] + wt[k]
+    lst["wc_tops"] = {"columns": wt["columns"], "joints": wt["joints"]}
+    for p in wt["plates"]:
+        lst["counts"][p["kind"]] = lst["counts"].get(p["kind"], 0) + 1
+    lst["counts"].update(bolt=len(lst["bolts"]), weld=len(lst["welds"]), wc_top_hole=sum(1 for h in wt["holes"] if h["kind"] == "wc_top_hole"))
+    lst["base_connections"] = base_connections(bases_result, welds_result)
     lst["y_shift"] = out.get("y_shift", 0.0)
+    lst["member_welds"] = member_weld_rows(out, welds_result)
+    lst["cleat_welds"] = cleat_weld_rows(out, cleats_result)
     return lst
 
 
@@ -651,6 +727,23 @@ def _field_splices(raf: dict) -> list[float]:
         if segs[i + 1].get("joint") != "shop":
             xs.append(x)
     return xs
+
+
+def end_plate_weld_rows(joint: dict, pid: str, host: str) -> list[dict]:
+    """The designed welds of one end plate to its rafter (knee, ridge, splice), from the end plate result: both flanges, the web's
+    tension-bolt zones, and the web between them (its shear weld: a double fillet counts both sides, a groove weld one length)."""
+    wf, ww = joint["welds"]["flanges"], joint["welds"]["web"]
+    base = {"kind": "weld", "between": [pid, host], "site": False, "status": "DESIGNED"}
+    rows = [{**base, "id": f"{pid}-WF", "type": wf["type"], "leg": wf["leg"], "length": _r(2 * 2 * float(wf["length"])),
+             "note": f"both flanges, {wf['type']} {wf['leg']:g} (2 lines x {float(wf['length']):g} per flange)"},
+            {**base, "id": f"{pid}-WW", "type": "double fillet", "leg": ww["leg"], "length": _r(2 * 2 * float(ww["zone_length"])),
+             "note": f"web, double fillet {ww['leg']:g} over each tension-bolt zone ({float(ww['zone_length']):g} each)"}]
+    sh = ww.get("shear") or {}
+    if sh:
+        lines = 2 if "fillet" in sh.get("type", "") else 1
+        rows.append({**base, "id": f"{pid}-WS", "type": sh.get("type", ""), "leg": sh.get("leg"), "length": _r(lines * float(sh.get("length") or 0.0)),
+                     "note": "web between the tension zones (shear), as designed"})
+    return rows
 
 
 def rafter_end_parts(raf: dict, joint: dict, kind: str, x_joint: float | None, ridge_side_plates: bool = True) -> dict:
@@ -699,18 +792,7 @@ def rafter_end_parts(raf: dict, joint: dict, kind: str, x_joint: float | None, r
                 holes.append({"id": f"{pid}-H{i + 1}{j + 1}", "kind": "end_plate_hole", "plate": pid, "host_id": host, "joint": jid,
                               "at": [_r(pt[k] + wv * W[k]) for k in range(3)], "axis": tdir, "d": bolt["hole"], "through": t,
                               "row": i + 1, "depth_from_top": _r(depth)})
-        wf, ww = joint["welds"]["flanges"], joint["welds"]["web"]
-        welds.append({"id": f"{pid}-WF", "kind": "weld", "between": [pid, host], "type": wf["type"], "leg": wf["leg"],
-                      "length": _r(2 * 2 * float(wf["length"])), "site": False, "status": "DESIGNED",
-                      "note": f"both flanges, {wf['type']} {wf['leg']:g} (2 lines x {float(wf['length']):g} per flange)"})
-        welds.append({"id": f"{pid}-WW", "kind": "weld", "between": [pid, host], "type": "double fillet", "leg": ww["leg"],
-                      "length": _r(2 * 2 * float(ww["zone_length"])), "site": False, "status": "DESIGNED",
-                      "note": f"web, double fillet {ww['leg']:g} over each tension-bolt zone ({float(ww['zone_length']):g} each)"})
-        sh = ww.get("shear") or {}
-        if sh:
-            welds.append({"id": f"{pid}-WS", "kind": "weld", "between": [pid, host], "type": sh.get("type", ""), "leg": sh.get("leg"),
-                          "length": _r(float(sh.get("length") or 0.0)), "site": False, "status": "DESIGNED",
-                          "note": "web between the tension zones (shear), as designed"})
+        welds.extend(end_plate_weld_rows(joint, pid, host))
         return p
 
     L_b = bolt_length(2 * t, bolt["d"])

@@ -50,6 +50,12 @@ def check_section(name: str, over: dict | None) -> None:
 # its top follows the rafter slope under a cap plate (user); PL10, 20 mm past the column all round (CONFIRMED by the user)
 CAP_T = 10.0
 CAP_EDGE = 20.0
+# Item 24 / D7 (2026-12-23): room above a wind column whose top slides under the rafter. 35 = the 28.7 mm service movement of
+# building1-sized's side columns + a margin (a detailing choice, VERIFIED False). The joint itself: connections/wc_top.py.
+WC_SLIDE_GAP = 35.0
+TOP_ROW_DROP = 50.0
+CLEAT_ABOVE_ROW = 9.0       # the last end wall's PL8 cleat: its top face over the girt row (the first wall's is at -1)
+CLEAT_WELD = 6.0            # the PL8 cleat's fillet on the column flange (the engine's leg with the flange-brace forces)
 
 
 def _r(v: float) -> float:
@@ -71,7 +77,7 @@ def roof_z(y: float, span: float, eave: float, slope: float) -> float:
 
 def end_wall(kind: str, end: str, span: float, eave: float, slope: float, x_frame: float, z: BuiltUpSizes,
              wall: Wall = Wall(), girt: str = "Z200x65x20x2.0", bolt: str = "M12", top_gap: float = 300.0,
-             wc: dict | None = None, er: dict | None = None) -> dict:
+             wc: dict | None = None, er: dict | None = None, top_row_clear: bool = True) -> dict:
     """The end wall at the first (end='first') or last (end='last') frame line x_frame. wc / er: the wind-column and
     end-rafter section overrides {hw, tw, bf, tf} (None: the placeholder / the main rafter's section)."""
     WC = wind_column_section(wc)
@@ -111,7 +117,10 @@ def end_wall(kind: str, end: str, span: float, eave: float, slope: float, x_fram
         if "section" in m:
             m.update(material=m["section"]["segments"][0]["grade"], designed=False, profile=mark(m["section"]["segments"]))
     supports = sorted(ys) if kind == "rafter" else sorted([z.bf / 2, *ys, span - z.bf / 2])
-    return {"members": members, "girts": gable_girts(kind, span, eave, slope, x_face, out_dir, ys, z, wall, girt, bolt, top_gap, end),
+    # item 24: the wind columns' tops under a sliding joint (their flange's lower corner), from the rafter's underside over each
+    tops = [] if kind == "rafter" or not top_row_clear else [
+        roof_z(y, span, eave, slope) - rafter_depth(roof_s(y, span, slope), bi) * c - WC_SLIDE_GAP - (0.0 if abs(y - span / 2) < 1.0 else slope * WC["bf"] / 2) for y in ys]
+    return {"members": members, "girts": gable_girts(kind, span, eave, slope, x_face, out_dir, ys, z, wall, girt, bolt, top_gap, end, tops),
             "x_face": _r(x_face), "supports": [_r(s) for s in supports]}
 
 
@@ -127,7 +136,18 @@ def roof_s(y: float, span: float, slope: float) -> float:
     return min(y, span - y) * math.sqrt(1 + slope * slope)
 
 
-def gable_girts(kind, span, eave, slope, x_face, out_dir, ys, z, wall, girt, bolt, top_gap, end) -> list[dict]:
+def top_row_shift(zr: float, tops: list[float]) -> float:
+    """Item 24 (option A of 2026-12-23, replaces "WITHOUT moving the row"): how far the top gable row goes down (0 or TOP_ROW_DROP) so
+    that its cleats, on both end walls, end below every wind column they stand on once that column stops short of the
+    rafter. No move when the row already clears, or when one drop would not clear it (a row above a column's top: option A
+    of F1, the long cleat, stays)."""
+    top = lambda z: z + CLEAT_ABOVE_ROW + CLEAT_WELD
+    if not tops or all(top(zr) <= t for t in tops) or not all(top(zr - TOP_ROW_DROP) <= t for t in tops):
+        return 0.0
+    return TOP_ROW_DROP
+
+
+def gable_girts(kind, span, eave, slope, x_face, out_dir, ys, z, wall, girt, bolt, top_gap, end, tops=()) -> list[dict]:
     supports = sorted(ys) if kind == "rafter" else sorted([z.bf / 2, *ys, span - z.bf / 2])   # main frame: its columns too
     side_line = 200.0                                    # the side-wall girts' depth: the girt line is −200 / span + 200
     g, d0 = gauge(girt), HOLE[bolt]
@@ -136,6 +156,8 @@ def gable_girts(kind, span, eave, slope, x_face, out_dir, ys, z, wall, girt, bol
     while zz <= eave + slope * span / 2 - top_gap + 1e-9:   # gable rows above the eave
         rows.append(zz)
         zz += wall.spacing
+    if len(rows) > 1:
+        rows[-1] -= top_row_shift(rows[-1], list(tops))
     out = []
     for i, zr in enumerate(rows):
         if zr <= eave - top_gap + 1e-9:

@@ -63,7 +63,7 @@ const M = {};
 // N6 (2026-12-23): + the flange-brace clips (3 part marks, sorted first: the cleat marks move up 3) and the braces cut back to
 // them; weights + 0.3768 kg a clip - the cut L50x5 at 3.72875 kg/m (building1: + 128 x 0.3768 - 7.16391 x 3.72875 = + 21.518).
 // Was 77 / 74, 21 439.538; 75 / 68, 16 983.987; 85 / 76, 20 253.36.
-for (const [name, want] of [['building1', [86, 84, 'p5 x6 NA, p6 x142, p7 x20 NA', 21461.056]], ['apex', [85, 81, 'p4 x6 NA, p5 x146, p6 x20 NA', 17012.184]], ['post-and-beam', [94, 82, 'p4 x6 NA, p5 x142, p6 x24 NA', 20272.079]]]) {
+for (const [name, want] of [['building1', [86, 84, 'p5 x6 NA, p6 x142, p7 x20 NA', 21461.056]], ['apex', [85, 81, 'p4 x6 NA, p5 x146, p6 x20 NA', 17023.389]], ['post-and-beam', [94, 82, 'p4 x6 NA, p5 x142, p6 x24 NA', 20272.079]]]) {
   const m = load(RES[name]), r = all(m);
   M[name] = { m, ...r };
   ok(r.k.parts.length === want[0] && r.k.assemblies.length === want[1], `${name}: ${want[0]} part marks, ${want[1]} assembly marks`, [r.k.parts.length, r.k.assemblies.length]);
@@ -149,10 +149,10 @@ for (const name of Object.keys(M)) {
   const count = (name) => { const { m, b, k } = M[name]; const l = F.f1Problems(m.state, b, k); return { n: l.length, by: l.reduce((o, p) => (o[p.code] = (o[p.code] || 0) + 1, o), {}), l }; };
   const c1 = count('building1'), ca = count('apex'), cp = count('post-and-beam');
   ok(c1.n === 12 && JSON.stringify(c1.by) === '{"manafe3.not-attached":1,"manafe3.long-cleat":1,"manafe3.not-drawn":1,"manafe3.item13":8,"manafe3.not-modelled":1}', 'building1: 12 entries', c1.by);
-  ok(ca.n === 12 && ca.by['manafe3.cap-weld-fit'] === 1 && !ca.by['manafe3.long-cleat'], 'apex: 12 entries (Q8 instead of the long cleats)', ca.by);
+  // item 24 (2026-12-23): the top gable row 50 mm lower clears the cap plates: no Q8 entry (12 -> 11)
+  ok(ca.n === 11 && !ca.by['manafe3.cap-weld-fit'] && !ca.by['manafe3.long-cleat'], 'apex: 11 entries (no Q8, no long cleats)', ca.by);
   ok(cp.n === 11 && !cp.by['manafe3.cap-weld-fit'] && !cp.by['manafe3.long-cleat'], 'post-and-beam: 11 entries', cp.by);
-  const q8 = ca.l.find((p) => p.code === 'manafe3.cap-weld-fit').text;
-  ok(/Cleat GL6250 \/ WL1-CAP 4\.31 mm, Cleat GL6250 \/ WL3-CAP 4\.31 mm \(< 5 mm; shortest distance from a cleat corner to the cap plate\), see item 24/.test(q8), 'Q8: the value measured at build time and the method', q8);
+  // the Q8 wording is checked on the old row (engine input gable_top_row_clear false gives the old apex file back, checked 2026-12-23): not in this fixture
   // N6 (2026-12-23): the frames with their clips: building1 15 -> 19 built-up marks (C1-C9, B1-B10); post-and-beam 17 (no change)
   ok(/: 19 built-up assembly marks/.test(c1.l.find((p) => p.code === 'manafe3.not-drawn').text) && /: 17 built-up/.test(cp.l.find((p) => p.code === 'manafe3.not-drawn').text), 'NOT DRAWN: 19 / 17 marks');
   // N6: the end rafters carry clips on one side only, so the 8 rafters are 3 marks: F1-RA = F5-RB (B7, turned 180), F1-RB = F5-RA (B10), F2 / F4 (B8)

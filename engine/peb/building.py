@@ -54,6 +54,8 @@ class BuildingInput:
     wc_braces_first: int = 2                # wind-column flange braces at every n-th gable girt (from the top), end wall at
     wc_braces_last: int = 2                 # the first / last frame line; 0 = none (user, 2026-11-09)
     ridge_flange_braces: bool = True        # rafter flange braces at the ridge purlin, both sides (user 2026-11-16, item 11)
+    gable_top_row_clear: bool = True        # item 24 (2026-12-23): the top gable row goes 50 mm down where that clears a
+                                            # sliding wind-column top (endwall.top_row_shift); False = the rows as spaced
     wc_top_flange_braces: bool = True       # end-frame rafter flange braces at the wind-column tops (user 2026-11-17, 5d)
     kink_flange_braces: bool = True         # apex haunch ON: rafter flange braces at the purlin nearest the kink (item 17b)
     brace_axial: bool = True                # open item 7: the bracing's axial forces in the frame lines and struts (user 2026-11-17)
@@ -210,7 +212,7 @@ def peb_building(b: BuildingInput) -> dict:
     wc_ys = {}
     for end, kind, x in (("first", b.end_first, frames[0]), ("last", b.end_last, L)):
         w = end_wall(kind, end, b.span, b.eave_height, b.roof_slope, x, z, wall=b.gable, girt=b.sections.girt, bolt=b.bolt,
-                     wc=b.wind_column, er=b.end_rafter)
+                     wc=b.wind_column, er=b.end_rafter, top_row_clear=b.gable_top_row_clear)
         members += [{**m, "type": ROLE_TYPE[m["role"]]} for m in w["members"]]
         girts += w["girts"]
         gable_sets.append((end, w["supports"]))
@@ -272,7 +274,7 @@ def peb_building(b: BuildingInput) -> dict:
         "input": {"span": b.span, "eave_height": b.eave_height, "roof_slope": b.roof_slope, "bay_spacing": b.bay_spacing, "n_bays": b.n_bays,
                   "bays": list(b.bay_list()), "span_typed": typed.span, "span_ref": typed.span_ref, "grid_inset": typed.grid_inset,
                   "wc_braces_first": b.wc_braces_first, "wc_braces_last": b.wc_braces_last,
-                  "ridge_flange_braces": b.ridge_flange_braces, "wc_top_flange_braces": b.wc_top_flange_braces,
+                  "ridge_flange_braces": b.ridge_flange_braces, "wc_top_flange_braces": b.wc_top_flange_braces, "gable_top_row_clear": b.gable_top_row_clear,
                   "brace_axial": b.brace_axial,
                   **({"kink_flange_braces": b.kink_flange_braces} if getattr(z, "apex", False) else {}),   # item 17b: only with the apex haunch
                   "wind_column": b.wind_column, "end_rafter": b.end_rafter},

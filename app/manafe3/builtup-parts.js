@@ -82,14 +82,20 @@ export function builtUpEndSection(m, end = 'start') {
   return { point: add(add(F.o, mul(F.x, x)), mul(F.v, vc)), profile, frame: F, vc };
 }
 
+/** Is (x, v) inside a polygon [[x, v], …]? */
+function polygonHas(O, x, v) {
+  let inside = false;
+  for (let i = 0, j = O.length - 1; i < O.length; j = i++) { const a = O[i], b = O[j]; if ((a[1] > v) !== (b[1] > v) && x < (b[0] - a[0]) * (v - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside; }
+  return inside;
+}
+
 export function builtUpParts(m) {
   const problems = [];
   const F = frame(m.start, m.end, m.rotation);
   const world = (x, v) => add(add(F.o, mul(F.x, x)), mul(F.v, v));
   const parts = [];
   const flangeHoles = (m.holes || []).filter((h) => h.face === 'top' || h.face === 'bottom'), placed = new Set();   // F2 batch 1
-  const webHoles = (m.holes || []).length - flangeHoles.length;
-  if (webHoles) problems.push({ ref: m.id, text: 'Holes on a built-up member are not built yet (Phase 5): ' + webHoles + ' left out.' });
+  const webHoles = (m.holes || []).filter((h) => !flangeHoles.includes(h)), inWeb = new Set();   // D7 (2026-12-23): x along the member, y = v from its line
   if (m.cuts?.length) problems.push({ ref: m.id, text: 'Copes on a built-up member are not built yet: ' + m.cuts.length + ' left out.' });
   const rows = segmentPlates(m.bu, F.len);
   const groups = [];   // shipping pieces: a segment and the shop-joined segments after it (open item 17)
@@ -112,11 +118,13 @@ export function builtUpParts(m) {
       const webFrame = { o, x: F.x, u: F.u, v: F.v, len: L };   // = frame(o, o + L·x, m.rotation)
       const voff = (prof.vmin + prof.vmax) / 2;
       const main = k === 0;
+      const at = (h) => polygonHas(w.outline, h.x, h.y), holes = webHoles.filter((h) => !inWeb.has(h) && at(h)).map((h) => { inWeb.add(h); return { face: 'web', x: r3(h.x - xa), y: r3(h.y - voff), d: h.d }; });
       parts.push({
         ...common, material: w.grade, id: m.id + '.s' + w.n + '.web', type: main ? (m.type === 'brace' ? 'brace' : m.type) : 'plate', role: ROLE[m.type] || 'Web', ifc: 'IfcPlate',
         name: m.name ? `${m.name} s${w.n}` : `s${w.n}`,
         profile: prof, profileName: prof.name, frame: webFrame, voff, length: L, start: o, end: add(o, mul(F.x, L)),
         position: 'middle', rotation: m.rotation, attachTo: main ? null : base + '.web', plateWeight: prof.outlineArea * w.t * 1e-9 * STEEL_DENSITY,
+        ...(holes.length ? { holes } : {}),
         ...(main ? {} : { cjp: true, look: m.type === 'beam' || m.type === 'column' || m.type === 'brace' ? m.type : undefined }),
       });
     });
@@ -166,6 +174,8 @@ export function builtUpParts(m) {
       });
     }
   }
+  const offWeb = webHoles.length - inWeb.size;
+  if (offWeb) problems.push({ ref: m.id, text: 'Holes off the web of a built-up member: ' + offWeb + ' left out.' });
   const off = flangeHoles.length - placed.size;
   if (off) problems.push({ ref: m.id, text: 'Holes off every flange plate of a built-up member: ' + off + ' left out.' });
   return { parts, problems };

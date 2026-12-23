@@ -57,12 +57,15 @@ section('1. NOT ATTACHED / NOT DESIGNED on assembly sheets');
 // p1 / p3 -> p4 / p6; 6 to 7 more sheets): re-measured. Was [66, 5f4f87f0712eb643] / 03a9cee2bac6; [64, 0a2fbb397f00baf8] /
 // a45e442ad6ea; [66, 975c3824f3c58dd4] / a2d567cad2eb (the fixtures of the bolts step: those values hold on them).
 const OLD = {
+  // item 24 (2026-12-23): the engine input has a new key (gable_top_row_clear), so the "Model ref" number in every title block is new; with
+  // that number masked all 74 building1 sheets are identical to 982cdd5c (checked). apex: the lowered top gable row too. Was, rest / P1:
+  // 72796fb72b8b9db9 / cff4ca454dc7, c854b4e4eeab9e89 / 880d426d0d43, 7a6ca9016c00621f / 9c24faa9325a
   // DetailCraft 0.16.0 merge (2026-12-23): upstream's assembly-sheet changes (plate marks and weld symbols kept readable, notes
   // clear of the title block, paint surface in the part list) re-measured rest / P1: ea823e435707da0e / a080ab38310b,
   // 99be2bcb0770bb96 / 4315b67107fb, 8294e3948f9d5b80 / 349ae91cba4b before (pre-merge code d736ca2a gives those, checked)
-  'building1.json': { rest: [72, '72796fb72b8b9db9'], P1: 'cff4ca454dc7', P2: 'a9a6d54e376c', marks: ['p5', 'p7'] },
-  'building1-apex-result.json': { rest: [71, 'c854b4e4eeab9e89'], P1: '880d426d0d43', P2: '6555598eb1f2', marks: ['p4', 'p6'] },
-  'building1-post-beam.json': { rest: [72, '7a6ca9016c00621f'], P1: '9c24faa9325a', P2: 'eb43399d7779', marks: ['p4', 'p6'] },
+  'building1.json': { rest: [72, '19e94dc8e884805f'], P1: 'e3f4840a9323', P2: 'a9a6d54e376c', marks: ['p5', 'p7'] },
+  'building1-apex-result.json': { rest: [71, '49710afa2167f636'], P1: '644ba5029eb4', P2: '6555598eb1f2', marks: ['p4', 'p6'] },
+  'building1-post-beam.json': { rest: [72, '209357bc01ee3ea1'], P1: '246ef67224d2', P2: 'eb43399d7779', marks: ['p4', 'p6'] },
 };
 const NA = 'NOT ATTACHED - needs detail (item 28)';
 for (const [name, o] of Object.entries(OLD)) {

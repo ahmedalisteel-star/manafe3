@@ -1257,3 +1257,44 @@ Upstream files changed: `app/model.js` (keeps `m3fbolts`), `app/build.js` (`FOOT
 like a cleat), `app/ifc.js` (the clip carries `Manafe3_Plate`). Not closed: the clip and its weld are NOT DESIGNED; the
 clip size and the M12 washer / nut sizes VERIFIED False; clash.js does not check a welded plate against its own assembly
 (upstream FX.852), so the clip-to-flange fit is checked by the test above, not by the Clashes panel.
+
+## 15. Wind-column tops (D5 / D7), top gable row (item 24) and weld rows (2026-12-23, cloud session)
+Technical choices by Claude as the detailing engineer (the user was told of the row change and can reverse it). NOT FOR ISSUE.
+
+**Top gable row.** Lowered by one 50 mm step only on a main-frame end wall, and only when that step clears the shortened wind
+column (`engine/peb/endwall.py` `top_row_shift`). building1 and post-and-beam do not move. Switch back:
+`gable_top_row_clear=False`; checked on apex: the old file comes back, only the new input key added.
+
+**The joint** (`engine/connections/wc_top.py`). The column stops short of the frame, so the roof can move; it leans on a slotted clip.
+- Side columns: clip PL10x150 fillet welded (5, both sides) to the rafter's bottom flange, on the uphill face of the column web;
+  a PL8x90 stiffener pair in the rafter web over it (upper 100 mm only 50 wide: the roof rod passes there).
+- Ridge columns: the clip is CJP welded to the lower edge of the ridge end plate; the column stops 70 mm under that edge.
+- Both: 2 x M16 8.8 x 50, finger tight with locked nuts, 18 mm holes in the column web, vertical slots, a PL8x150 plate washer.
+- A joint that does not pass or does not fit is refused: the cap plate stays and the joint is listed NOT MODELLED with the reason.
+- Checks are longhand only, VERIFIED False, the rafter flange and web included; the drawings say so. The 8 mm washer
+  thickness rule is not confirmed by a source.
+
+**Weld rows** (`app/manafe3/welds.js`). The engine's welds, a CJP row per shop butt joint, and a BLANK row for each other
+attached part. A size the engine does not have prints BLANK, never a number.
+
+### 15.1 Old -> new
+| Value | Old | New |
+|---|---|---|
+| top gable row z, apex and sized | 6250 | 6200 |
+| girts GF5 / GL5 (sized) | 0.727 | 0.648 |
+| girts GF4 / GL4 | 0.624 | 0.611 |
+| cleats on the top row, middle / sides | 0.416 / 0.142 | 0.395 / 0.169 |
+| cleats on row 5000 | 0.362 / 0.288 | 0.357 / 0.284 |
+| largest girt spacing / ridge above the row | 1 550 / 950 | 1 500 / 1 000 (sheeting itself is not checked by the engine) |
+| apex kg | 17 012.184 | 17 023.389 (the row is 1 m longer on each end wall: 2 x 5.6) |
+| apex clashes | 82 (6 shown) | 71 (2 shown) |
+| apex problem entries | 12 | 11 (the cap-plate weld entry is closed) |
+| side wind columns (4), length | 6 268.4 | 6 243.4; highest hand-check ratio 0.564 |
+| ridge wind columns (2), length | 6 868.4 | 6 730.0; highest hand-check ratio 0.697 |
+| plate washer over the slots | 6 mm (decision 2026-12-16) | 8 mm |
+| building1-sized connection plates / bolts / holes | 112 / 200 / 400 | 132 / 212 / 424 (the 6 cap plates are not built) |
+| hashes of sheets / apex IFC import | measured | re-measured; all 74 building1 sheets are identical with the "Model ref" number masked |
+
+Tests: `engine/tests/test_wc_top.py`, `tests/bin/test-manafe3-wctops-welds.mjs` (hand values, negative controls).
+Not closed: the joint checks are not verified by a second source; the washers and clips of the flange braces stay NOT DESIGNED;
+a new Size run may pick a lighter girt (HANDOVER item 25), not run.

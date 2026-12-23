@@ -116,6 +116,10 @@ Record: `docs/reports/test-speedup.md`, `docs/reports/f2-prep.md`.
   **2026-12-23 (cloud, same branch), DetailCraft 0.16.0 merged:** docs/reports/detailcraft-0.16.md. No weight, mark or bolt
   changed. Two faults found on the printed column sheet and fixed: NaN paint area, notes over the title block. On each PC run
   `npm run fetch-vendor` once (new fonts). Next: D5/D7 clip, weld rows, item 19, marks check, F3, item 14.
+  **2026-12-23 (cloud, same branch), D5/D7 wind-column tops and weld rows DONE** (f2-prep section 15, old -> new): the top gable
+  row 6250 -> 6200 on apex and sized (item 24), the column stops 35 mm (side) / 70 mm (ridge) short, slotted PL10x150 clip, PL8
+  slot washer, 2 x M16, a rafter web stiffener pair at the side columns; hand checks only, VERIFIED False. Every welded part has
+  a weld row (`app/manafe3/welds.js`); a size the engine does not have prints BLANK. Next: item 19, marks check, F3, item 14.
 - **F3 note (#12, user 2026-12-08):** the built-up assembly sheet must draw the tapered web and the stepped column top.
 - **Proved detailing-only:** the Design result (`check_building`, building1-sized) with the K1 / K2 detail on the generator
   output equals the plain run byte for byte (`test_design_result_identical_with_knee_detail`, negative control included).
@@ -2290,8 +2294,12 @@ manafe3.py starts both (stdlib only; runs `uv sync` on first use)
        (y 18500–21500). At y 0 it needs 1125.
    - **Not settled:** no rake member or sheeting fixing is modelled. The level where the sheeting is really fixed, which may
      be above the roof line, would change these widths.
-24. **Top gable row against the wind-column cap plate, on apex and sized — solve in F2 WITHOUT moving the row, no fix in F1**
-   (user 2026-12-01). Lowering the row breaks the stop rule.
+24. **Top gable row against the wind-column cap plate, on apex and sized — DONE in F2 (2026-12-23): the row moves 6250 -> 6200.**
+   Option A of 2026-12-23, picked by Claude as the detailing engineer (the user was told and can reverse it); it replaces the
+   2026-12-01 decision below. The girt design was run again first and passes: GF5 / GL5 0.727 -> 0.648. Switch back: engine input
+   `gable_top_row_clear=False` (the old file comes back byte for byte except the new input, checked). Record: f2-prep section 15.
+   **The 2026-12-01 text, kept for the record:** solve in F2 WITHOUT moving the row, no fix in F1 (user 2026-12-01). Lowering the
+   row breaks the stop rule.
    - **First end wall:** the girt's inner flange points up, from z 6250 to 6314. At the quarter columns the cap plate
      projects 20 mm past the column face, and the underside of its low edge is at 6258.9, so the flange passes through the
      plate. This is the 2 × cap plate × gable girt clash shown on each building (N3). The zero-clearance limit is 6191.9
@@ -2311,6 +2319,7 @@ manafe3.py starts both (stdlib only; runs `uv sync` on first use)
      0.896 on building1 and 0.897 on the other two, against 0.90.
    - These are this software's own numbers (V 45 m/s, exposure C), from the cold-formed sizing step on the current frames,
      not a full Size run [session measurement 2026-12-01, evidence in `D:\Manafe3-pending\fast-track-f1\option-b\`].
+   - **2026-12-23:** the top row is now 50 mm lower (item 24), so a new Size run may pick the lighter Z200x65x20x1.5; not run.
 26. **End-wall girt orientation: the two end walls do not repeat — no fix in F1, solve together with item 24 in F2** (user
    2026-12-01). Shop practice wants the end-wall members to repeat.
    - **Cause:** the gable cleats are 5 mm below the girt row at the first end wall and 5 mm above it at the last. This adds

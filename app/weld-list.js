@@ -18,6 +18,7 @@ import { toWorld, toLocal, sub, len } from './geom.js';
 import { centroid, tessellate, inPolygon } from './plate.js';
 import { cell } from './csv.js';
 import { t } from './i18n.js';
+import { weldName } from './manafe3/welds.js';   // Manafe3 (F2 weld rows)
 
 export const CLASSES = ['EXC1', 'EXC2', 'EXC3', 'EXC4'];
 export const MAX_SPOTS = 20000;
@@ -126,7 +127,7 @@ export function weldRows(state, built, marks) {
     if (!on) continue;
     const q = effective(state, { conn: w.conn || null, asm: asmOf(on.id) });
     const [x, y, z] = partMiddle(on);
-    welds.push({ mark: markOf(on.id), parts: w.between.map((id) => marks.partMark.get(id) || '').filter(Boolean).join(' + '), kind: w.kind, size: w.size, length: w.length, class: q.cls, treatment: q.treatment, x, y, z, name: '' });
+    welds.push({ mark: markOf(on.id), parts: w.between.map((id) => marks.partMark.get(id) || '').filter(Boolean).join(' + '), kind: w.kind, size: w.size, length: w.length, class: q.cls, treatment: q.treatment, x, y, z, name: weldName(w) });   // Manafe3 (changed file, F2 weld rows): the name column says what the engine knows of the weld
   }
   const spots = [];
   for (const s of state.spotWelds || []) {
@@ -139,7 +140,7 @@ export function weldRows(state, built, marks) {
 
 /** Numbers to a thousandth of a millimeter, as written in the files and the table. */
 export const fmt = (v) => (typeof v === 'number' ? String(Number(v.toFixed(3))) : String(v ?? ''));
-export const kindText = (k) => (k === 'spot' ? t('weld.kind.spot') : k === 'fillet' ? t('weld.kind.fillet') : k);
+export const kindText = (k) => (k === 'spot' ? t('weld.kind.spot') : k === 'fillet' ? t('weld.kind.fillet') : k === 'cjp' ? 'CJP groove' : k);   // Manafe3: + cjp
 /** The weld list as CSV: a header line, then one line per weld. */
 export function weldCsv(rows) {
   const head = COLUMNS.map((c) => t('weld.col.' + c));

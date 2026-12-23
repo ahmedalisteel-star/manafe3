@@ -190,6 +190,7 @@ export function writeNc1(part, info) {
 
   // holes
   const holes = part.holes.flatMap((hh) => {
+    if (k === 'SPL') return [['v', hh.x, hh.y + p.depth / 2, hh.d]];   // Manafe3 (D7): y from the web's lowest edge, as its contour
     if (isPlate) return [['v', hh.x, hh.y + pw / 2, hh.d]];
     if (k === 'C') {
       if (hh.face === 'web') return [['v', hh.x, p.d / 2 - hh.y, hh.d]];

@@ -162,7 +162,8 @@ const same = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].s
 // items 20 / 18 (2026-12-16): the fixtures' flange braces changed (seated, holes); with the old fixtures these were fe3932cc26328486 / 78ee4fa3120af220 / 04e6db5ac347a80d (the importer unchanged)
 // N6 (2026-12-23): the braces cut back to their clips (piece_start, the frame-end hole) in the fixtures: re-measured; today's code on
 // the 2026-12-16 fixtures still gives f5af58fc75c99d52 / a3f87c20674b838f / b5e82d6d7e90fa8d (checked 2026-12-23)
-const OLD_IMPORT = { 'building1.json': '2ab8fea86b4e7170', 'building1-apex-result.json': 'a013d5eacefa1fde', 'building1-post-beam.json': 'cd69689a31447a92' };
+// item 24 (2026-12-23): apex re-measured (was a013d5eacefa1fde): its top gable row is 50 mm lower in the fixture; the other two unchanged
+const OLD_IMPORT = { 'building1.json': '2ab8fea86b4e7170', 'building1-apex-result.json': '02b515c628dcd29d', 'building1-post-beam.json': 'cd69689a31447a92' };
 for (const [name, file] of CASES) {
   const old = exportOf(model(fx(file), { preF1: true }).state);
   ok(!/Manafe3_(Plate|AttachedPlate)/.test(old), `${name}: the pre-F1 file has no marker`);

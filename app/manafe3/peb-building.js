@@ -20,6 +20,7 @@
  * (the form says so).
  */
 import { ENGINE_URL, buOf, sizesOf, SIZE_FIELDS } from './peb-frame.js';
+import { buildingWeldRows, keepWelds, forgetWelds } from './welds.js';
 import { rotationFor } from './builtup-parts.js';
 import { transformMember, applyPt, applyDir } from '../transform.js';
 import { starterState } from '../model.js';   // F1 follow-up (user 2026-12-03): the File > New starter, recognised
@@ -356,10 +357,12 @@ export function applyBuilding(tx, result, spec, opts = {}) {
   for (const c of result.brace_clips || []) {
     const mid = add(place({ ...memberFromEngine(c, gen), type: 'plate', m3nd: true }, xf), c.host_id);
     clips++;
+    if (c.id != null) idOf.set(c.id, mid);   // for its weld row
     for (const h of c.holes || []) { tx.addHole(mid, { face: 'plate', x: h.x, y: h.y, d: h.d }); holes++; }
   }
   for (const [mid, host] of later) if (idOf.has(host)) tx.updateMember(mid, { m3weldTo: idOf.get(host) });   // a host listed after its plate; a host_id not in the result: no link
   if (fb.length) tx.s.m3fbolts = { ...(tx.s.m3fbolts || {}), [id]: fb.map((h) => tx.addBolt({ d: Number(String(h.bolt).slice(1)) || 12, length: h.bolt_length, grade: '8.8', head: applyPt(xf, h.head), axis: applyDir(xf, h.axis), kind: 'BOLT', phase: 1 })) };
+  keepWelds(tx, id, 'gen', buildingWeldRows(result, idOf));   // F2 weld rows: the brace clips' welds
   // a model written before field fix 8: its single building's generated members are B1's ('peb' → 'peb:B1')
   for (const m of tx.s.members) if (m.gen === 'peb') m.gen = genOf('B1');
   const entry = { id, name, spec: JSON.parse(JSON.stringify({ ...form, name, grids_mode: undefined })) };
@@ -372,6 +375,7 @@ export function applyBuilding(tx, result, spec, opts = {}) {
 
 /** F2 batch 1: a building's connection parts (conn-parts.js) are forgotten with its members: its loose bolts removed. */
 function forgetConnectionParts(tx, id) {
+  forgetWelds(tx, id);   // F2 weld rows
   const fb = tx.s.m3fbolts?.[id];   // 2026-12-23: the building's flange-brace bolts
   if (fb) {
     if (fb.length) tx.removeBolts(fb);

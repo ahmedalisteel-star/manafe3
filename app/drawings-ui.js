@@ -5,6 +5,7 @@
  * accessors for the variables start() assigns (read and written as ctx.<name>, exactly as the closure's own variable was).
  */
 import { drawingSet, cleanDrawingSettings, STATUSES } from './drawings.js';   // Manafe3 (changed file): cleanDrawingSettings, STATUSES (field fix 24)
+import { weldWords } from './manafe3/welds.js';   // Manafe3 (F2 weld rows)
 import { mountDrawingsUi } from './manafe3/drawings-ui.js';   // Manafe3 (changed file, field fixes 18, 19, 23, 24)
 import { toPdf } from './pdf.js';
 import { t as tr } from './i18n.js';
@@ -167,7 +168,7 @@ export function mountDrawings(ctx) {
   /** (Re)makes the set: one sheet per part mark, on the chosen sheet size. Opens on the part's own mark, else on sheet `at`. */
   function fillShop(partId, at) {
     const date = new Date().toISOString().slice(0, 10);
-    const weld = (part) => { const w = ctx.built.welds.find((x) => x.between.includes(part.id)); return w ? tr('app.shop.weld', { size: w.size, where: w.where.toLowerCase() }) : ''; };
+    const weld = (part) => { const w = ctx.built.welds.find((x) => x.between.includes(part.id)); return w?.m3 ? weldWords(w) : w ? tr('app.shop.weld', { size: w.size, where: w.where.toLowerCase() }) : ''; };
     const set = shopSet(ctx.built, ctx.marks, { model: ctx.model.state.name, date, paper: ctx.settings.paper, weld });
     if (!set.sheets.length) { print(tr('app.dwg.empty')); return false; }
     shopSheets = set.sheets;

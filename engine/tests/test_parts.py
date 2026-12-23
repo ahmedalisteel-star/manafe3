@@ -20,6 +20,7 @@ the plate at y -160; frame_rods 300 x 120 (does not fit between the flanges: 150
 MODELLED, no plate. frame_rods works as a MINIMUM (max of the rule and the setting): 60 x 60 keeps the rule's 80 x 100."""
 from __future__ import annotations
 
+import copy
 import json
 import math
 
@@ -57,7 +58,9 @@ def test_depth_frame_four_rotations():
 def sized():
     from engine.analysis.building_analysis import analyse_building
     from engine.connections.joints import building_joints
+    from engine.connections.eave_transfer import building_eave_transfer
     from engine.connections.endplates import building_endplates
+    from engine.connections.stability_braces import building_stability_braces
     from engine.connections.welds import building_welds
     from engine.peb.building import BuildingInput, peb_building, resolve
     from engine.peb.builtup_frame import BuiltUpSizes
@@ -72,8 +75,12 @@ def sized():
     bs = building_bases(jr, out, BaseSettings(), analysis=an)
     wr = building_welds(jr, out, an, bs, base_settings=BaseSettings(), li=li)
     ep = building_endplates(jr, out)
+    ea = building_eave_transfer(b, jr, out, an, ep)
+    cl = building_stability_braces(jr, out, an, li, b=b)["cleats"]
+    full = P.column_parts(out, bs, wr, ep)
     return {"b": b, "li": li, "out": out, "an": an, "jr": jr, "bs": bs, "wr": wr, "ep": ep,
-            "list": P.column_parts(out, bs, wr), "full": P.column_parts(out, bs, wr, ep)}
+            "list": P.column_parts(out, bs, wr), "full": full,
+            "eave": ea, "cl": cl, "answer": P.complete_parts(copy.deepcopy(full), out, bs, wr, ea, cl)}
 
 
 def _part(lst, pid):
@@ -356,9 +363,7 @@ def test_connection_fixtures_match_the_engine(sized):
     """fixtures/manafe3/building1-sized-result.json (peb_building) and -connections.json (POST /peb/connections) for
     building1-sized, read by tests/bin/test-manafe3-connparts.mjs. Written 2026-12-08 (F2 batch 1)."""
     from engine.tests.test_app_fixtures import FIX, _canon_hash
-    full = json.loads(json.dumps(sized["full"]))
-    full["base_connections"] = P.base_connections(sized["bs"], sized["wr"])
-    full["y_shift"] = sized["out"].get("y_shift", 0.0)
+    full = json.loads(json.dumps(sized["answer"]))       # 2026-12-23: the endpoint's whole answer (tops, member and cleat welds)
     assert _canon_hash(json.loads(json.dumps(sized["out"]))) == _canon_hash(json.loads((FIX / "building1-sized-result.json").read_text(encoding="utf-8")))
     assert _canon_hash(json.loads(json.dumps(full))) == _canon_hash(json.loads((FIX / "building1-sized-connections.json").read_text(encoding="utf-8")))
 

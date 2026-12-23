@@ -33,6 +33,7 @@ import { builtUpParts, builtUpEndSection } from './manafe3/builtup-parts.js';   
 import { isConcrete, CONCRETE_NOTE } from './manafe3/materials.js';   // Manafe3: concrete members weigh nothing as steel
 import { CRANE_WARNING } from './manafe3/crane-note.js';   // Manafe3 (field fix 13): crane members are geometry only
 import { weldTarget, weldProblem, f1Flags, EDGE_ROLES, FOOT_ROLES } from './manafe3/attach.js';
+import { m3Welds } from './manafe3/welds.js';   // Manafe3 (F2 weld rows)
 import { shapedPlatePart } from './manafe3/shaped-plate.js';   // Manafe3 (F2 #6): knee stiffeners / diagonals with shaped ends and clips
 import { engineBase } from './manafe3/engine-base.js';   // Manafe3 (F2 batch 1): a base plate made by "Connection parts…"   // Manafe3 (F1 steps 4, 6): plates welded to their host member; output flags
 import { outlineArea } from './plate.js';   // FX.852: plates with any outline
@@ -83,6 +84,7 @@ export function build(state, opts = {}) {
   const drafts = new Map();
   const builtUp = [];   // Manafe3: members with segments (m.bu) become their plates below (they keep a version: a connection on one is keyed by it)
   for (const m of state.members) {
+    if (m.m3off) continue;   // Manafe3 (D7): replaced by a connection detail (conn-parts.js)
     let ver;
     if (cache) {
       if (fast && !fast.members.has(m.id) && cache.mver.has(m.id)) ver = cache.mver.get(m.id);
@@ -349,6 +351,7 @@ export function build(state, opts = {}) {
     return { f, bars: r.bars, problems: r.problems };   // the bars of a footing are a function of the footing (kept under its text)
   });
   for (const ft of footings) for (const pr of ft.problems) problems.push({ ref: ft.f.id, text: pr.text });
+  welds.push(...m3Welds(state, parts, byId));   // Manafe3 (F2 weld rows)
   if (cache) { cache.conns = seen; cache.parts = seenParts; cache.foot = footSeen; cache.pl = plSeen; cache.bu = buSeen; }
   return { parts, byId, bolts, welds, footings, problems, infos };
 }
