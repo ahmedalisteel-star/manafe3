@@ -849,7 +849,7 @@ def rafter_joint_parts(out: dict, endplates_result: dict) -> dict:
     mem = {m["id"]: m for m in out["members"] if m.get("id")}
     res = {"plates": [], "holes": [], "bolts": [], "welds": [], "trims": [], "not_modelled": []}
     for j in endplates_result.get("joints", []):
-        if j.get("type") not in ("ridge", "rafter_splice", "end_rafter_splice"):
+        if j.get("type") not in ("ridge", "rafter_splice", "end_rafter_splice", "end_rafter_ridge"):
             continue
         jid = j["joint"]
         if j.get("status") != "DESIGNED" or "sides" not in j:
@@ -858,6 +858,8 @@ def rafter_joint_parts(out: dict, endplates_result: dict) -> dict:
         fl = jid.split("-")[0][1:]
         if j["type"] == "ridge":
             calls = [(mem.get(f"F{fl}-RA"), None, True), (mem.get(f"F{fl}-RB"), None, False)]
+        elif j["type"] == "end_rafter_ridge":               # item 14: 'EF-R'
+            calls = [(mem.get(f"{jid[:2]}RA"), None, True), (mem.get(f"{jid[:2]}RB"), None, False)]
         elif j["type"] == "end_rafter_splice":              # item 14: 'EFRA-S1' -> the 1st splice of EFRA
             rid, n = jid.rsplit("-S", 1)
             xs = _field_splices(mem[rid]) if rid in mem else []
@@ -869,10 +871,10 @@ def rafter_joint_parts(out: dict, endplates_result: dict) -> dict:
             n = int(tag[2:]) - 1
             calls = [(raf, xs[n] if 0 <= n < len(xs) else None, True)]
         for raf, xs, with_bolts in calls:
-            if raf is None or (j["type"] != "ridge" and xs is None):
+            if raf is None or ("splice" in j["type"] and xs is None):
                 res["not_modelled"].append({"what": f"{j['type']} end plates", "joint": jid, "why": "its rafter or splice point is not in the generator output"})
                 continue
-            r = rafter_end_parts(raf, j, j["type"], xs, with_bolts)
+            r = rafter_end_parts(raf, j, "ridge" if j["type"].endswith("ridge") else j["type"], xs, with_bolts)
             for k in ("plates", "holes", "bolts", "welds"):
                 res[k] += r[k]
             res["trims"].append(r["trim"])

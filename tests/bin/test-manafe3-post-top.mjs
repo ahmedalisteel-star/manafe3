@@ -63,6 +63,37 @@ ok(JSON.stringify([model.state.members, model.state.bolts]) === before && nd() =
 model.change('bad', (tx) => { out = CP.applyConnections(tx, { ...result, bolts: [], wc_tops: { columns: [], posts: [{ ...result.wc_tops.posts[0], rafter: 'nope' }] } }, 'B1'); });
 ok(out.missing.includes('nope') && !out.posts && !out.holes && !by('WF2-CAP').m3pt, 'NEGATIVE CONTROL: no such rafter: missing, no holes', out);
 
+// the ridge column's bolted top (2026-12-23), set out by hand: end plate PL15x250x495 of EFRB, apex 7200 → its lower edge 6705; the column
+// (outside x -125, 316 deep: its web's middle at x 33) stops at 6685; the clip PL10x150x100 hangs 6705 … 6605 beside the 6 web
+// (y 12000 + 3 + 5); 2 M16 at 70, z 6645
+const own = { material: 'S355', status: 'DESIGNED', not_for_issue: true, length_dir: [0, 0, -1] }, xs = [33 - 35, 33 + 35], R = 'WF3-T', L0 = 6763.835;
+const ridge = {
+  parts: [
+    { ...own, id: 'EP', kind: 'end_plate', joint: 'EF-R', host_id: 'EFRB', profile: 'PL15x250', t: 15, width: 250, length: 495, centre: [0, 12007.5, 6952.5], width_dir: [-1, 0, 0], thickness_dir: [0, -1, 0] },
+    { ...own, id: 'CL', kind: 'wc_clip', joint: R, host_id: 'EFRA', weld_to: 'EP', profile: 'PL10x150', t: 10, width: 150, length: 100, centre: [33, 12008, 6655], width_dir: [1, 0, 0], thickness_dir: [0, 1, 0], bolted: true }],
+  welds: [], member_welds: [], cleat_welds: [],
+  holes: xs.flatMap((x) => [{ kind: 'wc_top_hole', host_id: 'WF3', joint: R, at: [x, 12000, 6645], axis: [0, 1, 0], d: 18 }, { kind: 'wc_clip_hole', plate: 'CL', joint: R, at: [x, 12008, 6645], axis: [0, 1, 0], d: 18 }]),
+  bolts: xs.map((x) => ({ joint: R, d: 16, length: 40, grade: '8.8', at: [x, 12013, 6645], axis: [0, -1, 0] })),
+  wc_tops: { columns: [{ host_id: 'WF3', cap_id: 'WF3-CAP', bolted: true, trim_end: L0 - 6685 }], posts: [] },
+};
+const was = JSON.stringify([model.state.members, model.state.bolts]);
+model.change('ridge', (tx) => { out = CP.applyConnections(tx, ridge, 'B1'); });
+const B2 = build(model.state), web = B2.byId.get(by('WF3').id + '.s1.web'), clip = B2.parts.find((p) => p.m3role === 'wc_clip' || model.state.members.find((m) => m.id === p.id)?.m3role === 'wc_clip');
+ok(out.bolts === 2 && !out.missing.length && web && clip, 'the ridge column top is applied', out);
+// (a built-up web's hole y is from the web's middle, along the plate frame's v)
+const webW = (p, h) => [0, 1, 2].map((k) => p.frame.o[k] + p.frame.x[k] * h.x + p.frame.v[k] * ((p.profile.vmin + p.profile.vmax) / 2 + h.y));
+const holesAt = (p, to = world) => (p.holes || []).filter((h) => h.d === 18).map((h) => to(p, h)).filter((q) => Math.abs(q[2] - 6645) < 0.05).map((q) => Math.round(q[0])).sort((a, b) => a - b);
+ok(JSON.stringify([holesAt(web, webW), holesAt(clip)]) === '[[-2,68],[-2,68]]', 'two holes in the column web and two in the clip, on the same bolts', [web.holes, clip.holes]);
+ok(Math.abs(Math.max(...B2.parts.filter((p) => p.member === by('WF3').id).flatMap((p) => [p.frame.o[2], p.frame.o[2] + p.frame.x[2] * p.length])) - 6685) < 0.01, 'the column stops at 6685, 20 under the end plate');
+ok(!web.m3wct && !clip.m3wct, 'no sliding-top note: it is bolted');
+model.change('slide', (tx) => tx.updateMember(by('WF3').id, { m3pt: false }));
+ok(build(model.state).byId.get(web.id).m3wct === true, 'NEGATIVE CONTROL: without the bolted flag the note is back');
+model.change('remove 2', (tx) => { tx.updateMember(by('WF3').id, { m3pt: true }); CP.removeConnectionParts(tx, 'B1'); });
+ok(JSON.stringify([model.state.members, model.state.bolts]) === was, 'removing it leaves the model as it was');
+const W = await mod('manafe3/bu-sheet.js'), box = (id, a, b) => ({ part: { id, profile: { t: 10 } }, pts: [...Array(4).fill([5, 0, a]), ...Array(4).fill([5, 0, b])] });
+const cjp = { where: 'clip to the lower edge of the ridge end plate', between: ['EP', 'CL'] };
+ok(W.weldPlace(cjp, box('EP', -100, 300), [0, 300], 'end')?.[1] === -100 && W.weldPlace(cjp, box('CL', -200, -100), [0, 300], 'end')?.[1] === -100, 'the clip\'s CJP arrow: the end plate\'s lower edge = the clip\'s upper edge');
+
 // "expandable" (user 2026-11-26): default NO on both walls = the end rafter on wind columns
 ok(B.BUILDING_DEFAULTS.end_first === 'rafter' && B.BUILDING_DEFAULTS.end_last === 'rafter', 'a new building: both end walls not expandable');
 ok(B.buildingRequest({ ...B.BUILDING_DEFAULTS, end_first: 'frame' }).end_first === 'frame', 'expandable: the rigid end frame is asked for');

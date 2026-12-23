@@ -1360,7 +1360,7 @@ stays a rigid frame. The engine's own default (a request without the field) is s
 | flange-brace bolts building1 | 256 | 264 |
 | end-rafter segments, 24 m span | 6 029.9 / 6 029.9 | 7 537.4 / 4 522.4 |
 | cap plate on an end-rafter wall | 20 past the outer flange | flush with it (the top girt passes there) |
-| end-wall column tops / end-rafter eaves | NOT EVALUATED | 8 DESIGNED, 2 ridge tops PARTIAL / 4 DESIGNED |
+| end-wall column tops / end-rafter eaves | NOT EVALUATED | 10 DESIGNED (the 2 ridge tops: below) / 4 DESIGNED |
 
 Highest ratios, building1-sized with both walls not expandable: brace compression 0.90, purlin web 0.76, end-rafter top flange 0.55, flange
 sideways 0.51, column-top bolts under 0.14.
@@ -1368,7 +1368,25 @@ sideways 0.51, column-top bolts under 0.14.
 Tests: `engine/tests/test_post_top.py`, `tests/bin/test-manafe3-post-top.mjs` (hand values, negative controls). On the fixtures before
 it, today's code still gives the old sheets and imports.
 
-**Not closed:** everything here is longhand only, VERIFIED False. The **end rafter's ridge joint over the ridge column** is neither designed
-nor drawn (an extended end plate would hit the column's cap): its sheet says so, and that column's bolts are not drawn. The purlins' own
+**The end rafter's ridge joint over the ridge column** (2026-12-23, after the rest; Claude's choice, TO CONFIRM): two plumb end plates by
+the main ridge's method for the end frame's own forces, and the ridge column stopped 20 under them, bolted to a clip that is CJP welded to
+the lower edge of one plate. Standard holes: the end rafter moves with its columns, so nothing has to slide.
+
+| building1-sized, both walls not expandable | old | new |
+|---|---|---|
+| end-rafter ridge joint | NOT DESIGNED, not drawn | 2 x PL15x250x395, 6 x M20 8.8 x 60; flange welds 8, web 5 |
+| its highest ratios | - | bolts 0.164, plate 0.094, shear under 0.07 (Mu 12.33 kNm) |
+| ridge column top | cap plate, PARTIAL, no bolts | clip PL10x150x100, 2 x M16 8.8 x 40, holes 18; DESIGNED |
+| its ratios | - | bolt 0.548, column web 0.363, clip and weld 0.248; the flange brace there 0.633 |
+| ridge column length | 6 868.4 | 6 785.0 (no cap plate) |
+| end-rafter upper segment steel | 4 506 | 4 491 (the plate's 15 + the plumb cut) |
+| bolts / holes / plates / weld rows in the model | 176 / 352 / 80 / 280 | 192 / 384 / 86 / 294 |
+| cap plate x end rafter clashes at the ridge | 4 (4.9 mm) | 0, no new ones |
+
+Rigid (expandable) walls keep section 15's sliding tops, side columns 6 243.4 and ridge columns 6 730.0. Not expandable: corner columns
+5 678.4, side columns 6 268.4 (full length, bolted cap plate), ridge columns 6 785.0, no slots. The 10 cleats that fail on this building
+are the same 10 in both versions and before item 14.
+
+**Not closed:** everything here is longhand only, VERIFIED False (the ridge plates also use the flush side's DG 16 yield lines, unverified). The purlins' own
 check does not include the push. A ridge slot beyond AISC J3 (YES walls) stays flagged. The M20 bolt length follows the N10 rule with ISO
 washer and nut sizes, not checked against a catalogue.

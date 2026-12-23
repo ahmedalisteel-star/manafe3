@@ -20,6 +20,10 @@ as it was, and removing the connection parts puts the cap plate back.
                go through the rafter's 6 mm web in bending (`web_alone`: the length of web that would need). At the ridge
                the end plate itself carries it.
 
+BOLTED ridge top (item 14, 2026-12-23): the ridge column under an END rafter carries it, so nothing slides: the same clip on the same
+kind of ridge end plate, but standard holes, no washer plate, ordinary nuts, and the column BOLTED_GAP short of the plates. Its checks
+are post_top.ridge_checks (the rafter's load and uplift with the wind).
+
 Two bolts side by side: with vertical slots a bolt cannot be held vertically, so if the slots slide freely each bolt takes F / 2.
 The check does not count on that: it takes the couple F x lever on the bolts as well (stuck slots), the larger answer.
 
@@ -36,6 +40,8 @@ from .parts import bolt_length
 
 BANNER = "NOT FOR ISSUE - wind-column top joint (longhand checks, VERIFIED False)"
 WASHER_T = 8.0              # RCSC, plate washer over a long slot in an outer ply: 5/16 in; from memory, VERIFIED False
+BOLTED_D0 = 18.0            # M16 standard hole
+BOLTED_GAP = 20.0           # the bolted ridge top: the column's top under the end plates, room to fit up (Claude's choice)
 SLIDE_CLEAR = 5.0           # left between the parts at the full downward movement (Claude's choice)
 WEB_EDGE = 40.0             # bolt to the column web's cut top, at least (= the clip's edge distance)
 STIFF_T, STIFF_B, STIFF_CLIP = 8.0, 90.0, 20.0   # inside the 200 flange; the clip as the knee stiffeners' (Claude's choice)
@@ -126,12 +132,12 @@ def wind_column_tops(out: dict, eave_result: dict, parts: list[dict], settings=N
     c = math.sqrt(1.0 + slope * slope)
     res = {"plates": [], "holes": [], "bolts": [], "welds": [], "columns": [], "joints": [], "not_modelled": []}
     for rec in eave_result.get("wind_column_tops", []):
-        if (mem.get(rec.get("rafter")) or {}).get("role") == "end_rafter":      # item 14: bolted, post_top.py
+        if (mem.get(rec.get("rafter")) or {}).get("role") == "end_rafter" and not rec.get("ridge"):      # item 14: bolted, post_top.py
             continue
         try:
             one = _joint(out, mem, rec, parts, st, slope, c)
         except ValueError as e:
-            res["not_modelled"].append({"what": "wind-column top joint (the cap plate stays and would stop the rafter moving)",
+            res["not_modelled"].append({"what": "end-rafter post top at the ridge: clip, bolts and holes" if rec.get("ridge") else "wind-column top joint (the cap plate stays and would stop the rafter moving)",
                                         "host_id": rec.get("wind_column"), "joint": rec.get("joint"), "why": str(e)})
             continue
         for k in ("plates", "holes", "bolts", "welds"):
@@ -153,8 +159,38 @@ def _stiffener_outline(L: float, web: float) -> list[list[float]]:
     return [[_r(x), _r(y * web)] for x, y in pts]
 
 
+def ridge_checks(d: dict, lever: float, st, *, tw_col: float, fu_col: float, edge_col: float) -> list[dict]:
+    """The bolted ridge top (item 14). d: {Vx along the building, Vy in the wall's plane, T uplift, P load} kN, all enveloped together.
+    Vx acts `lever` mm below the clip's weld and its couple is taken by the bolts AND by the clip at the weld (conservative, as
+    joint_checks). Vy is at least 2 % of P (the clip holds the column's top against sidesway)."""
+    rows = []
+
+    def row(name, ref, dem, cap, U=None, unit="kN"):
+        rows.append({"name": name, "ref": ref, "demand": _r(dem), "capacity": _r(cap), "unit": unit, "U": round(float(U if U is not None else dem / cap), 4)})
+
+    b, t, p, db, d0 = st.clip_width, st.clip_t, st.wc_bolt_pitch, st.wc_bolt_d, BOLTED_D0
+    fy, fu = get_grade(st.clip_grade, t)
+    F, N, Vy = d["Vx"], max(d["T"], d["P"]), max(d["Vy"], 0.02 * d["P"])
+    each = math.hypot(F / 2.0, N / 2.0 + F * lever / p)
+    row("one bolt in shear, the load and the couple on the pair", "AISC 360-16 J3.6", each, bolt_shear_capacity(st.wc_bolt_grade, db, threads=st.threads))
+    row("bearing / tear-out on the column web", "AISC 360-16 J3.10", each, 0.75 * min(1.2 * (edge_col - d0 / 2), 2.4 * db) * tw_col * fu_col / 1000.0)
+    lc = min(st.clip_edge, (b - p) / 2.0) - d0 / 2.0
+    row("bearing / tear-out on the clip", "AISC 360-16 J3.10", each, 0.75 * min(1.2 * lc, 2.4 * db) * t * fu / 1000.0)
+    row("clip in tension on its net width", "AISC 360-16 J4.1", d["T"], 0.75 * fu * t * (b - 2 * (d0 + 2.0)) / 1000.0)
+    r = t / math.sqrt(12.0)                                  # E3 on the clip as a cantilever, K 2.1
+    Fe = math.pi ** 2 * 200000.0 / (2.1 * lever / r) ** 2
+    Pc = 0.9 * b * t / 1000.0 * (0.658 ** (fy / Fe) * fy if fy / Fe <= 2.25 else 0.877 * Fe)
+    row("clip in compression, free below the end plate", "AISC 360-16 E3", d["P"], Pc)
+    Ms, Mw = F * lever / 1000.0, Vy * lever / 1000.0
+    row("clip and its CJP weld: load, bending both ways and shear added", "AISC 360-16 H1, F11, J2", 1.0, 1.0, unit="-",
+        U=N / Pc + Ms / (0.9 * fy * t * b * b / 6.0 / 1e6) + Mw / (0.9 * fy * b * t * t / 6.0 / 1e6) + F / (0.6 * fy * t * b / 1000.0))
+    return rows
+
+
 def _joint(out: dict, mem: dict, rec: dict, parts: list[dict], st, slope: float, c: float) -> dict:
-    jid, slot, F = rec["joint"], rec.get("slot"), rec.get("F")
+    bolted = bool(rec.get("ridge"))                           # item 14: under an end rafter
+    jid, F = rec["joint"], rec.get("F")
+    slot = {"delta_down": 0.0, "delta_up": 0.0, "d0": BOLTED_D0, "length": BOLTED_D0} if bolted else rec.get("slot")
     col, raf, cap = mem.get(rec["wind_column"]), mem.get(rec.get("rafter")), mem.get(f"{rec['wind_column']}-CAP")
     if F is None or not slot or slot.get("length") is None or raf is None or col is None or cap is None:
         raise ValueError("no top force, slot, rafter or cap plate in the results")
@@ -179,7 +215,9 @@ def _joint(out: dict, mem: dict, rec: dict, parts: list[dict], st, slope: float,
         if over is None or over["width"] < st.clip_width:
             raise ValueError("the clip does not line up with a ridge end plate")
         host, z_weld = over["id"], min(p["centre"][2] - p["length"] / 2 for p in ridge)
-        gap, steel = _up5(dd + SLIDE_CLEAR), z_weld
+        gap, steel = BOLTED_GAP if bolted else _up5(dd + SLIDE_CLEAR), z_weld
+    elif bolted:
+        raise ValueError("no ridge end plates over the column to weld the clip to")
     else:
         host, z_weld = raf["id"], min(under(y0), under(y1))
         gap, steel = max(WC_SLIDE_GAP, _up5(dd + SLIDE_CLEAR)), under(yc)
@@ -188,7 +226,7 @@ def _joint(out: dict, mem: dict, rec: dict, parts: list[dict], st, slope: float,
     for cl in out.get("cleats", []):                         # every girt cleat on this column must still land on it
         if cl.get("host_id") == col["id"] and float(cl["start"][2]) + _thick(cl["profile"]) / 2 + CLEAT_WELD > low + 1e-6:
             raise ValueError(f"the gable girt cleat {cl['line']} (top {float(cl['start'][2]) + _thick(cl['profile']) / 2:g}) would stand above the shortened column ({low:.1f})")
-    half = math.ceil(max(up, down)) + 2.0                    # the washer covers both slots, the bolts at its middle
+    half = 0.0 if bolted else math.ceil(max(up, down)) + 2.0                    # the washer covers both slots, the bolts at its middle
     fil = 0.0 if ridge else FILLET
     z_b = _down5(min(low - WEB_EDGE, z_weld - fil - dd - SLIDE_CLEAR - half))
     lever = z_weld - z_b
@@ -205,13 +243,15 @@ def _joint(out: dict, mem: dict, rec: dict, parts: list[dict], st, slope: float,
         if rs["tw"] / 2 + STIFF_B > rs["bf"] / 2 or st.clip_width > rs["bf"]:
             raise ValueError("the rafter flange is narrower than the clip or the stiffeners")
     fc = next((r for r in rec["checks"] if r["name"].startswith("rafter bottom flange")), None)
-    checks, web = joint_checks(F, lever, st, tw_col=tw, fu_col=get_grade(seg["grade"], tw)[1], slot=float(slot["length"]), d0=d0, raf=rs,
+    seg_fu = get_grade(seg["grade"], tw)[1]
+    checks, web = (ridge_checks(rec["demand"], lever, st, tw_col=tw, fu_col=seg_fu, edge_col=z_top - z_b), {}) if bolted else joint_checks(F, lever, st, tw_col=tw, fu_col=seg_fu, slot=float(slot["length"]), d0=d0, raf=rs,
                                flange_check=None if fc is None else {"U": fc["U"], "M_lat": fc["demand"], "Mc": fc["capacity"]})
     worst = max(checks, key=lambda r: r["U"])
     if worst["U"] > 1.0:
         raise ValueError(f"{worst['name']}: U {worst['U']:.2f}")
     # ---- parts
-    bolt_L = bolt_length(tw + st.clip_t + WASHER_T, st.wc_bolt_d)
+    wt = 0.0 if bolted else WASHER_T
+    bolt_L = bolt_length(tw + st.clip_t + wt, st.wc_bolt_d)
     if bolt_L is None:
         raise ValueError(f"no N10 length for M{st.wc_bolt_d:g}")
     flags = ["NOT FOR ISSUE", "longhand checks, VERIFIED False"]
@@ -220,20 +260,21 @@ def _joint(out: dict, mem: dict, rec: dict, parts: list[dict], st, slope: float,
     ym, yw = (y0 + y1) / 2, y_out + fy * WASHER_T / 2
     clip = {**base, "id": f"{jid}-CL", "kind": "wc_clip", "host_id": raf["id"], "weld_to": host, "profile": f"PL{st.clip_t:g}x{st.clip_width:g}", "t": st.clip_t,
             "width": st.clip_width, "length": L, "centre": [_r(x0), _r(ym), _r(z_weld - L / 2)], "length_dir": DOWN, "width_dir": X, "thickness_dir": [0.0, 1.0, 0.0],
-            "slots": [{"across": sx * st.wc_bolt_pitch / 2, "from_top": _r(z_weld - z_b - up), "length": float(slot["length"]), "d": d0} for sx in (-1, 1)],
-            "note": f"two slots {d0:g}x{slot['length']:g} for {dd:g} down and {du:g} up; " + ("CJP to the end plate's lower edge" if ridge else "fillet welded to the rafter's bottom flange")}
+            **({"bolted": True} if bolted else {"slots": [{"across": sx * st.wc_bolt_pitch / 2, "from_top": _r(z_weld - z_b - up), "length": float(slot["length"]), "d": d0} for sx in (-1, 1)]}),
+            "note": "two standard holes; CJP to the end plate's lower edge" if bolted else f"two slots {d0:g}x{slot['length']:g} for {dd:g} down and {du:g} up; " + ("CJP to the end plate's lower edge" if ridge else "fillet welded to the rafter's bottom flange")}
     washer = {**base, "id": f"{jid}-SW", "kind": "slot_washer", "host_id": None, "profile": f"PL{WASHER_T:g}x{st.clip_width:g}", "t": WASHER_T,
               "width": st.clip_width, "length": 2 * half, "centre": [_r(x0), _r(yw), _r(z_b)], "length_dir": DOWN, "width_dir": X,
               "thickness_dir": [0.0, 1.0, 0.0], "note": "plate washer over both slots, loose with the bolts"}
-    plates = [clip, washer]
+    plates = [clip] if bolted else [clip, washer]
     holes, bolts = [], []
     for i, sx in enumerate((-1, 1)):
         x = x0 + sx * st.wc_bolt_pitch / 2
         holes.append({"id": f"{jid}-H{i + 1}", "kind": "wc_top_hole", "host_id": col["id"], "joint": jid, "at": [_r(x), _r(yc), _r(z_b)], "axis": [0.0, 1.0, 0.0], "d": d0, "through": tw})
-        holes.append({"id": f"{jid}-SW-H{i + 1}", "kind": "slot_washer_hole", "plate": washer["id"], "joint": jid, "at": [_r(x), _r(yw), _r(z_b)], "axis": [0.0, 1.0, 0.0], "d": d0, "through": WASHER_T})
+        holes.append({"id": f"{jid}-CL-H{i + 1}", "kind": "wc_clip_hole", "plate": clip["id"], "joint": jid, "at": [_r(x), _r(ym), _r(z_b)], "axis": [0.0, 1.0, 0.0], "d": d0, "through": st.clip_t} if bolted else
+                     {"id": f"{jid}-SW-H{i + 1}", "kind": "slot_washer_hole", "plate": washer["id"], "joint": jid, "at": [_r(x), _r(yw), _r(z_b)], "axis": [0.0, 1.0, 0.0], "d": d0, "through": WASHER_T})
         bolts.append({"id": f"{jid}-B{i + 1}", "kind": "bolt", "joint": jid, "assembly": "field (loose)", "label": f"M{st.wc_bolt_d:g} {st.wc_bolt_grade} x {bolt_L:g}", "d": st.wc_bolt_d,
-                      "grade": st.wc_bolt_grade, "length": bolt_L, "at": [_r(x), _r(y_out + fy * WASHER_T), _r(z_b)], "axis": [0.0, -fy, 0.0], "nut": "ISO 4032, LOCKED, finger tight",
-                      "washer": "one ISO 7089 under the nut", "standard": "ISO 4014 / 4017", "grip": tw + st.clip_t + WASHER_T, "flags": ["N10 lengths VERIFIED False until the catalogue"]})
+                      "grade": st.wc_bolt_grade, "length": bolt_L, "at": [_r(x), _r(y_out + fy * wt), _r(z_b)], "axis": [0.0, -fy, 0.0], "nut": "ISO 4032" if bolted else "ISO 4032, LOCKED, finger tight",
+                      "washer": "one ISO 7089 under the nut", "standard": "ISO 4014 / 4017", "grip": tw + st.clip_t + wt, "flags": ["N10 lengths VERIFIED False until the catalogue"]})
     W = lambda k, between, typ, leg, length, note: {"id": f"{jid}-{k}", "kind": "weld", "between": between, "type": typ, "leg": leg, "length": _r(length), "site": False,
                                                     "status": "DESIGNED", "note": note}
     if ridge:
@@ -253,6 +294,6 @@ def _joint(out: dict, mem: dict, rec: dict, parts: list[dict], st, slope: float,
             welds.append(W(f"WSF{i + 1}", [p["id"], raf["id"]], "double fillet", FILLET, 2 * (STIFF_B - STIFF_CLIP) + 2 * (STIFF_TOP - STIFF_CLIP), "stiffener to both flanges, both sides"))
             welds.append(W(f"WSW{i + 1}", [p["id"], raf["id"]], "double fillet", FILLET, 2 * (rs["hw"] - 2 * STIFF_CLIP), "stiffener to the web, both sides"))
     return {"plates": plates, "holes": holes, "bolts": bolts, "welds": welds,
-            "column": {"host_id": col["id"], "joint": jid, "cap_id": cap["id"], "trim_end": _r(z_old - z_top), "length": [_r(z_old - col["start"][2]), _r(z_top - col["start"][2])]},
-            "joint": {"joint": jid, "wind_column": col["id"], "where": "ridge" if ridge else "side", "F": F, "gap": _r(gap), "lever": _r(lever), "bolt_z": z_b, "slot": {"up": _r(up), "down": _r(down), "length": slot["length"]},
+            "column": {**({"bolted": True} if bolted else {}), "host_id": col["id"], "joint": jid, "cap_id": cap["id"], "trim_end": _r(z_old - z_top), "length": [_r(z_old - col["start"][2]), _r(z_top - col["start"][2])]},
+            "joint": {"joint": jid, "wind_column": col["id"], "where": "ridge" if ridge else "side", "F": F, "gap": _r(gap), "lever": _r(lever), "bolt_z": z_b, "clip_id": clip["id"], "slot": None if bolted else {"up": _r(up), "down": _r(down), "length": slot["length"]},
                       "checks": sorted(checks, key=lambda r: -r["U"]), "web_alone": web, "governing": {"name": worst["name"], "U": worst["U"]}, "verified": dict(VERIFIED)}}

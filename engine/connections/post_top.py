@@ -11,8 +11,8 @@ holes, two each side of the rafter's web and two each side of the column's web.
     lateral    the column pushes the rafter's bottom flange along the building: the flange brace(s) beside it take that push
                into the purlin (brace_rows, main end frames too), the flange spans to them (eave_transfer). The purlin's own check does
                not include it: open
-    ridge      the flanges fall away both sides of the ridge under a flat cap: the seat is not detailed, so the ridge top is
-               checked for strength, reads PARTIAL and is NOT MODELLED
+    ridge      the flanges fall away both sides of the ridge, and the end rafter's ridge end plates hang below them: no cap plate
+               there but a clip on the end plate, bolted to the column's web (wc_top.py, BOLTED ridge top)
 
 Longhand (AISC 360-16 LRFD; prying from bimsteelauto_connections), no other program has checked it: VERIFIED False.
 """
@@ -105,7 +105,7 @@ def post_tops(out: dict, eave_result: dict) -> dict:
     slope = float(out["input"]["roof_slope"])
     res = {"holes": [], "bolts": [], "welds": [], "posts": [], "not_modelled": []}
     for rec in eave_result.get("wind_column_tops", []):
-        if (mem.get(rec.get("rafter")) or {}).get("role") != "end_rafter":
+        if (mem.get(rec.get("rafter")) or {}).get("role") != "end_rafter" or rec.get("ridge"):       # the ridge: wc_top.py
             continue
         try:
             one = post_parts(rec, mem, slope)
@@ -120,13 +120,11 @@ def post_tops(out: dict, eave_result: dict) -> dict:
 
 def post_parts(rec: dict, mem: dict, slope: float) -> dict:
     """The bolted top as parts: holes in the cap plate and in the rafter's bottom flange, 4 bolts, the cap's weld. rec:
-    eave_transfer's record of the top. Raises ValueError where nothing should be drawn (failed, or the ridge)."""
+    eave_transfer's record of the top. Raises ValueError where nothing should be drawn (no result, or failed)."""
     jid, g = rec["joint"], rec.get("geometry")
     col, raf, cap = mem.get(rec["wind_column"]), mem.get(rec.get("rafter")), mem.get(f"{rec['wind_column']}-CAP")
     if not g or col is None or raf is None or cap is None:
         raise ValueError("no check result, rafter or cap plate for this top")
-    if rec.get("ridge"):
-        raise ValueError("ridge: the rafter's flanges fall away both sides of the flat cap, and the end rafter's ridge plates are not designed")
     worst = max((r for r in rec["checks"] if r["key"] == "post"), key=lambda r: r["U"])
     if worst["U"] > 1.0:
         raise ValueError(f"{worst['name']}: U {worst['U']:.2f}")

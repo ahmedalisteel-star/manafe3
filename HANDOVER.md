@@ -126,8 +126,8 @@ Record: `docs/reports/test-speedup.md`, `docs/reports/f2-prep.md`.
   Without connection parts the marks are listed as left out, as before. Marks checked and item 19 done the same day (f2-prep section 16).
   **2026-12-23 (cloud, same branch), item 14 DONE** (f2-prep section 17, old -> new): each end wall asks "expandable", default NO = end rafter bolted on
   its wind columns (4 x M16 per top), flange braces at every top, the end-rafter splice off the column with end plates, eave nodes checked. The
-  braces that take a wind column's push get 2 purlin bolts (main end frames too). OPEN: the end rafter's RIDGE joint and the bolts of the ridge
-  column under it are not designed or drawn (the sheet says so); the purlins' check does not include the push; all longhand, VERIFIED False.
+  braces that take a wind column's push get 2 purlin bolts (main end frames too). The end rafter's RIDGE joint: 2 end plates
+  PL15x250x395, 6 x M20, the ridge column 20 short of them, bolted to a clip under one plate (wc_top.py `ridge_checks`). OPEN: the purlins' check does not include the push; all longhand, VERIFIED False.
   Next: the user reviews the drawings; merge into fast-track on the user's word.
 - **F3 note (#12, user 2026-12-08):** the built-up assembly sheet must draw the tapered web and the stepped column top.
 - **Proved detailing-only:** the Design result (`check_building`, building1-sized) with the K1 / K2 detail on the generator
@@ -2076,7 +2076,7 @@ manafe3.py starts both (stdlib only; runs `uv sync` on first use)
    the eave transfer fails the top flange alone (U 1.047); options: move the roof brace's lowest node to the eave strut, or
    add an eave-panel brace — the user's decision later (report only until then). With open item 7 (2026-11-17): side A
    1.0662 and side B 1.0074 (was 0.9887) — both sides added by the user.
-14. **DONE 2026-12-23 except the end-rafter ridge joint (f2-prep section 17). DECIDED (user 2026-11-26), same report:** a per-end-wall input "expandable" (default NO). NO = post-and-beam end wall, its end rafters and posts sized, the post-top connection and the end-rafter eave transfer checked in 5d. YES = rigid end frame with the sliding bracket; a ridge slot beyond AISC J3 stays open, flagged unverified. Its place in the order is now after F1 and before F2, no longer after the test speed-up (user 2026-11-30). Original item — **Wind-column slots beyond the AISC long slot** (user 2026-11-17, step 5d): the ridge wind columns need 136 mm, the
+14. **DONE 2026-12-23, the end-rafter ridge joint included (f2-prep section 17). DECIDED (user 2026-11-26), same report:** a per-end-wall input "expandable" (default NO). NO = post-and-beam end wall, its end rafters and posts sized, the post-top connection and the end-rafter eave transfer checked in 5d. YES = rigid end frame with the sliding bracket; a ridge slot beyond AISC J3 stays open, flagged unverified. Its place in the order is now after F1 and before F2, no longer after the test speed-up (user 2026-11-30). Original item — **Wind-column slots beyond the AISC long slot** (user 2026-11-17, step 5d): the ridge wind columns need 136 mm, the
    quarter-span ones 76–77 mm, against 2.5 d = 40 mm (M16). Alternatives in the report: a sliding bracket with slots in
    both plates (each about half), or a stiffer end-frame rafter — the user's decision later.
 15. **Cold-formed purlin / eave-strut failures** (user 2026-11-17) — investigate BEFORE step 7: the purlin struts (1.78)

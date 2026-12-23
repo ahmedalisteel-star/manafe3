@@ -360,7 +360,7 @@ def building_eave_transfer(b, jr: dict, out: dict, analysis: dict, endplates: di
             wct.append({**rec, "missing": missing})
             continue
         if rafter["role"] == "end_rafter":
-            wct.append(_post_top(rec, wc, rafter, float(F), out, analysis, eave, pushes.get(round(rafter["start"][0]))))
+            wct.append(_post_top(rec, wc, rafter, float(F), out, analysis, eave, pushes.get(round(rafter["start"][0])), endplates))
             continue
         ew = next((e for e in efs.values() if abs(e["x_face"] - wc["start"][0]) < 1.0 or abs(e["x_frame"] - rafter["start"][0]) < 1.0), None)
         offset = abs(ew["x_face"] - ew["x_frame"]) if ew else None
@@ -612,7 +612,7 @@ def _end_rafter_node(j, bm, hs, hm, xf, side, out, jr, mem, analysis, forces, li
             "suggestion": f"{', '.join(r['name'] for r in bad)} fail: {SUGGEST}" if bad else None}
 
 
-def _post_top(rec: dict, wc: dict, rafter: dict, F: float, out: dict, analysis: dict, eave: list, push: dict | None) -> dict:
+def _post_top(rec: dict, wc: dict, rafter: dict, F: float, out: dict, analysis: dict, eave: list, push: dict | None, endplates: dict | None = None) -> dict:
     """Item 14: a wind column's bolted top under an end rafter (post_top.py) and the bottom flange it pushes."""
     from ..design.secondary_checks import end_rafter_inputs
     from .post_top import post_checks
@@ -655,10 +655,21 @@ def _post_top(rec: dict, wc: dict, rafter: dict, F: float, out: dict, analysis: 
     checks += _push_rows(F, push, uw)
     checks.sort(key=lambda r: -r["U"])
     ridge = abs(y - span / 2) < 1.0
-    if ridge:
-        notes.append("ridge: the flat cap under the two sloping flanges is NOT DETAILED (no seat), and the end rafter's ridge plates are not designed")
+    if ridge:                                                # the clip on the ridge end plates (wc_top.py) replaces the cap plate's bolts
+        from .parts import rafter_joint_parts
+        from .wc_top import wind_column_tops
+        r_ = {**rec, "ridge": True, "F": F, "demand": d, "checks": []}
+        got = wind_column_tops(out, {"wind_column_tops": [r_]}, rafter_joint_parts(out, endplates or {})["plates"])
+        checks = [c for c in checks if c["key"] != "post"]
+        if got["joints"]:
+            geo = {k: got["joints"][0][k] for k in ("gap", "lever", "bolt_z")}
+            checks += [{**_row("post", c["name"], c["ref"], c["demand"], c["capacity"], c["U"]), "unit": c["unit"]} for c in got["joints"][0]["checks"]]
+            checks.sort(key=lambda r: -r["U"])
+        else:
+            geo = None
+            notes.append("ridge top NOT EVALUATED: " + got["not_modelled"][0]["why"])
     bad = [r for r in checks if r["U"] > 1.0]
-    return {**rec, "status": FAILS if bad else (PARTIAL if ridge else DESIGNED), "kind": "post", "ridge": ridge, "F": F, "demand": {k: round(float(v), 3) for k, v in d.items()}, "geometry": geo, "slot": None,
+    return {**rec, "status": FAILS if bad else (PARTIAL if geo is None else DESIGNED), "kind": "post", "ridge": ridge, "F": F, "demand": {k: round(float(v), 3) for k, v in d.items()}, "geometry": geo, "slot": None,
             "checks": checks, "governing": {k: checks[0][k] for k in ("name", "U")}, "notes": notes,
             "flange": {"u_wind_column": round(uw, 1), "left": left, "right": right, "M_lat": round(Ml / 1000.0, 3) if math.isfinite(Ml) else None, "at_brace": at is not None}}
 

@@ -56,11 +56,11 @@ export function f1Flags(state, byId) {
       setFlag(part, 'm3na', !part.attachTo);
       part.m3what = ROLE_WORDS[m.m3role];
       setFlag(part, 'm3nd', (m.m3role === 'cap_plate' && !m.m3pt) || !!m.m3nd);
-      setFlag(part, 'm3wct', m.m3role === 'wc_clip');   // D7: the sliding wind-column top
+      setFlag(part, 'm3wct', m.m3role === 'wc_clip' && !m.m3pt);   // D7: the sliding wind-column top
       setFlag(part, 'm3long', m.m3role === 'cleat' && !!m.m3nd);
     } else if (RAFTER_ROLES.has(m.m3role)) rafters.push(m);
     else if (m.m3role === 'roof_brace') rods.push(m);
-    else if (m.m3role === 'wind_column') { const part = byId.get(m.id + '.s1.web'); if (part) setFlag(part, 'm3wct', !!m.bu?.trimEnd); }   // D7
+    else if (m.m3role === 'wind_column') { const part = byId.get(m.id + '.s1.web'); if (part) setFlag(part, 'm3wct', !!m.bu?.trimEnd && !m.m3pt); }   // D7
   }
   const hit = new Set();
   for (const r of rods) for (const P of [r.start, r.end]) {

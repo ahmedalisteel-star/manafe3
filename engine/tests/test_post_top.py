@@ -10,9 +10,10 @@ from pathlib import Path
 import pytest
 
 from engine.connections import parts as P
-from engine.connections.eave_transfer import _shares, building_eave_transfer
+from engine.connections.eave_transfer import EaveSettings, _shares, building_eave_transfer
 from engine.connections.endplates import building_endplates
 from engine.connections.post_top import VERIFIED, brace_rows, gauge_for, post_checks, post_tops
+from engine.connections.wc_top import ridge_checks, wind_column_tops
 from engine.peb.builtup_frame import default_sizes
 from engine.peb.endwall import _er_segments
 
@@ -109,8 +110,8 @@ def test_eave_nodes_and_post_tops(pb):
     nodes = [r for r in pb["ea"]["eave"] if r["rafter"] in er]
     assert len(nodes) == 4 and all(r["status"] == "DESIGNED" and r["a"] == 993.2 for r in nodes)
     tops = {r["wind_column"]: r for r in pb["ea"]["wind_column_tops"]}
-    assert len(tops) == 10 and {w for w, r in tops.items() if r["status"] == "DESIGNED"} == {f"W{e}{n}" for e in "FL" for n in (1, 2, 4, 5)}
-    assert all(tops[w]["status"] == "PARTIAL" and tops[w]["ridge"] for w in ("WF3", "WL3"))
+    assert len(tops) == 10 and {w for w, r in tops.items() if r["status"] == "DESIGNED"} == set(tops)
+    assert {w for w, r in tops.items() if r["ridge"]} == {"WF3", "WL3"}
     assert all(c["U"] <= 1.0 for r in tops.values() for c in r["checks"])
     # WF2 pushes 14.70 kN into the brace beside it (13.06 its own share + 1.64 from the ridge column's lever): x sqrt 2 along the 45 deg angle
     row = next(c for c in tops["WF2"]["checks"] if "compression on the gauge line" in c["name"])
@@ -126,7 +127,7 @@ def test_eave_nodes_and_post_tops(pb):
 def test_post_parts(pb):
     pt = post_tops(pb["out"], pb["ea"])
     assert (len(pt["posts"]), len(pt["bolts"]), len(pt["holes"]), len(pt["welds"])) == (8, 32, 64, 8)
-    assert {n["host_id"] for n in pt["not_modelled"]} == {"WF3", "WL3"} and all("ridge" in n["why"] for n in pt["not_modelled"])
+    assert not pt["not_modelled"]                                           # the ridge columns: test_ridge_joint
     # M16: grip 10 + 10, + 3 + 14.8 + 4 = 41.8 -> 45
     assert {b["length"] for b in pt["bolts"]} == {45.0} and {b["grade"] for b in pt["bolts"]} == {"8.8"}
     # positions by hand at WF2 (y 6000, the cap's middle 5999.5): two each side, 90 apart up the slope, 100 across the web
@@ -169,3 +170,54 @@ def test_end_rafter_splice_and_web_weld(pb):
     ep = building_endplates(jr, pb["out"])
     assert next(q for q in ep["joints"] if q["joint"] == "EFRA-S1")["status"] == "NOT EVALUATED"
     assert any(n["joint"] == "EFRA-S1" for n in P.rafter_joint_parts(pb["out"], ep)["not_modelled"])
+
+
+def test_ridge_checks_by_hand():
+    d = {"Vx": 17.75, "Vy": 0.0, "T": 11.422, "P": 26.394}
+    kw = dict(tw_col=6.0, fu_col=490.0, edge_col=40.0)
+    r = ridge_checks(d, 60.0, EaveSettings(), **kw)
+    # one of two M16 at 70: 17.75 / 2 = 8.875 sideways; 26.394 / 2 + 17.75 x 60 / 70 = 28.411 up and down: 29.765 kN on 54.29
+    b = U(r, "one bolt in shear")
+    assert b["demand"] == pytest.approx(29.765, abs=2e-3) and b["U"] == pytest.approx(29.765 / 54.29, abs=1e-3)
+    # web tear-out: 40 - 9 = 31, 1.2 x 31 = 37.2 < 2.4 x 16 = 38.4: 0.75 x 37.2 x 6 x 490 = 82.03 kN
+    assert U(r, "column web")["capacity"] == pytest.approx(82.026, abs=1e-2)
+    # clip PL10x150, Fy 355: K L / r = 2.1 x 60 / 2.8868 = 43.65, Fe = 1036.1, 0.658^(355 / 1036.1) = 0.8664: 0.9 x 1500 x 0.3076 = 415.2
+    assert U(r, "clip in compression")["capacity"] == pytest.approx(415.2, abs=0.4)
+    # NEGATIVE CONTROL: three times the lever and the bolt fails
+    assert U(ridge_checks(d, 180.0, EaveSettings(), **kw), "one bolt in shear")["U"] > 1.0
+
+
+@pytest.mark.slow
+def test_ridge_joint(pb):
+    j = {q["joint"]: q for q in pb["ep"]["joints"] if q["type"] == "end_rafter_ridge"}
+    assert set(j) == {"EF-R", "EL-R"} and all(q["status"] == "DESIGNED" for q in j.values())
+    a = pb["full"]
+    pl = sorted((p for p in a["parts"] if p.get("joint") == "EF-R"), key=lambda p: p["centre"][1])
+    # two plumb PL15 back to back on the ridge line y 12000, their tops at the apex 6000 + 0.1 x 12000 = 7200
+    assert [(p["centre"][1], p["profile"], p["host_id"]) for p in pl] == [(11992.5, "PL15x250", "EFRA"), (12007.5, "PL15x250", "EFRB")]
+    assert all(p["centre"][2] + p["length"] / 2 == pytest.approx(7200, abs=0.01) for p in pl)
+    bottom = 7200 - pl[0]["length"]
+    assert bottom == 6805.0 and sum(b["joint"] == "EF-R" for b in a["bolts"]) == 6
+    # the column under them: 20 clear, 6785, its bolts 40 lower; the clip against the uphill side of its 6 web (3 + 10 / 2), under plate B
+    col = next(c for c in a["wc_tops"]["columns"] if c["host_id"] == "WF3")
+    assert col["bolted"] and col["length"] == pytest.approx([6868.354, bottom - 20], abs=1e-3)
+    clip = next(p for p in a["parts"] if p["id"] == "WF3-T-CL")
+    assert clip["weld_to"] == "EF-R-EP-EFRB" and clip["centre"] == [0.0, 12008.0, bottom - clip["length"] / 2] and "slots" not in clip
+    h = [x for x in a["holes"] if x["joint"] == "WF3-T"]
+    assert len(h) == 4 and {x["d"] for x in h} == {18.0} and {(x["at"][0], x["at"][2]) for x in h} == {(-35.0, 6745.0), (35.0, 6745.0)}
+    # M16 through 6 + 10: + 3 + 14.8 + 4 = 37.8 -> 40, ordinary nuts, no plate washer
+    b = [x for x in a["bolts"] if x["joint"] == "WF3-T"]
+    assert [(x["length"], x["nut"]) for x in b] == [(40.0, "ISO 4032")] * 2 and not any(p["kind"] == "slot_washer" for p in a["parts"])
+
+
+@pytest.mark.slow
+def test_ridge_joint_refused(pb):
+    """NEGATIVE CONTROLS: no ridge plates: the column's top is not evaluated, never a pass; a force the bolts do not carry is not drawn."""
+    ep = {**pb["ep"], "joints": [q for q in pb["ep"]["joints"] if q["type"] != "end_rafter_ridge"]}
+    ea = building_eave_transfer(pb["b"], pb["jr"], pb["out"], pb["an"], ep)
+    r = next(x for x in ea["wind_column_tops"] if x["wind_column"] == "WF3")
+    assert r["status"] == "PARTIAL" and any("NOT EVALUATED" in n for n in r["notes"])
+    ea = copy.deepcopy(pb["ea"])
+    next(x for x in ea["wind_column_tops"] if x["wind_column"] == "WF3")["demand"]["P"] = 200.0
+    got = wind_column_tops(pb["out"], ea, pb["full"]["parts"])
+    assert [c["host_id"] for c in got["columns"]] == ["WL3"] and any(n["host_id"] == "WF3" for n in got["not_modelled"])

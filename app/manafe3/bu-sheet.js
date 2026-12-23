@@ -85,6 +85,7 @@ export function weldPlace(w, box, web, end) {
   const dx = /^(web|both flanges),/.test(s) || /^web between/.test(s) ? (end === 'start' ? 0.5 : -0.5) * (box.part.profile.t || 0) : 0;
   const at = (v) => [dx + mean(lo, 0) + (mean(hi, 0) - mean(lo, 0)) * (v - v0) / (v1 - v0), v];
   const mid = (web[0] + web[1]) / 2, h = web[1] - web[0];
+  if (/^clip to the lower edge/.test(s)) return at(box.part.id === w.between[1] ? v1 : v0);   // the ridge clip under its end plate
   if (/^web between/.test(s)) return at(mid);
   if (/^web,/.test(s)) return at(web[1] - h * 0.15);
   if (/^both flanges/.test(s)) return at(Math.min(web[1], v1));

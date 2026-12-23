@@ -209,7 +209,7 @@ export function applyConnections(tx, result, buildingId = null) {
   for (const c of result.wc_tops?.columns || []) {
     const col = byName.get(c.host_id), cap = byName.get(c.cap_id);
     if (!col?.bu || !cap) { out.missing.push(c.host_id); continue; }
-    tx.updateMember(col.id, { bu: { ...col.bu, trimEnd: { by: c.trim_end } } });
+    tx.updateMember(col.id, { bu: { ...col.bu, trimEnd: { by: c.trim_end } }, ...(c.bolted ? { m3pt: true } : {}) });   // m3pt: bolted, not sliding (item 14)
     tx.updateMember(cap.id, { m3off: true });
     const m = tx.s.members.find((x) => x.id === col.id), F = frame(m.start, m.end, m.rotation);
     for (const h of (result.holes || []).filter((x) => x.kind === 'wc_top_hole' && x.host_id === c.host_id)) {
@@ -245,7 +245,11 @@ export function applyConnections(tx, result, buildingId = null) {
     const col = byName.get(p.host_id), to = p.weld_to && made.get(p.weld_to);   // a ridge clip is welded to the end plate
     if (!col) { out.missing.push(p.host_id); continue; }
     const pl = p.shape ? shapedMember(p, gen, role, xf) : plateMember(p, gen, role, xf);
-    made.set(p.id, tx.addMember({ ...pl, ...(p.slots || p.outline ? { outline: outlineOf(p, pl, xf) } : {}), m3weldTo: to || col.id }));
+    made.set(p.id, tx.addMember({ ...pl, ...(p.slots || p.outline ? { outline: outlineOf(p, pl, xf) } : {}), ...(p.bolted ? { m3pt: true } : {}), m3weldTo: to || col.id }));
+    if (p.bolted) {   // item 14: the ridge column's clip under an end rafter, standard holes
+      const pm = tx.s.members.find((x) => x.id === made.get(p.id)), F = frame(pm.start, pm.end, pm.rotation);
+      for (const h of (result.holes || []).filter((x) => x.plate === p.id)) { const P = sub(applyPt(xf, h.at), F.o); tx.addHole(pm.id, { face: 'plate', x: r3(dot(P, F.x)), y: r3(dot(P, F.u)), d: h.d }); out.holes++; }
+    }
     out.plates++;
   }
   // the column's knee holes (inner flange, member holes at the flange mid-thickness) and the bolts (column assembly)
