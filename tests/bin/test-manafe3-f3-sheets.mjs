@@ -79,6 +79,14 @@ for (const a of rows) {
   const s = sheetOf(rowOf('WF1').mark), V = s.dims.filter((d) => d.dir === 'v' && d.view === 'front').map((d) => d.value), H = s.dims.filter((d) => d.dir === 'h' && d.view === 'top').map((d) => d.value);
   ok(V.includes(70) && H.includes(6195), 'WF1: the slotted joint\'s web holes 70 apart, 6195 from the foot', [V, H]);
 }
+// ---- a check that fails on some pieces of a mark only (F2-CA and F3-CA are one mark: the same steel, other cleat forces) ----------
+{
+  const row = rowOf('F2-CA'), notes = (r) => texts(sheetOf(r.mark, { sheets: drawingSet(st, b, { ...k, assemblies: k.assemblies.map((a) => (a.mark === r.mark ? r : a)) }, { m3: {} }).sheets })).map((t) => t.s);
+  const good = row.ids.filter((i) => /^F3-C/.test(st.members.find((m) => m.id === b.byId.get(i).member).name)), bad = row.ids.filter((i) => !good.includes(i));
+  ok(good.length === 2 && bad.length === 4, 'the mark has pieces of frame 3 and of frames 2 and 4', [good.length, bad.length]);
+  ok(notes({ ...row, ids: [...good, ...bad] }).some((s) => /FAILS on some of the pieces$/.test(s)), 'drawn from a piece that passes, the sheet still says FAILS on some of the pieces');
+  ok(!notes({ ...row, ids: good }).some((s) => /FAILS/.test(s)), 'negative control: only the pieces that pass, no FAILS');
+}
 // ---- A3: no room for the enlarged ends ----------------------------------------------------------------------------------------
 {
   const row = rowOf('F2-CA'), small = draw(st, { sheets: { ['assembly:' + row.mark]: { paper: 'A3' } } }).set, s = sheetOf(row.mark, small);

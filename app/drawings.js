@@ -46,7 +46,7 @@ import { paperOf, DEFAULT_PAPER } from './paper.js';
 import { t } from './i18n.js';
 import { webSpan, buStations, endWindows, inWindow, clipSeg, weldPlace } from './manafe3/bu-sheet.js';   // Manafe3 (F3)
 import { buildingOfMember } from './manafe3/peb-building.js';   // Manafe3 (F3)
-import { weldNotes } from './manafe3/welds.js';   // Manafe3 (F2 weld rows)
+import { weldNotes, otherWelds } from './manafe3/welds.js';   // Manafe3 (F2 weld rows)
 import { f1SheetNotes, f1AsmNotes } from './manafe3/f1-outputs.js';   // Manafe3 (F1 step 6): the first GA sheet's notes; (F1 follow-up) an assembly sheet's flags
 import { fieldTypes } from './field-details.js';
 import { viewOf } from './solidview.js';
@@ -966,7 +966,7 @@ export function assemblySheet(built, marks, row, i) {
   const to = ' ' + t('sheet.weld.to') + ' ';
   for (const [weld, n] of count(G.welds.filter((w) => !w.m3).map((w) => t('sheet.weld', { size: w.size, where: w.where.toLowerCase(), between: w.between.map((id) => marks.partMark.get(id)).join(to) }))))
     notes.push(t('sheet.weld.note', { weld, n }));
-  notes.push(...weldNotes(G.welds, marks.partMark));   // Manafe3 (F2 weld rows)
+  notes.push(...weldNotes(G.welds, marks.partMark, row.ids.length > 1 ? otherWelds(built.welds, marks.asmOf, row.ids) : []));   // Manafe3 (F2 weld rows; F3: one steel, but a check may fail on some of the pieces only)
   // holes per part, said once per part mark
   const perPart = new Map();
   for (const h of holes) { const k = h.part.id + '|' + h.d; perPart.set(k, (perPart.get(k) || 0) + 1); }

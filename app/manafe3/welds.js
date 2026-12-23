@@ -122,7 +122,7 @@ export function weldWords(w) {
 /** The weld list's last column: the design state and the place. */
 export const weldName = (w) => (w.m3 ? [w.status, w.site ? 'FIELD WELD' : '', w.both ? 'both sides' : '', w.where].filter(Boolean).join('; ') : '');
 /** An assembly sheet's note lines for these welds: one line per size and design state, with the marks and how many (the places: weld list). */
-export function weldNotes(welds, partMark) {
+export function weldNotes(welds, partMark, others = []) {
   const g = new Map();
   for (const w of welds.filter((x) => x.m3)) {
     const at = /^web/.test(w.where || '') ? ', ' + w.where.replace(/,? ?double fillet \d+/, '').replace(', as designed', '') : '';   // an end plate's web welds: which length
@@ -131,5 +131,17 @@ export function weldNotes(welds, partMark) {
     const mk = partMark.get(w.between[1]) || w.between[1];
     g.get(say).set(mk, (g.get(say).get(mk) || 0) + 1);
   }
+  // the sheet stands for every piece of its mark: a state worse than DESIGNED that only other pieces have is said too
+  for (const w of others) {
+    if (w.status === 'DESIGNED') continue;
+    const say = weldWords(w) + ' - ' + w.status, mk = partMark.get(w.between[1]) || w.between[1];
+    const has = [...g].some(([s, marks]) => s.startsWith(weldWords(w)) && s.endsWith(' - ' + w.status) && marks.has(mk));
+    if (!has) { const key = say + ' on some of the pieces'; if (!g.has(key)) g.set(key, new Map()); g.get(key).set(mk, 1); }
+  }
   return [...g].map(([say, marks]) => `${[...marks].sort((a, b) => a[0].localeCompare(b[0], 'en', { numeric: true })).map(([m, n]) => (n > 1 ? `${m} x${n}` : m)).join(', ')}: ${say}`);
+}
+/** The Manafe3 welds of an assembly mark's other pieces (ids: the main part of each; the first is the one drawn). */
+export function otherWelds(welds, asmOf, ids) {
+  const rest = new Set(ids.slice(1));
+  return welds.filter((w) => w.m3 && rest.has(asmOf.get(w.between[0])) && asmOf.get(w.between[0]) === asmOf.get(w.between[1]));
 }
