@@ -74,7 +74,7 @@ export const GUSSET_DEFAULTS = Object.freeze({
  */
 export const DG1_TABLE_2_3 = Object.freeze([
   [0.75, 1 + 5 / 16, 2, 0.25], [0.875, 1 + 9 / 16, 2.5, 5 / 16], [1, 1 + 13 / 16, 3, 0.375], [1.25, 2 + 1 / 16, 3, 0.5],
-  [1.5, 2 + 5 / 16, 3.5, 0.5], [1.75, 2.75, 4, 0.625], [2, 3.25, 5, 0.75], [2.5, 3.25, 5.5, 0.875],
+  [1.5, 2 + 5 / 16, 3.5, 0.5], [1.75, 2.75, 4, 0.625], [2, 3.25, 5, 0.75], [2.5, 3.75, 5.5, 0.875],
 ]);
 /** The DG1 row for a rod (mm): the smallest tabulated rod at least as big (a metric rod takes the next inch size up). */
 export function dg1Row(rodD) {
@@ -666,6 +666,7 @@ export function buildSplice(conn, ctx) {
   for (const [e, name] of [[p.flangeEdge, 'flangeEdge'], [p.webEdge, 'webEdge']]) if (e < 1.2 * d0) problems.push(t('conn.warn.sp-edge', { name: t(PARAM_LABEL_KEYS[name]), e: num(e), min: num(1.2 * d0) }));
   if (nF > 1 && p.flangePitch < 2.2 * d0) problems.push(t('conn.warn.pitch', { pitch: num(p.flangePitch), min: num(2.2 * d0) }));
   if (nW > 1 && p.webPitch < 2.4 * d0) problems.push(t('conn.warn.pitch', { pitch: num(p.webPitch), min: num(2.4 * d0) }));
+  if (cW > 1 && p.webPitchX < 2.2 * d0) problems.push(t('conn.warn.pitch', { pitch: num(p.webPitchX), min: num(2.2 * d0) }));
   if (gF < 2.4 * d0) problems.push(t('conn.warn.sp-gauge', { g: num(gF), min: num(2.4 * d0) }));
   if ((ap.bf - gF) / 2 < 1.2 * d0) problems.push(t('conn.warn.sp-gauge-edge', { e: num((ap.bf - gF) / 2), min: num(1.2 * d0) }));
   if (gF / 2 - d0 / 2 < ap.tw / 2 + (ap.r || 0)) problems.push(t('conn.warn.sp-gauge-web'));

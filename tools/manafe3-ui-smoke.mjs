@@ -159,18 +159,19 @@ await step('Connection parts (F2): parts drawn, Design still current and the sam
 
 // Settings › Layout (browser re-check, FAIL 5): the styles with no layout file are disabled; a saved one falls back to
 // Classic with a status note after a reload
-await step('Layouts: the nine without a file and Simple disabled', H + `
+await step('Layouts: the twelve of OFF_LAYOUTS disabled', H + `
   const r = [...document.querySelectorAll('input[name="workspace"]')];
   return { all: r.length, disabled: r.filter((x) => x.disabled).map((x) => x.value), enabled: r.filter((x) => !x.disabled).map((x) => x.value) };`,
-(v) => (v.disabled?.length === 10 && v.disabled.includes('simple-detailcraft') && JSON.stringify(v.enabled) === JSON.stringify(['standard', 'docked', 'toolbox', 'drafting']) ? [] : ['layout styles not as expected']));
+(v) => (v.disabled?.length === 12 && ['simple', 'rail', 'focus'].every((x) => v.disabled.includes(x)) && JSON.stringify(v.enabled) === JSON.stringify(['standard', 'docked', 'toolbox']) ? [] : ['layout styles not as expected']));
 await run(`localStorage.setItem('cc-workspace', 'autorev');`);
 await send('Page.reload', { ignoreCache: true }); await sleep(8000);
-await step('Layouts: a saved AutoRev → Classic with a status note', `
+// since 0.14.2 upstream ships AutoRev's file: a choice saved earlier still opens it (it can't be picked anew); the no-file note is in test-manafe3-layouts
+await step('Layouts: a saved AutoRev still opens (its file ships since 0.14.2)', `
   const said = (document.body.innerText.match(/The layout AutoRev could not be used here.*/) || [''])[0];
   const cls = document.body.className;
   localStorage.removeItem('cc-workspace');
   return { said, autorev: cls.includes('ws-layout-autorev'), wsOn: cls.split(' ').includes('ws-on') };`,
-(v) => [...(/Not built in Manafe3 yet/.test(v.said || '') ? [] : ['no status note for the saved AutoRev']), ...(!v.autorev && !v.wsOn ? [] : ['not the classic layout'])]);
+(v) => (v.autorev && v.wsOn && !v.said ? [] : ['the saved AutoRev did not open']));
 
 console.log(problems.length ? `\nUI SMOKE FAILED: ${problems.length} problem(s)` : '\nUI smoke: no exception, no empty panel');
 ws.close(); chrome.kill();

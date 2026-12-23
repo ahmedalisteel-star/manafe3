@@ -59,6 +59,30 @@ if (dlg) {
     box.append(note); host.after(box);
   })();
 
+  // FX.982 (Studio on a computer with no separate graphics card: slow pointer over the drawing): the drawing app says how it paints (window.ccDrawingMethod, set by the
+  // view: the graphics card, or the plain canvas and why) and About shows it with a "Safe graphics" switch that makes the plain canvas draw at once (glpaint.js safeGraphics).
+  // Apps with no such view set nothing: no line. The same word goes into Studio's start-up log ("drawing: ...").
+  // the words are English defaults until the shell word list carries them (a lab-only string never goes into lang/shell/en.json: use-check)
+  const DW = { 'shell.about.drawing': 'Drawing', 'shell.about.drawing.card': 'graphics card', 'shell.about.drawing.canvas': 'plain canvas (this browser or computer gives no graphics card drawing)', 'shell.about.drawing.canvas-failed': 'plain canvas (the graphics card drawing failed or was lost)', 'shell.about.drawing.canvas-safe': 'plain canvas (Safe graphics is on)', 'shell.about.drawing.canvas-software': 'plain canvas (the computer only has software graphics)', 'shell.about.drawing.safe': 'Safe graphics', 'shell.about.drawing.safe.hint': 'Draw with the plain canvas instead of the graphics card. Try it if the pointer is slow or lines vanish over the drawing; it takes effect at once.' };
+  const DT = (k) => { const v = T(k); return v && v !== k ? v : DW[k]; };
+  const drawBox = document.createElement('div'); drawBox.setAttribute('data-about-drawing', ''); drawBox.hidden = true;
+  const drawLine = document.createElement('p'); drawLine.className = 'shell-hint-text';
+  const safeLab = document.createElement('label'); safeLab.className = 'shell-hint-text'; const safeBox = document.createElement('input'); safeBox.type = 'checkbox'; safeBox.setAttribute('data-about-safe-graphics', '');
+  const safeTxt = document.createElement('span'); safeLab.append(safeBox, document.createTextNode(' '), safeTxt);
+  drawBox.append(drawLine, safeLab);
+  const drawHost = dlg.querySelector('[data-about-facts]'); if (drawHost) drawHost.after(drawBox);
+  const showDrawing = () => {
+    const m = window.ccDrawingMethod;
+    drawBox.hidden = !m;
+    if (!m) return;
+    drawLine.textContent = DT('shell.about.drawing') + ': ' + DT('shell.about.drawing.' + m);
+    safeTxt.textContent = DT('shell.about.drawing.safe');
+    safeLab.title = DT('shell.about.drawing.safe.hint');
+    safeBox.checked = m === 'canvas-safe';
+  };
+  safeBox.addEventListener('change', () => { try { window.ccSetSafeGraphics?.(safeBox.checked); } catch (_) {} });   // the line follows the 'cc-drawing-method' event the view sends once it draws again
+  window.addEventListener('cc-drawing-method', showDrawing);
+
   // Beta Rewards (owner 2026-12-06): "Report a Beta Rewards bug" opens getcadcraft.com/beta-report with this build's state in the address fragment (never sent to a
   // server by the browser; the page's script reads it), and "Copy report details" copies the same state as text to paste there. The state is the app, the version,
   // the BETA tag, the build fingerprint (a hash of the shipped code, from the build tool; empty until it supplies one), the edition, browser, language and window size.
@@ -88,7 +112,7 @@ if (dlg) {
   })();
 
   if (SITE) {   // static edition: links reach the site; no form
-    for (const a of dlg.querySelectorAll('[data-about-site]')) a.setAttribute('href', SITE + (a.getAttribute('href') === '/' ? '/' : a.getAttribute('href')));
+    for (const a of dlg.querySelectorAll('[data-about-site]')) { const h = a.getAttribute('href') || '/'; if (h.startsWith('/')) a.setAttribute('href', SITE + h); }   // a packed edition already names the site in full (devshell/render.php): adding it again doubled the address
     form.hidden = true; $('[data-about-offline]').hidden = false;
   }
 
@@ -112,7 +136,8 @@ if (dlg) {
     const fd = new FormData();
     for (const name of ['_csrf', 'website']) { const el = form.querySelector('[name="' + name + '"]'); if (el) fd.set(name, el.value); }
     fd.set('form_id', 'sg'); fd.set('return', '/suggest'); fd.set('confirm_new', '1');
-    fd.set('tool_name', title); fd.set('why', body); fd.set('email', form.email.value.trim()); fd.set('app', dlg.dataset.app || '');
+    const kl = window.ccAboutLog && window.ccAboutLog.kindLine ? window.ccAboutLog.kindLine() : '';   // MW.1212 (lab builds): "Kind: A problem" is the body's first line, for every sender
+    fd.set('tool_name', title); fd.set('why', kl ? kl + '\n\n' + body : body); fd.set('email', form.email.value.trim()); fd.set('app', dlg.dataset.app || '');
     if (file) { fd.set('share_file', file, file.name); fd.set('share_days', '14'); fd.set('share_agree', '1'); }   // ticked (or a picture added) = the consent the box states
     const r = await fetch('/api/suggest', { method: 'POST', body: fd, credentials: 'same-origin' });
     const url = new URL(r.url, location.href);
@@ -125,7 +150,7 @@ if (dlg) {
     return postIntake({ title: parts.title, body: parts.body, file: parts.file });
   }
   const sentToIntake = (res) => {   // the dialog after a good send through the intake: the Follow link, the boxes cleared
-    say(T('shell.about.assist.sent'));
+    say(T('shell.about.assist.sent') + (res.note ? ' ' + res.note : ''));
     if (followed) { followed.querySelector('[data-about-follow]').setAttribute('href', res.url); followed.hidden = false; }
     list = []; sync(); $('[data-about-text]').value = '';
   };
@@ -164,7 +189,19 @@ if (dlg) {
     e.preventDefault();
     if (sending) return;
     const text = $('[data-about-text]').value.trim();
-    if (!text || !form.name.value.trim() || !form.email.value.trim()) { say(T('shell.about.need'), true); return; }
+    // Say and mark only what is missing (owner 2026-12-12: the line used to ask for all three when the name and email were already there). All three missing keeps the
+    // old sentence; the other lines are English stand-ins that a language file can override (no new key in lang/shell/en.json for a lab-only change).
+    const fields = [['name', form.name, 'your name'], ['email', form.email, 'your email'], ['what', $('[data-about-text]'), 'what happened']];
+    for (const [, el] of fields) el.removeAttribute('aria-invalid');
+    const lacking = fields.filter(([, el]) => !el.value.trim());
+    if (lacking.length) {
+      for (const [, el] of lacking) { el.setAttribute('aria-invalid', 'true'); el.addEventListener('input', () => el.removeAttribute('aria-invalid'), { once: true }); }
+      const words = lacking.map(([k, , w]) => { const r = window.ccShellT ? window.ccShellT('shell.about.need.' + k) : null; return r && r !== 'shell.about.need.' + k ? r : w; });
+      const msg = lacking.length === fields.length ? T('shell.about.need') : 'Add ' + (words.length > 1 ? words.slice(0, -1).join(', ') + ' and ' + words[words.length - 1] : words[0]) + '.';
+      say(msg, true);
+      lacking[0][1].focus();
+      return;
+    }
     const cap = window.ccAboutCapture;   // ABT.2 (lab builds, app-about-capture.js): every report through the one intake, with the picture as its file
     if (cap && typeof cap.send === 'function' && cap.wants()) {
       sending = true; $('[data-about-send]').disabled = true; say(T('shell.about.sending'));
@@ -202,9 +239,9 @@ if (dlg) {
     const draft = opts && typeof opts === 'object' && typeof opts.text === 'string' ? opts.text.slice(0, 4200) : '';
     if (dlg.open) { if (draft) $('[data-about-text]').value = draft; return; }
     returnFocus = document.activeElement;
-    $('[data-about-edition]').textContent = edition(); say('');
+    $('[data-about-edition]').textContent = edition(); say(''); showDrawing();
     if (draft) $('[data-about-text]').value = draft;
-    preview();
+    try { preview(); } catch (e) { console.warn('About: the steps preview failed', e); }   // s-2844: a failing preview never keeps the report form from opening
     dlg.showModal(); (dlg.querySelector('[data-about-text]') || dlg).focus?.({ preventScroll: true });
   }
   const close = () => { if (dlg.open) dlg.close(); };

@@ -13,20 +13,28 @@ import { fileURLToPath } from 'node:url';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const BASE = 'https://getcadcraft.com';
-const IFC = '/var/www/CADCRAFT/testfiles/samples/Ifc4_SampleHouse.ifc';
+// on the workstation (tools/gpu-remote/run.sh --lab): the signed-in cookie run.sh passes, the real browser, the sample given with --ifc
+const REMOTE = process.env.CC_GPU_REMOTE === '1';
+const fi = process.argv.indexOf('--ifc');
+const IFC = fi > 0 ? path.resolve(REPO, process.argv[fi + 1]) : '/var/www/CADCRAFT/testfiles/samples/Ifc4_SampleHouse.ifc';
 const si = process.argv.indexOf('--shots');
 const SHOTS = si > 0 ? process.argv[si + 1] : null;
 if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) { pass++; console.log('  ok   ' + m); } else { fail++; console.log('  FAIL ' + m); } };
 
-const { chromium } = await import('playwright-core');
-const cacheDir = path.join(process.env.HOME || '/root', '.cache/ms-playwright');
-const build = fs.readdirSync(cacheDir).filter((d) => /^chromium-\d+$/.test(d)).sort((a, b) => parseInt(b.split('-')[1]) - parseInt(a.split('-')[1]))[0];
-const exe = ['chrome-linux64/chrome', 'chrome-linux/chrome'].map((s) => path.join(cacheDir, build, s)).find((p) => fs.existsSync(p));
+const gpu = REMOTE ? await import('../gpu-remote/browser.mjs') : null;
 const adminPhp = path.join(REPO, 'tools/markupcraft-test/admin.php');
-const admin = JSON.parse(execFileSync('sudo', ['-u', 'www-data', 'php', adminPhp, 'up'], { encoding: 'utf8' }));
-const browser = await chromium.launch({ executablePath: exe, args: ['--no-sandbox', '--host-resolver-rules=MAP getcadcraft.com 127.0.0.1', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+let admin = null, browser;
+if (REMOTE) browser = await gpu.launch({ webgl: true });
+else {
+  const { chromium } = await import('playwright-core');
+  const cacheDir = path.join(process.env.HOME || '/root', '.cache/ms-playwright');
+  const build = fs.readdirSync(cacheDir).filter((d) => /^chromium-\d+$/.test(d)).sort((a, b) => parseInt(b.split('-')[1]) - parseInt(a.split('-')[1]))[0];
+  const exe = ['chrome-linux64/chrome', 'chrome-linux/chrome'].map((s) => path.join(cacheDir, build, s)).find((p) => fs.existsSync(p));
+  admin = JSON.parse(execFileSync('sudo', ['-u', 'www-data', 'php', adminPhp, 'up'], { encoding: 'utf8' }));
+  browser = await chromium.launch({ executablePath: exe, args: ['--no-sandbox', '--host-resolver-rules=MAP getcadcraft.com 127.0.0.1', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+}
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
 await ctx.addInitScript(() => { try { localStorage.setItem('cc-autofocus', 'off'); localStorage.setItem('cc-newhere', 'skipped'); } catch { /* another origin */ } });
 const problems = [];
@@ -83,11 +91,14 @@ const pickAt = (i, dx, dy) => pickIdx(i, dx, dy);
 const itemX = async () => parseFt(await page.inputValue('[data-mp-itemx]'));
 
 try {
+  if (REMOTE) await ctx.addCookies(gpu.labCookie());
+  else {
   await page.goto(BASE + '/admin/login', { waitUntil: 'domcontentloaded' });
   await page.fill('input[name="email"]', admin.email);
   await page.fill('input[name="password"]', admin.password);
   await Promise.all([page.waitForNavigation(), page.click('form button[type="submit"]')]);
-  await page.goto(BASE + '/lab/bimcraft?space=paper', { waitUntil: 'networkidle' });
+  }
+  await page.goto(BASE + '/lab/bimcraft?space=paper&workspace=standard', { waitUntil: 'networkidle' });
   await page.setInputFiles('[data-file]', IFC);
   await waitStatus(/^Opened /);
   await page.waitForSelector('dialog[data-autosave-dialog][open] [data-autosave-later]', { timeout: 3000 }).then(() => page.click('dialog[data-autosave-dialog][open] [data-autosave-later]')).catch(() => {});
@@ -96,6 +107,7 @@ try {
 
   await step('1. a desk, then a second near its end: it jumps on, end to end, with the mark; Alt places freely', async () => {
     await openItem('Parametric table', 'Parametric table, rectangular');
+    await page.evaluate(() => { const d = document.querySelector('[data-lib-advanced]'); if (d) d.open = true; });   // FX.1324: connectors sit under Advanced
     ok(await page.isVisible('[data-lib-conn]') && (await page.$$('[data-lib-conn-row]')).length === 2, 'the table lists its two connectors (East, West) in the Library detail');
     await page.click('[data-lib-place]');
     await page.waitForSelector('[data-placebar]', { state: 'visible' });
@@ -266,7 +278,7 @@ try {
     ok(fs.statSync(saved).size > 1000, 'saved the model (' + fs.statSync(saved).size + ' bytes)');
     const txtIfc = fs.readFileSync(saved, 'latin1');
     ok(/CadCraft_BlockJoins/.test(txtIfc) && /CadCraft_LibraryItem/.test(txtIfc) && /"kind":"rail"/.test(txtIfc.replace(/\\X2\\|\\X0\\/g, '')) , 'the file holds the connectors (kind rail) and the join property set');
-    await page.goto(BASE + '/lab/bimcraft?space=paper', { waitUntil: 'networkidle' });
+    await page.goto(BASE + '/lab/bimcraft?space=paper&workspace=standard', { waitUntil: 'networkidle' });
     await page.setInputFiles('[data-file]', saved);
     await waitStatus(/^Opened /);
     await page.waitForSelector('dialog[data-autosave-dialog][open] [data-autosave-later]', { timeout: 3000 }).then(() => page.click('dialog[data-autosave-dialog][open] [data-autosave-later]')).catch(() => {});
@@ -288,7 +300,7 @@ try {
 } finally {
   console.log('problems: ' + JSON.stringify(problems.slice(0, 5)));
   await browser.close();
-  execFileSync('sudo', ['-u', 'www-data', 'php', adminPhp, 'down']);
+  if (!REMOTE) execFileSync('sudo', ['-u', 'www-data', 'php', adminPhp, 'down']);
 }
 console.log(`\nbrowser-mw447: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

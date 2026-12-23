@@ -10,12 +10,16 @@ Choose {{ui:Drawings}} in the {{ui:Output}} group. Manafe3 makes the whole set f
 
 ## What is in the set
 
-- **Plans**, one per level that has something on it, looking down.
+- **Plans**, one per level that has something on it, looking down. Marks here and on elevations keep clear of each other and of the steel around them; where there is no room beside a member, its mark stands a little off with a leader line to it. On a very crowded sheet, choose a larger size.
 - **Elevations**, one per grid line with the members within its depth of it: 1 m each side unless you [set another depth](topic:elevation-depth). The sheet says the depth under its title.
-- **The anchor bolt plan**, when the model has base plates: every base plate seen from above with its column and anchor rods, the grids with their dimensions, a typical detail of each rod pattern (BP1, BP2 …) with the rod spacing and edge distances, and two schedules: the anchor rods by mark (R1, R2 …: quantity, diameter, length, projection above the plate, embedment, grade) and the base plates by grid (column, pattern, plate, rods, top of plate). A column off the grid is located by its coordinates.
+- **The anchor bolt plan**, when the model has base plates: every base plate seen from above with its column and anchor rods, the grids with their dimensions, a typical detail of each rod pattern (BP1, BP2 …) with the rod spacing and edge distances, and two schedules: the anchor rods by mark (R1, R2 …: quantity, diameter, length, projection above the plate, embedment, grade) and the base plates by grid (column, pattern, plate, rods, top of plate). A column off the grid is located by its coordinates. With two grids or more each way, every bay shows its two diagonals and their length, where the sheet has room for them, and a note gives the diagonal from corner to corner: measure both ways on site, and equal figures mean the layout is square.
 - **Assembly drawings**, one per assembly mark: front, top and end views, chained dimensions to holes and plate edges, the part list, loose bolts and rods, and weld and hole notes. Each welded plate has a fillet weld symbol in the front view (AWS A2.4): the arrow points at the joint, the triangle below the reference line means the arrow side, the figure to its left is the weld size in mm, and a circle where the arrow meets the line means all around.
 
+**Field connections.** When the model has beam, splice, mitre or gusset connections, the set has one or more sheets with a detail of each kind (D1, D2 …): the joint seen from the side, and a section or a view from above where one view does not say it all. Beside its number each detail has how many joints it stands for and the marks they join; under it, the site bolts with diameter, length and grade, the site weld if there is one, and the plates. A flag on a weld symbol means it is made on site; shop welds are on the assembly drawings. Like joints share a detail when their parts, bolts and plates are the same. Base plates are on the anchor bolt plan. Copes are not cut out in these views, and bolts placed one by one, not by a connection, are not on these sheets.
+
 **Hidden lines.** Plans and elevations leave out the lines of a part where a part wholly in front of it covers it (a beam seen end-on behind a column). Assembly drawings draw a plate dashed where the main part covers it: behind the web in the front view (seen from the part's −u side), under the top flange in the top view. Parts that sit at the same depth, or overlap in depth, are both drawn in full.
+
+**One label for a pair.** On an assembly drawing, plates that stand at the same place, such as a stiffener on each side of the web, share one label and one weld symbol; the notes count the places.
 
 Each sheet has a title block with the drawing number, the scale, the model name, the date, the sheet number with the sheet size, and the model ref: a code made from the saved model, so a print can be matched to the model it came from.
 
@@ -27,6 +31,10 @@ Pick the size in the list at the top of the {{ui:Drawings}} window: {{ui:A4}}, {
 - Text stays the same size on every sheet, so it stays readable when printed.
 - On a small sheet a long, thin assembly can get a larger scale across its depth than along its length. The view title then says both scales, and the dimensions govern.
 
+## Weight and paint area
+
+The part list of an assembly drawing gives the weight and the surface to paint of each part, and their totals for one assembly. Both are gross, as in the phase report: holes, copes and the faces that touch in a joint are not taken off, and a tube counts its outside only.
+
 ## Issue drawings and revisions
 
 The line above the preview says where the sheet shown stands: **Not issued yet**, **Rev B, issued … ; unchanged since**, or, in red, **Changed since rev B: needs re-issue**. The sheet list marks issued sheets with their revision and the ones that need re-issue.
@@ -35,6 +43,7 @@ The line above the preview says where the sheet shown stands: **Not issued yet**
 - The first issue of a sheet is revision A, then B, C and so on (I and O are skipped).
 - The title block shows the drawing number with its revision ("A-B1  rev B"), and a revision table beside it lists the latest issues: revision, date and description. On a small sheet it shows as many as fit.
 - A sheet "changes" when what is drawn on it changes: a moved member, a new hole, a renumbered mark. The date, the sheet count and the revision table itself do not count. Changing the sheet size changes every sheet.
+- Issuing a sheet also keeps the marks it shows: they no longer change when the model does ([Keep the marks of what you issued](topic:marks-and-bom#keep-the-marks-of-what-you-issued)).
 - The issue log is saved in the model file, and issuing is one undo step. The [KISS file](topic:kiss-export) carries each drawing's latest revision.
 
 ### Revision clouds
@@ -57,7 +66,7 @@ Choose the format in the list beside the buttons, then {{ui:This sheet}} for the
 - **DWG**, in the 2018, 2013, 2010, 2007, 2004 or 2000 format: to open the sheets in a CAD program. Pick an older format for an older program.
 - **DXF (R12)**: the version almost every CAD program opens.
 
-A DWG or DXF sheet is drawn at full size: one drawing unit is one millimeter on the paper, so it prints at 1:1 and every view keeps the scale its title says. Each pen is its own layer: DC-OUTLINE, DC-THICK, DC-THIN, DC-HIDDEN, DC-CENTER, DC-GRID and so on, with its line weight (DWG) and its dashes. Words are text in the Manafe3 text style (Arial). Dimensions are the lines and figures you see, not dimension objects. {{ui:All sheets}} puts the DWG or DXF files in one zip, one file per sheet.
+A DWG or DXF sheet is drawn at full size: one drawing unit is one millimeter on the paper, so it prints at 1:1 and every view keeps the scale its title says. Each pen is its own layer: DC-OUTLINE, DC-THICK, DC-THIN, DC-HIDDEN, DC-CENTER, DC-GRID and so on, with its line weight (DWG) and its dashes. The list beside the format names them after the U.S. National CAD Standard instead, if your office uses it: S-METL, S-DETL-MCUT, S-ANNO-DIMS, S-DETL-HIDD, S-ANNO-CNTR, S-GRID, S-ANNO-TEXT and so on, one for one. The choice is kept in this browser. Words are text in the Manafe3 text style (Arial). Dimensions are the lines and figures you see, not dimension objects. {{ui:All sheets}} puts the DWG or DXF files in one zip, one file per sheet.
 
 :::note
 DXF R12 has no line weights and no fills: the layers keep their names, so set the pens by layer when you plot, and filled shapes are left out (the status bar says how many).

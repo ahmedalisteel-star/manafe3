@@ -38,6 +38,7 @@ import { followJournal } from './history/index.js';   // 0.10 PERF.24
 import { getProfile, catalogGroups, plateName, CUSTOM_KINDS, describe, holeFaces, cleanCustom, cleanLibrary } from './profiles.js';
 import { build } from './build.js';
 import { markParts, bomTables, markFootings } from './marks.js';
+import { keptFrom } from './kept-marks.js';
 import { findJoints, similarJoints, similarColumns, freeSplices, similarSplices, freeBraceEnds, similarBraceEnds, freeMitres, similarMitres, PARAM_LABELS, PARAM_HELP, PARAM_CHOICES, dg1Row, isBeamEnd } from './connections.js';
 import { STAIR_DEFAULTS, stairGeometry } from './stair.js';
 import { barLabel, bendingSchedule, scheduleTable, FOOTING_DEFAULTS, shapeCode, scheduleDims } from './rebar.js';
@@ -64,7 +65,8 @@ import { mountMyObjects } from './myobjects/my-objects.js';   // 0.12 PO.3: My o
 import { objectPicture } from './object-picture.js';   // 0.12 PO.3: a Library object's plan as a reference picture
 import { mountViewCube, mountAxisIcon } from './viewcube.js';
 import { t as tr, has as hasKey } from './i18n.js';   // t() of the language files, named tr here: t is a common local name in this file
-import { catalog as langCatalog } from './i18n.js';
+import { lazyStrings as langStrings } from './i18n.js';
+let langStringsOnce = null;   // one proxy, so the problem templates are built once (problems-detailcraft.js caches on identity)
 import { dcProblems, anchorOf } from './problems-detailcraft.js';   // 0.7.1 → 0.8: the shell's Problems (docs/0.8-PROBLEMS-SPEC.md)
 import { selectAssemblyKey } from './manafe3/select-assembly-ui.js';   // Manafe3 (changed file, F1 follow-up 2026-12-03): the A key
 import { f1Problems } from './manafe3/f1-outputs.js';   // Manafe3 (F1 step 6): the detailing entries (their own Problems source)
@@ -77,6 +79,7 @@ import { constructability } from './constructability.js';   // 0.8 EG.43: constr
 import { mountDetailIssues } from './issues-detail.js';   // 0.10 BK.48 (bk-r3-stages-10): the shared issue history: DetailCraft's sheet issues, records against them
 import { mountSupply } from './supply-ui.js';   // 0.8 round 3, EG.51: the Supply tab (supplier stock and lead times against the cut list's bars)
 import { mountFraming } from './framing-ui.js';   // 0.8 EG.6: the Framing tab (timber / light-gauge panels, cut lists, shop drawings)
+import { mountCorbel } from './corbel-ui.js';   // MW.1055: the Corbels tab
 import { mountFoundation } from './foundation-ui.js';   // 0.8 EG.5: the Foundation tab (footing design checks)
 import { mountCongestion } from './congestion-ui.js';   // 0.8 EG.74: the Congestion tab (rebar heat map per footing)
 import { lapPlace } from './rc/laps.js';
@@ -93,16 +96,19 @@ import { mountMitre } from './mitre-ui.js';
 import { mountXf } from './xf-ui.js';
 import { mountClipboard } from './clipboard-ui.js';
 import { mountDrawings } from './drawings-ui.js';
-import { mountIfcImport } from './ifc-import-ui.js';
+// 0.15 PERF.51: ifc-import-ui.js (and ifc-import.js, 47 KB) is read on the first IFC file opened, not at start
 import { mountFootingStair } from './footing-stair-ui.js';
 import { mountClash } from './clash-ui.js';
 import { mountReportPanel } from './report-panel-ui.js';
 import { mountConnProps } from './conn-props-ui.js';
+import { mountPrepUi } from './prep-ui.js';   // FX.1153 / FX.1154: weld edge preparation and cone holes
+import { mountWelds } from './weld-ui.js';   // MW.659: the Welds tab, class and treatment, spot welds
 import { mountMemberProps } from './member-props-ui.js';
 import { mountManyProps } from './many-props-ui.js';
 import { mountToolOptions } from './tool-options-ui.js';
 import { mountConnAdd } from './conn-add-ui.js';
 import { mountPlace } from './place-ui.js';
+import { mountFreeUi } from './free-ui.js';   // FX.852: single bolts and single welds placed freely
 import { mountPlateUi } from './plate-ui.js';   // FX.852: plates by their outline, the tapered beam, welded assemblies
 import { mountReportsSplitter } from './reports-splitter.js';   // 0.15 FX.1115
 import { mountPlant } from './plant-ui.js';   // 0.13 FX.745: Place > Plant steel
@@ -116,7 +122,7 @@ const kg = (v) => v.toFixed(1);
 
 async function start(root) {
   // PERF.71 round two (perf-finish-11 code): the closure's mutable state in one object (tools/perf/main-state.mjs); was one `let` each
-  const ST = { mine: undefined, model: undefined, built: undefined, marks: undefined, schedule: undefined, tool: undefined, sel: undefined, multi: undefined, pickReady: undefined, pickLast: undefined, pickGuids: undefined, shellMount: undefined, pasteClip: undefined, moveRefs: undefined, curPhase: undefined, pending: undefined, viewMode: undefined, reportTab: undefined, idsUi: undefined, frameProblems: undefined, frameProblemsSet: undefined, problemsSync: undefined, breakSet: undefined, breakProblems: undefined, consSet: undefined, consTimer: undefined, consCache: undefined, supply: undefined, supplySet: undefined, framing: undefined, frmSet: undefined, foundation: undefined, fndSet: undefined, congestion: undefined, congSet: undefined, rcUi: undefined, rcSet: undefined, ifaceSet: undefined, rcb: undefined, autopilot: undefined, erection: undefined, extraProblems: undefined, extraSet: undefined, autoProblems: undefined, autoSet: undefined, analysis: undefined, workspace: undefined, view: undefined, viewCube: undefined, axisIcon: undefined, cubeOpts: undefined, cornerShown: undefined, settings: undefined, buildVer: undefined, clip: undefined, clipRaw: undefined, fid: undefined, saveTarget: undefined, leaving: undefined, clashRes: undefined, clashTol: undefined, dwgSet: undefined, lastFocus: undefined, copyPending: undefined, guidMap: undefined, guidBuilt: undefined, guidName: undefined };
+  const ST = { mine: undefined, model: undefined, built: undefined, marks: undefined, schedule: undefined, tool: undefined, sel: undefined, multi: undefined, pickReady: undefined, pickLast: undefined, pickGuids: undefined, shellMount: undefined, pasteClip: undefined, moveRefs: undefined, curPhase: undefined, pending: undefined, viewMode: undefined, reportTab: undefined, idsUi: undefined, frameProblems: undefined, frameProblemsSet: undefined, problemsSync: undefined, breakSet: undefined, breakProblems: undefined, consSet: undefined, consTimer: undefined, consCache: undefined, supply: undefined, supplySet: undefined, framing: undefined, frmSet: undefined, foundation: undefined, fndSet: undefined, corbel: undefined, cbSet: undefined, congestion: undefined, congSet: undefined, rcUi: undefined, rcSet: undefined, ifaceSet: undefined, rcb: undefined, autopilot: undefined, erection: undefined, extraProblems: undefined, extraSet: undefined, autoProblems: undefined, autoSet: undefined, analysis: undefined, workspace: undefined, view: undefined, viewCube: undefined, axisIcon: undefined, cubeOpts: undefined, cornerShown: undefined, settings: undefined, buildVer: undefined, clip: undefined, clipRaw: undefined, fid: undefined, saveTarget: undefined, leaving: undefined, clashRes: undefined, clashTol: undefined, dwgSet: undefined, lastFocus: undefined, copyPending: undefined, guidMap: undefined, guidBuilt: undefined, guidName: undefined };
   const $ = (s) => root.querySelector(s);
   const ui = {
     tools: $('.dc-tools'), file: $('[data-file]'), name: $('[data-model-name]'),
@@ -132,7 +138,7 @@ async function start(root) {
     node: $('[data-node]'), status: $('[data-status]'), counts: $('[data-counts]'),
     dwg: $('[data-dwg]'), dwgSheet: $('[data-dwg-sheet]'), dwgCanvas: $('[data-dwg-canvas]'), dwgNote: $('[data-dwg-note]'),
     dwgOne: $('[data-dwg-one]'), dwgAll: $('[data-dwg-all]'), dwgClose: $('[data-dwg-close]'),
-    dwgPaper: $('[data-dwg-paper]'), shopPaper: $('[data-shop-paper]'), dwgFormat: $('[data-dwg-format]'),
+    dwgPaper: $('[data-dwg-paper]'), shopPaper: $('[data-shop-paper]'), dwgFormat: $('[data-dwg-format]'), dwgLayers: $('[data-dwg-layers]'),
     dwgOneLabel: $('[data-dwg-one-label]'), dwgAllLabel: $('[data-dwg-all-label]'),
     issueStatus: $('[data-issue-status]'), issueNote: $('[data-issue-note]'), issueOne: $('[data-issue-one]'), issueAll: $('[data-issue-all]'),
   };
@@ -142,7 +148,7 @@ async function start(root) {
   const PROPS_BY_KIND = {
     member: (body) => { const m = ST.model.member(ST.sel.id); ui.propsH.textContent = typeName(m.type) + (ST.marks.partMark.get(m.id) ? ' ' + ST.marks.partMark.get(m.id) : ''); body.push(...memberProps(m)); },
     conn: (body) => { const c = ST.model.connection(ST.sel.id); ui.propsH.textContent = tr('app.props.' + c.type); body.push(...connProps(c)); },
-    stair: (body) => { const x = ST.model.stair(ST.sel.id); ui.propsH.textContent = tr('app.props.stair', { mark: (ST.marks.asmMark.get(x.id + '.stringerL') || ST.marks.asmMark.get(x.id + '.f1stringerL') || '') }); body.push(...stairProps(x)); },
+    stair: (body) => { const x = ST.model.stair(ST.sel.id); ui.propsH.textContent = tr('app.props.stair', { mark: (ST.marks.asmMark.get(x.id + '.stringerL') || ST.marks.asmMark.get(x.id + '.f1stringerL') || '') }); body.push(...stairProps(x), ...(ST.welds?.assemblyBlocks(ST.built.parts.filter((p) => p.stair === x.id).map((p) => p.id)) || [])); },
     picture: (body) => { const p = ST.model.picture(ST.sel.id); ui.propsH.textContent = tr('pic.props'); body.push(...pictureProps(p)); },
     footing: (body) => { const f = ST.model.footing(ST.sel.id); ui.propsH.textContent = tr('app.props.footing', { mark: ST.marks.footingMark.get(f.id) || '' }); body.push(...footingProps(f)); },
     rc: (body) => { const x = ST.model.state.rc.elements.find((q) => q.id === ST.sel.id); ui.propsH.textContent = ST.rcb.labels.get(x.id) || tr('rc.kind.' + x.kind); body.push(...ST.rcUi.props(x)); },
@@ -203,6 +209,8 @@ async function start(root) {
   ST.framing = null;
   ST.frmSet = null;
   ST.foundation = null;
+  ST.corbel = null;
+  ST.cbSet = null;
   ST.fndSet = null;
   ST.congestion = null;
   ST.congSet = null;
@@ -234,8 +242,13 @@ async function start(root) {
     get renderProps() { return renderProps; }, get setSelection() { return setSelection; }, get setView() { return setView; },
     get field() { return field; }, get numIn() { return numIn; }, get selectIn() { return selectIn; }, get materialOptions() { return materialOptions; },
   });
+  const freeUi = mountFreeUi({
+    ST, opts, print, edit, plateUi,
+    get renderProps() { return renderProps; },
+    get field() { return field; }, get numIn() { return numIn; }, get selectIn() { return selectIn; },
+  });
   const { placeAt, placeLine } = mountPlace({
-    ST, opts, print, edit, setTool, plateUi,
+    ST, opts, print, edit, setTool, plateUi, freeUi,
     get runXf() { return runXf; },
     get pasteClipAt() { return pasteClipAt; },
     get mm() { return mm; },
@@ -361,7 +374,7 @@ async function start(root) {
 
   // ---- settings (Settings › DetailCraft, settings.inc; conveniences for this viewer, kept in this browser) ----
   const SET_KEY = 'detailcraft.settings';
-  const SET_DEFAULTS = { steel: 'us', offset: [6000, 0, 0], conns: true, bolts: true, bars3d: 'show', corner: 'cube', paper: DEFAULT_PAPER, kiss: 'auto', barNames: 'imperial', shapeCodes: 'dc', dragSel: 'rect', nest: { stock: [6000, 12000], kerf: 3, trim: 0, keep: 500 } };
+  const SET_DEFAULTS = { steel: 'us', offset: [6000, 0, 0], conns: true, bolts: true, bars3d: 'show', corner: 'cube', paper: DEFAULT_PAPER, cadLayers: 'dc', kiss: 'auto', barNames: 'imperial', shapeCodes: 'dc', dragSel: 'rect', nest: { stock: [6000, 12000], kerf: 3, trim: 0, keep: 500 } };
   const STEEL = {
     us: { beam: ['W16x26', 'A992'], column: ['W12x50', 'A992'], brace: ['HSS6x6x1/4', 'A500 Gr C'], plate: 'A36' },
     eu: { beam: ['IPE300', 'S355'], column: ['HEB200', 'S355'], brace: ['HEA160', 'S355'], plate: 'S355' },
@@ -379,12 +392,14 @@ async function start(root) {
         if (['show', 'soft', 'hide'].includes(v.bars3d)) out.bars3d = v.bars3d;   // FX.1116
         if (['cube', 'axes', 'none'].includes(v.corner)) out.corner = v.corner;
         if (PAPER_KEYS.includes(v.paper)) out.paper = v.paper;
+        if (['dc', 'ncs'].includes(v.cadLayers)) out.cadLayers = v.cadLayers;
         if (['auto', 'imperial', 'metric'].includes(v.kiss)) out.kiss = v.kiss;
         if (['rect', 'lasso'].includes(v.dragSel)) out.dragSel = v.dragSel;
         if (v.nest && typeof v.nest === 'object') {
           const st = (Array.isArray(v.nest.stock) ? v.nest.stock : []).map(Number).filter((x) => x >= 100 && x <= 30000).slice(0, 8);
           const nb = (x, lo, hi, d) => (Number.isFinite(Number(x)) && Number(x) >= lo && Number(x) <= hi ? Number(x) : d);
-          out.nest = { stock: st.length ? st : [6000, 12000], kerf: nb(v.nest.kerf, 0, 20, 3), trim: nb(v.nest.trim, 0, 500, 0), keep: nb(v.nest.keep, 0, 30000, 500) };
+          out.nest = { stock: st.length ? st : [6000, 12000], kerf: nb(v.nest.kerf, 0, 20, 3), trim: nb(v.nest.trim, 0, 500, 0), keep: nb(v.nest.keep, 0, 30000, 500),
+            splice: v.nest.splice === true, spliceMin: nb(v.nest.spliceMin, 100, 10000, 1000), spliceNot: typeof v.nest.spliceNot === 'string' ? v.nest.spliceNot.slice(0, 200) : '' };
         }
         if (['imperial', 'metric'].includes(v.barNames)) out.barNames = v.barNames;
         if (['dc', 'aci', 'bs8666'].includes(v.shapeCodes)) out.shapeCodes = v.shapeCodes;
@@ -491,8 +506,8 @@ async function start(root) {
     ST.built = build(ST.model.state, { cache: buildCache, dirty: ST.model.dirtySince?.(ST.buildVer) ?? null });   // 0.11 PERF.36: an edit runs only the connections it touched; the model says which chunks changed since the last build
     ST.buildVer = ST.model.version;
     const perPhase = ST.model.state.numbering?.perPhase !== false;
-    ST.marks = markParts(ST.built, { perPhase });
-    ST.marks.footingMark = markFootings(ST.model.state.footings, { perPhase });
+    ST.marks = markParts(ST.built, { perPhase, kept: ST.model.state.keptMarks });
+    ST.marks.footingMark = markFootings(ST.model.state.footings, { perPhase, kept: ST.model.state.keptMarks });
     ST.rcb = rcBuild(ST.model.state);   // 0.9 RC.1: concrete elements, their bars and checks; loose bars read from a file
     ST.built.rc = ST.rcb;
     ST.schedule = mergeSchedule(bendingSchedule(ST.model.state.footings), ST.rcb);   // one bending schedule over the whole structure
@@ -510,8 +525,9 @@ async function start(root) {
     renderLeft();
     // while someone is typing or tabbing in the properties panel, redraw it once focus has settled
     if (ui.props.contains(ui.props.ownerDocument.activeElement)) setTimeout(renderProps, 0); else renderProps();   // ownerDocument: the panel may be in the panels window
+    syncSpots();
     ST.analysis?.modelChanged();
-    if (ST.extraSet) { ST.extraSet(ST.erection.problems()); ST.autoSet?.(ST.autopilot.problems()); ST.congSet?.(ST.congestion.problems()); ST.fndSet?.(ST.foundation.problems()); ST.frmSet?.(ST.framing.problems()); ST.rcSet?.(rcProblems(ST.rcb)); ST.ifaceSet?.(dcInterfaces(ST.model.state).problems); if (ST.consSet) { clearTimeout(ST.consTimer); ST.consTimer = setTimeout(() => ST.consSet?.(constructability(ST.model.state, ST.built, { cache: ST.consCache })), 400); } }   // 0.8 EG.72/73: their Problems follow the model, not the open tab
+    if (ST.extraSet) { ST.extraSet(ST.erection.problems()); ST.autoSet?.(ST.autopilot.problems()); ST.congSet?.(ST.congestion.problems()); ST.fndSet?.(ST.foundation.problems()); ST.cbSet?.(ST.corbel.problems()); ST.frmSet?.(ST.framing.problems()); ST.rcSet?.(rcProblems(ST.rcb)); ST.ifaceSet?.(dcInterfaces(ST.model.state).problems); if (ST.consSet) { clearTimeout(ST.consTimer); ST.consTimer = setTimeout(() => ST.consSet?.(constructability(ST.model.state, ST.built, { cache: ST.consCache })), 400); } }   // 0.8 EG.72/73: their Problems follow the model, not the open tab
     ST.problemsSync?.();
     ST.idsUi?.changed();   // 0.7.1 71.25: re-check the IFC export against the IDS
     renderReport();
@@ -552,6 +568,7 @@ async function start(root) {
     hiddenPhases.clear(); ST.curPhase = ST.model.state.phases?.[0]?.n || 1;
     ST.saveTarget = null;
     ST.clashRes = null;   // Manafe3 (changed file, browser check 2026-11-29): a new / opened model has no clash result (the tab count went with it)
+    ST.docFile = null;
     if (ST.view) ST.view.fitted = false;
     syncViewSelects();
     refresh();
@@ -615,6 +632,7 @@ async function start(root) {
       case 'shop': return openShop();
       case 'drawings': return openDrawings();
       case 'kiss': return exportKiss();
+      case 'weldlist': ST.reportTab = 'welds'; renderReport(); ui.report.focus(); print(tr('weld.tab.opened')); return;   // MW.659
       case 'report': ST.reportTab = 'phases'; renderReport(); ui.report.focus(); print(tr('rep.opened')); return;
       case 'fit': return ST.view?.fit();
     }
@@ -679,7 +697,7 @@ async function start(root) {
     renderProps();
     if (t === 'move') { print(tr('xf.move.from')); return; }
     if (t === 'select') { print(tr('tool.select.how')); return; }
-    const how = ['beam', 'brace', 'plate', 'column', 'footing', 'stair', 'select', 'paste', 'shape', 'taper'].includes(t) ? tr('app.tool.how.' + t) : '';
+    const how = ['beam', 'brace', 'plate', 'column', 'footing', 'stair', 'select', 'paste', 'shape', 'taper', 'bolt', 'weld'].includes(t) ? tr('app.tool.how.' + t) : '';
     print(how || '');
   }
 
@@ -850,6 +868,8 @@ async function start(root) {
   });
 
   // ---- left panel ----
+  /** MW.659: the spot weld marks of the 3D view follow the model and the shown phases. */
+  function syncSpots() { if (ST.view && ST.welds) { ST.view.spotWelds = ST.welds.marksFor(hiddenPhases); ST.view.drawOverlay(); } }
   function renderLeft() {
     const s = ST.model.state;
     const focused = ui.name.ownerDocument.activeElement;   // the panel's own document: it may be in the panels window
@@ -911,6 +931,7 @@ async function start(root) {
     // what is hidden cannot stay selected
     setSelection(selected().filter((r) => !hiddenPhases.has(r.kind === 'conn' ? connPhase(ST.model.state, ST.model.connection(r.id)) : (r.kind === 'member' ? ST.model.member(r.id) : r.kind === 'stair' ? ST.model.stair(r.id) : ST.model.footing(r.id))?.phase || 1)));
     renderPhases();
+    syncSpots();
     print(tr(on ? 'phase.shown' : 'phase.hidden', { phase: phaseName(n) }));
   }
   /** Phase select for the properties panel: puts refs (members and footings) in a phase, one undo step. */
@@ -1047,7 +1068,7 @@ async function start(root) {
     return s;
   }
   const { profileOptions, materialOptions, positionOptions, toolOptions, addByGridForm, pasteOptions, multiProps } = mountToolOptions({
-    plateUi, ST, opts, print, act, placeAt, placeLine, deleteSelection, pasteClipAt, phaseField, renderProps, field, numIn, selectIn, deepAssign,
+    plateUi, freeUi, ST, opts, print, act, placeAt, placeLine, deleteSelection, pasteClipAt, phaseField, renderProps, field, numIn, selectIn, deepAssign,
     get footingForm() { return footingForm; },
     get stairForm() { return stairForm; },
     get ROW_START() { return ROW_START; },
@@ -1131,6 +1152,8 @@ async function start(root) {
     get exportReportPdf() { return exportReportPdf; },
     get exportBending() { return exportBending; },
     get kg() { return kg; },
+    /** Keeps every mark as it is now (true), or lets all go and numbers afresh (false): one undo step. */
+    keepMarks(on) { if (edit(tr(on ? 'marks.kept.undo.keep' : 'marks.kept.undo.release'), (tx) => (on ? tx.keepMarks(keptFrom(ST.marks, ST.model.state.footings)) : tx.releaseMarks()))) print(tr(on ? 'marks.kept.done.keep' : 'marks.kept.done.release')); },
   });
   const { exportCutDxf, exportIfc, exportUsd, machinesReady, sendNc, exportNc, exportBom, exportNest, exportReport, exportReportPdf, exportKiss, exportBending } = mountExports({
     bn,   // Manafe3 (changed file, field fix 14)
@@ -1144,10 +1167,13 @@ async function start(root) {
     get settings() { return ST.settings; },
   });
   // ---- reports ----
+  ST.welds = mountWelds({ ST, print, edit, selectIn, field, download, safeName, fileHost: { openFile: (o) => fileHost.openFile(o) }, rerender: () => renderReport(), describe: (r) => describeRef(r) });   // MW.659, MW.705
+  ST.prep = mountPrepUi({ ST, print, edit, field, numIn, selectIn, download, safeName, renderProps: () => renderProps() });   // FX.1153 / FX.1154
   ST.erection = mountErection({ getModel: () => ST.model, view: () => ST.view, built: () => ST.built, marks: () => ST.marks, edit, print, download, safeName, rerender: renderReport, setProblems: (list) => { ST.extraProblems = list; ST.extraSet?.(list); } });
   window.detailcraftIssues = mountDetailIssues({ root, t: tr, model: () => ST.model, download: (data, name, type) => download(name, data, type) });   // 0.10 BK.48; tests
   ST.supply = mountSupply({ getModel: () => ST.model, edit, print, nest: nestResult, built: () => ST.built, rerender: renderReport, setProblems: (list) => ST.supplySet?.(list) });
   ST.framing = mountFraming({ getModel: () => ST.model, edit, print, download, safeName, rerender: renderReport, setProblems: (list) => ST.frmSet?.(list) });
+  ST.corbel = mountCorbel({ getModel: () => ST.model, edit, print, rerender: renderReport, setProblems: (list) => ST.cbSet?.(list) });   // MW.1055
   ST.foundation = mountFoundation({ getModel: () => ST.model, edit, print, rerender: renderReport, select, label: (id) => ST.marks?.footingMark?.get(id) || id, analysisResult: () => ST.analysis?.result || null, profileSize: (name) => { const p = getProfile(name, ST.model.state.customProfiles || []); return p ? [Math.round(p.width), Math.round(p.depth)] : null; }, setProblems: (list) => ST.fndSet?.(list) });
   // 0.9 RC.1: the Concrete tab, a concrete element's properties and the reinforcement shop drawings (rc-ui.js)
   ST.rcUi = mountRc({ getModel: () => ST.model, rb: () => ST.rcb, schedule: () => ST.schedule, edit, print, select: (ref) => { setTool('select'); select(ref); }, rerender: renderReport,
@@ -1244,6 +1270,8 @@ async function start(root) {
     const goStatus = () => window.ccAccess.follow(ui.status, { max: 240 });
     for (const f of [goAccess, goStatus]) { if (window.ccAccess) f(); else document.addEventListener('cc-access-ready', f, { once: true }); }
   }
+  // MW.1212 (lab): the open model for About > Report a problem's "Attach a copy of the open file": what Save writes now, built only at Send
+  window.ccAboutFile = { name: () => safeName() + '.detailcraft', size: () => null, bytes: () => new Blob([ST.model.toJSON()], { type: 'application/json' }) };   // i18n-ignore: a file name
   async function saveModel() {
     ST.shellMount?.beforeSave();
     const name = safeName() + '.manafe3';   // Manafe3 (changed file; user 2026-12-02): our extension (upstream DC.130 .detailcraft)
@@ -1264,6 +1292,9 @@ async function start(root) {
     }
     renderBar();
     refreshAutosave();
+    // MW.670: the start screen's picture of this file is the view as it is at this save (a browser save writes a new file)
+    if (r.target?.handle || r.path) ST.docFile = r.target;
+    if (ST.docFile && ST.view) { ST.view.renderNow(); fileHost.recentPicture(ST.docFile, ui.canvas); }
     print(r.how === 'written' ? tr('file.save.written', { file: r.path || r.name || name }) : tr('app.file.saved', { file: name }));
     return true;
   }
@@ -1342,7 +1373,7 @@ async function start(root) {
     let text;
     try { text = await file.text(); } catch (err) { print(tr('app.file.open.error', { file: file.name, error: err.message })); await refuseFile(file); return; }
     const m = new Model();
-    try { const { warnings } = m.load(text); m.takeIdBlock(); setModel(m); ST.saveTarget = file.writable ? file : null; setTool('select'); print(tr('app.file.opened', { file: file.name }) + (warnings.length ? ' ' + warnings.join(' ') : '')); }
+    try { const { warnings } = m.load(text); m.takeIdBlock(); setModel(m); ST.saveTarget = file.writable ? file : null; ST.docFile = file.handle || file.path ? file : null; setTool('select'); print(tr('app.file.opened', { file: file.name }) + (warnings.length ? ' ' + warnings.join(' ') : '')); }
     catch (err) { print(tr('app.file.open.error', { file: file.name, error: err.message })); await refuseFile(file); }
   }
   root.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); ui.drop.hidden = false; } });
@@ -1387,7 +1418,10 @@ async function start(root) {
   m3ClashCount = m3Count;   // Manafe3 (changed file, browser check 2026-11-29)
 
   /** Cut list (D24): the linear parts nested into stock lengths; the stock, kerf, trim and keep length are settings. */
-  function nestResult() { const o = ST.settings.nest; return nestBars(piecesFromMarks(ST.marks), { stock: o.stock, kerf: o.kerf, trim: o.trim, keep: o.keep }); }
+  function nestResult() {
+    const o = ST.settings.nest;
+    return nestBars(o.splice ? piecesFromMarks(ST.marks, ST.built, { keep: o.spliceNot || '' }) : piecesFromMarks(ST.marks), { stock: o.stock, kerf: o.kerf, trim: o.trim, keep: o.keep, splice: o.splice ? { min: o.spliceMin || 1000 } : null });
+  }
   function nestPanel() {
     const o = ST.settings.nest;
     const setN = (patch) => { setSetting('nest', { ...ST.settings.nest, ...patch }); renderReport(); };
@@ -1396,21 +1430,32 @@ async function start(root) {
     const form = el('div', { className: 'dc-props dc-nest-form' }, ...field(tr('nest.stock'), stock),
       ...field(tr('nest.kerf'), numIn(o.kerf, (v) => setN({ kerf: Math.min(20, v) }), { min: 0 })), ...field(tr('nest.trim'), numIn(o.trim, (v) => setN({ trim: Math.min(500, v) }), { min: 0 })),
       ...field(tr('nest.keep-from'), numIn(o.keep, (v) => setN({ keep: v }), { min: 0 })));
+    // shop splices: off to start; its two settings show when it is on
+    const splice = el('input', { type: 'checkbox', checked: !!o.splice, dataset: { nestSplice: '' }, onchange: () => setN({ splice: splice.checked }) });
+    form.append(...field(tr('nest.splice'), splice));
+    if (o.splice) {
+      const not = el('input', { type: 'text', className: 'dc-input', value: o.spliceNot || '', dataset: { nestSpliceNot: '' }, size: 18, placeholder: 'L* HSS6x6x1/4 br3', onchange: () => setN({ spliceNot: not.value.slice(0, 200) }) });
+      form.append(...field(tr('nest.splice.min'), numIn(o.spliceMin || 1000, (v) => setN({ spliceMin: Math.max(100, Math.min(10000, v)) }), { min: 100 })), ...field(tr('nest.splice.not'), not));
+    }
     const res = nestResult(), T = cutListTables(res);
     const out = [el('div', { className: 'dc-rep-head' }, el('h3', {}, tr('nest.title', { bars: res.totals.bars, waste: (res.totals.waste * 100).toFixed(1) })),
       el('button', { type: 'button', className: 'dc-linkbtn', dataset: { nestCsv: '' }, onclick: exportNest }, tr('app.rep.csv'))), form];
     const plates = plateCutTable(ST.built, ST.marks);   // FX.852
     const plateBlock = plates.length ? [el('div', { className: 'dc-rep-head' }, el('h3', {}, tr('nest.plates'))), table(plates, [1, 3, 4, 6, 7, 8, 9]), el('p', { className: 'dc-note' }, tr('nest.plates.note'))] : [];
     if (!res.groups.length) { out.push(el('p', { className: 'dc-note' }, tr('nest.none')), ...plateBlock); return out; }
-    out.push(table(T.summary, [2, 4, 5, 6]), el('div', { className: 'dc-rep-head' }, el('h3', {}, tr('nest.bars'))), table(T.bars, [1, 2, 4]), el('p', { className: 'dc-note' }, tr('nest.note')), ...plateBlock);
+    out.push(table(T.summary, [2, 4, 5, 6]), el('div', { className: 'dc-rep-head' }, el('h3', {}, tr('nest.bars'))), table(T.bars, [1, 2, 4]), el('p', { className: 'dc-note' }, tr('nest.note')),
+      ...(T.splices.length ? [el('div', { className: 'dc-rep-head' }, el('h3', {}, tr('nest.splices', { n: res.totals.splices }))), table(T.splices, [1, 3]), el('p', { className: 'dc-note' }, tr('nest.splices.note'))] : []), ...plateBlock);
     return out;
   }
 
-
-  const { openIfc } = mountIfcImport({
-    print, setModel, setTool, table, confirmDiscard, bytesOf, restoreFocus, root,
-    get lastFocus() { return ST.lastFocus; }, set lastFocus(v) { ST.lastFocus = v; },
-  });
+  let ifcImp = null;   // 0.15 PERF.51: mounted on the first IFC file (the module is read then), once
+  const openIfc = async (file) => {
+    ifcImp ||= (await import('./ifc-import-ui.js')).mountIfcImport({
+      print, setModel, setTool, table, confirmDiscard, bytesOf, restoreFocus, root,
+      get lastFocus() { return ST.lastFocus; }, set lastFocus(v) { ST.lastFocus = v; },
+    });
+    return ifcImp.openIfc(file);
+  };
 
   // ---- drawings dialog: GA plans and elevations + assembly drawings, made from the model on every open ----
   ST.dwgSet = null;
@@ -1520,6 +1565,7 @@ async function start(root) {
     get autopilot() { return ST.autopilot; },
     get congestion() { return ST.congestion; },
     get foundation() { return ST.foundation; },
+    get corbel() { return ST.corbel; },
     get framing() { return ST.framing; },
     get rc() { return ST.rcUi; }, get rcBuild() { return ST.rcb; },   // 0.9 RC.1 (tests)   // 0.8 EG.6 (tests)   // 0.8 EG.5 (tests)   // 0.8 EG.74 (tests)   // 0.8 EG.73 (tests)
   };
@@ -1627,7 +1673,7 @@ async function start(root) {
       // Manafe3 (changed file, MANAFE3-CHANGES.md; F1 step 6): the F1 detailing entries as their own source, never in built.problems
       const f1Src = P.source({ id: 'manafe3.f1', kind: 'check', label: 'Manafe3 detailing (F1)' });   // i18n-ignore: Manafe3 words
       ST.problemsSync = () => {
-        src.set(dcProblems(ST.built, ST.model.state, { strings: langCatalog().strings, labelOf: label }));
+        src.set(dcProblems(ST.built, ST.model.state, { strings: (langStringsOnce ||= langStrings()), labelOf: label }));
         f1Src.set(f1Problems(ST.model.state, ST.built, ST.marks).map((p) => ({ ...p, source: { name: 'manafe3.f1' }, about: p.about.map((r) => ({ ...r, label: label(r) })) })));
         P.store.loadAccepted(ST.model.state.problems?.accepted || []);
       };
@@ -1672,6 +1718,9 @@ async function start(root) {
       const fndSrc = P.source({ id: 'detailcraft.foundation', kind: 'engine', label: tr('problems.src.foundation') });
       ST.fndSet = (list) => fndSrc.set(list);
       ST.fndSet(ST.foundation.problems());
+      const cbSrc = P.source({ id: 'detailcraft.corbel', kind: 'engine', label: tr('problems.src.corbel') });   // MW.1055
+      ST.cbSet = (list) => cbSrc.set(list);
+      ST.cbSet(ST.corbel.problems());
       const brkSrc = P.source({ id: 'detailcraft.breakit', kind: 'engine', label: tr('problems.src.breakit') });
       ST.breakSet = (list) => brkSrc.set(list);
       ST.breakSet(ST.breakProblems);

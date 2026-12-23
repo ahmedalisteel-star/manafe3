@@ -58,6 +58,15 @@ export function readConnect(file) {
   } catch { return null; }
 }
 
+/** Why readConnect found nothing, in words a person can act on (shown by studio_status; the token is never printed). */
+export function connectProblem(file) {
+  let raw;
+  try { raw = fs.readFileSync(file, 'utf8'); } catch (e) { return 'the file ' + file + ' is not there' + (e && e.code && e.code !== 'ENOENT' ? ' (' + e.code + ')' : '') + '. Studio writes it only while an app window takes assistants, which is off until you switch it on: open an app from Studio, then Settings, the tab with the app\'s name, Assistants, turn on "Let AI assistants and scripts use" that app, and keep the window open. If that is already done, this program may be looking in a different user folder than Studio'; }
+  let j; try { j = JSON.parse(raw); } catch { return 'the file ' + file + ' is not readable (not JSON)'; }
+  if (!j || typeof j.url !== 'string' || typeof j.token !== 'string') return 'the file ' + file + ' has no address or token';
+  return 'the address in ' + file + ' is not Studio\'s local one (http://127.0.0.1:<port>/mcp)';
+}
+
 const ascii = (v) => (/^[\x21-\x7e]([\x20-\x7e]*[\x21-\x7e])?$/.test(v) && !/^=\?base64\?.*\?=$/.test(v) ? v : '=?base64?' + Buffer.from(v, 'utf8').toString('base64') + '?=');
 
 /** Methods that change nothing in Studio: safe to send again when Studio could not answer. */
@@ -71,7 +80,7 @@ export function studioBusy(a) {
 }
 
 export function runBridge({ input, output, log = () => {}, read = () => readConnect(connectFile()), doFetch = globalThis.fetch, pollMs = 3000, version = BRIDGE_VERSION, retryMs = [500, 1500, 3000], watchMs = 5000 } = {}) {
-  let sessionId = null, initParams = null, wasUp = null, closed = false;
+  let sessionId = null, initParams = null, wasUp = null, closed = false, why = '';   // why: what the last check found, for studio_status
   const flights = new Map();   // AC.24: request id → { ac, cancelled } while the bridge waits for Studio's answer
   const write = (msg) => { if (msg && !closed) output.write(JSON.stringify(msg) + '\n'); };
   const err = (id, code, message, data) => (id === undefined ? null : { jsonrpc: '2.0', id, error: { code, message, ...(data !== undefined ? { data } : {}) } });
@@ -79,7 +88,7 @@ export function runBridge({ input, output, log = () => {}, read = () => readConn
   const wrapModern = (m, result) => (isModern(m) ? { resultType: 'complete', ...result, _meta: { 'io.modelcontextprotocol/serverInfo': { name: 'cadcraft-bridge', version } } } : result);
   const reply = (m, result) => (m.id === undefined ? null : { jsonrpc: '2.0', id: m.id, result: wrapModern(m, result) });
 
-  const DOWN = 'CadCraft Studio is not running. Open CadCraft Studio (it starts the connection), then ask again.';
+  const DOWN = 'CadCraft Studio is not running, or no open CadCraft app takes assistants. Open CadCraft Studio, open an app from it, turn on Settings, Assistants in that app (off by default), keep it open, then ask again.';
   const downTool = { name: 'studio_status', title: 'Is CadCraft Studio running?', description: 'Says whether CadCraft Studio is running. The CadCraft tools appear here when it is open.', inputSchema: { type: 'object', properties: {}, additionalProperties: false }, annotations: { readOnlyHint: true } };
   function offline(m) {
     switch (m.method) {
@@ -88,8 +97,8 @@ export function runBridge({ input, output, log = () => {}, read = () => readConn
       case 'ping': return reply(m, {});
       case 'tools/list': return reply(m, { tools: [downTool], ...(isModern(m) ? { ttlMs: 2000, cacheScope: 'private' } : {}) });
       case 'tools/call': {
-        const text = DOWN;
-        return reply(m, { content: [{ type: 'text', text }], ...(m.params && m.params.name === 'studio_status' ? { structuredContent: { running: false } } : { structuredContent: { isError: true, error: { code: 'not_open', message: DOWN, next: ['Open CadCraft Studio, then call tools/list again.'], retry: 'after_change' } }, isError: true }) });
+        const text = m.params && m.params.name === 'studio_status' && why ? DOWN + ' Check: ' + why + '.' : DOWN;
+        return reply(m, { content: [{ type: 'text', text }], ...(m.params && m.params.name === 'studio_status' ? { structuredContent: { running: false, ...(why ? { reason: why } : {}) } } : { structuredContent: { isError: true, error: { code: 'not_open', message: DOWN, next: ['Open CadCraft Studio, open an app, turn on Settings, Assistants in it, then call tools/list again.'], retry: 'after_change' } }, isError: true }) });
       }
       default: return m.id === undefined ? null : err(m.id, -32601, 'Method not found: ' + m.method);
     }
@@ -124,7 +133,12 @@ export function runBridge({ input, output, log = () => {}, read = () => readConn
     if (m.method === 'initialize' && sid) { sessionId = sid; initParams = m.params; }
     if (res.status === 400 && !meta && !retried && initParams && m.method !== 'initialize') {   // a Studio that lost the session says it is required
       const t = await res.text();
-      if (/Mcp-Session-Id is required/.test(t)) { sessionId = null; await openSession(c, signal); return post(c, m, true, signal); }
+      if (/Mcp-Session-Id is required/.test(t)) {
+        sessionId = null;
+        const re = await openSession(c, signal);
+        if (!sessionId) return m.id === undefined ? null : (re && re.error ? { ...re, id: m.id } : err(m.id, -32603, 'Studio could not open a session: Internal error'));   // FX.983: no session: say so (the plain busy text), never send it out again to get the same refusal
+        return post(c, m, true, signal);
+      }
       try { return JSON.parse(t); } catch { return m.id === undefined ? null : err(m.id, -32603, 'Studio answered with something that is not JSON (HTTP 400).'); }
     }
     if (res.status === 202) return null;
@@ -132,6 +146,7 @@ export function runBridge({ input, output, log = () => {}, read = () => readConn
       sessionId = null;
       const re = await post(c, { jsonrpc: '2.0', id: 'bridge-reinit', method: 'initialize', params: initParams }, false, signal);
       if (re && re.result) { await post(c, { jsonrpc: '2.0', method: 'notifications/initialized' }, true, signal); return post(c, m, true, signal); }
+      if (m.id !== undefined) return re && re.error ? { ...re, id: m.id } : err(m.id, -32603, 'Studio could not open a session: Internal error');   // FX.983: Studio is busy: the busy text, not the same refusal
     }
     const type = String(res.headers.get('content-type') || '');
     if (/text\/event-stream/.test(type)) {   // AC.24: Studio 0.13 streams a call that reports progress: each note goes to the AI app as it comes; the last JSON message with an id is the answer
@@ -164,7 +179,7 @@ export function runBridge({ input, output, log = () => {}, read = () => readConn
     if (!m || typeof m !== 'object' || Array.isArray(m)) return err(null, -32600, 'Invalid request');
     if (m.method === 'initialize') { watchWanted = true; if (!isModern(m) && m.params) { initParams = m.params; sessionId = null; } }   // a legacy client that was told listChanged: true; what it said is kept even while Studio is away
     const c = read();
-    if (!c) { if (wasUp !== false) { wasUp = false; poll(); } return offline(m); }
+    if (!c) { try { why = connectProblem(connectFile()); } catch { why = 'its address file could not be read'; } if (wasUp !== false) { wasUp = false; poll(); } return offline(m); }
     const gone = () => !!(flight && flight.cancelled);
     try {
       let a = await post(c, m, false, flight ? flight.ac.signal : undefined);
@@ -187,6 +202,7 @@ export function runBridge({ input, output, log = () => {}, read = () => readConn
     } catch (e) {
       if (gone()) return null;   // the AI app cancelled: Studio is not down
       log('hub unreachable: ' + (e && e.message));
+      why = 'Studio\'s address file was found (' + c.url.replace(/^http:\/\//, '') + ') but nothing answered there: ' + String((e && (e.cause && e.cause.code || e.message)) || 'no answer') + '. Studio may still be starting, or a firewall blocks local connections';
       if (wasUp !== false) { wasUp = false; poll(); }
       return offline(m);
     }

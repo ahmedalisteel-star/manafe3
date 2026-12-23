@@ -27,7 +27,7 @@ This is what changed in Manafe3 in Manafe3 Desktop 0.11, compared with 0.10. The
 
 - The Zeman XML was refused by ProFit3D: line 2 must be the "File written … by Zeman Export Tool" comment.
 - Foundation checks showed {placeholders} when a value was missing or a check was skipped, and a footing shear Vy shifted the soil pressure the wrong way. See [Foundation checks](topic:foundation-checks).
-- Studio Live: Manafe3 windows in one session end on the same model again.
+- TeamWork: Manafe3 windows in one session end on the same model again.
 
 ## In every app
 

@@ -357,18 +357,18 @@ fs.mkdirSync(ncDir, { recursive: true });
   fs.writeFileSync(path.join(ncDir, 'p1.nc1'), txt);
   fs.writeFileSync(path.join(ncDir, 'p2.nc1'), st);
   // the steel-files add-on's own engine reads the radii: the same area means the arcs turn the right way
-  // Manafe3 (changed file, 0.14.2 merge): the add-on is not in this repository (nor in upstream's detailcraft repo): skipped, said so
-  if (!fs.existsSync(path.join(ROOT, 'addons/steel-files/nc1.js'))) console.log('SKIP steel-files add-on cross-read: the add-on is not in this checkout');
+  const steel = path.join(ROOT, 'addons/steel-files');
+  if (!fs.existsSync(steel)) console.log('  (the steel-files add-on is not here: skipped)');
   else {
-  const { loadNc1 } = await import(pathToFileURL(path.join(ROOT, 'addons/steel-files/nc1.js')).href);
-  const { toDetail } = await import(pathToFileURL(path.join(ROOT, 'addons/steel-files/detail.js')).href);
-  const engine = await loadNc1(fs.readFileSync(path.join(ROOT, 'addons/steel-files/engine/ccnc1.wasm')));
-  const read = engine.read(new TextEncoder().encode(st));
-  const got = toDetail(read, 'p2.nc1');
-  const imp = Md.modelFromImport({ ...got, notes: ['keep me', 'contour'], members: got.members.map((q) => ({ ...q, ...(q.contourKey ? { contourNote: 'contour' } : {}) })) });
-  const q = world(imp.model.state).b.parts[0];
-  ok(q.outline && near(P.outlineArea(q.outline), P.outlineArea(s.outline), 2) && P.canonicalPlate(q.outline, q.holes).sig === P.canonicalPlate(s.outline, s.holes).sig, 'steel-files engine → DetailCraft: the same outline, arcs, cutouts and holes', JSON.stringify([q.outline, got.notes]));
-  ok(JSON.stringify(imp.notes) === JSON.stringify(['keep me']), 'the "outline is not a rectangle" note is dropped when the contour came in');
+    const { loadNc1 } = await import(pathToFileURL(path.join(steel, 'nc1.js')).href);
+    const { toDetail } = await import(pathToFileURL(path.join(steel, 'detail.js')).href);
+    const engine = await loadNc1(fs.readFileSync(path.join(steel, 'engine/ccnc1.wasm')));
+    const read = engine.read(new TextEncoder().encode(st));
+    const got = toDetail(read, 'p2.nc1');
+    const imp = Md.modelFromImport({ ...got, notes: ['keep me', 'contour'], members: got.members.map((q) => ({ ...q, ...(q.contourKey ? { contourNote: 'contour' } : {}) })) });
+    const q = world(imp.model.state).b.parts[0];
+    ok(q.outline && near(P.outlineArea(q.outline), P.outlineArea(s.outline), 2) && P.canonicalPlate(q.outline, q.holes).sig === P.canonicalPlate(s.outline, s.holes).sig, 'steel-files engine → DetailCraft: the same outline, arcs, cutouts and holes', JSON.stringify([q.outline, got.notes]));
+    ok(JSON.stringify(imp.notes) === JSON.stringify(['keep me']), 'the "outline is not a rectangle" note is dropped when the contour came in');
   }
   const bin = path.join(ROOT, 'tools/detailcraft-test/dstv/bin');
   const net = path.join(bin, 'dstvnet/dstvnet-runner'), rsr = path.join(bin, 'dstv-rs');
@@ -465,6 +465,38 @@ section('Drawings');
   const { bytes } = await toPdf(all, { title: 'fx852' });
   fs.writeFileSync(path.join(OUT, 'fx852-drawings.pdf'), bytes);
   ok(bytes.length > 2000, 'PDF written (' + all.length + ' sheets)');
+}
+
+section('Free single bolts and spot welds (free-ui.js model side)');
+{
+  const Wl = await load('weld-list.js');
+  const m = empty();
+  m.change('plate', (tx) => addTrap(tx));
+  const { b: b0 } = world(m.state);
+  const ids = [];
+  m.change('bolts', (tx) => { ids.push(tx.addBolt({ d: 16, length: 50, grade: '8.8', kind: 'BOLT', head: [500, 0, 0], axis: [0, 0, 2], phase: 1 })); ids.push(tx.addBolt({ d: 24, length: 400, grade: '4.6', kind: 'ANCHORBOLT', head: [100, 10, 0], axis: [0, 0, -1], phase: 1 })); });
+  ok(m.state.bolts.length === 2 && m.state.bolts[0].axis.join() === '0,0,1' && ids[0] !== ids[1], 'two loose bolts: axis normalized, ids unique');
+  ok(throws(() => m.change('bad', (tx) => tx.addBolt({ d: 16, length: 50, head: [0, 0, 0], axis: [0, 0, 0] })), /./), 'a bolt with no direction is refused and nothing is added');
+  ok(m.state.bolts.length === 2, 'the refused bolt left the model as it was');
+  const { b } = world(m.state);
+  ok(b.bolts.filter((x) => x.loose).length === 2 && b.parts.length === b0.parts.length, 'the build lists both loose bolts and no extra part');
+  ok(exportIfc(m.state).split('\n').filter((l) => /IFCMECHANICALFASTENER\(/i.test(l)).length === 2, 'the IFC export carries both bolts');
+  m.undo();
+  ok(m.state.bolts.length === 0, 'one undo step takes the whole batch away');
+  m.redo();
+  m.change('remove', (tx) => tx.removeBolts([ids[0]]));
+  ok(m.state.bolts.length === 1 && m.state.bolts[0].id === ids[1], 'one bolt removed by id');
+  // a spot weld goes to the face of the nearest plate within the tolerance
+  const shapes = Wl.plateShapes(b.parts);
+  const hit = Wl.snapPoint(shapes, [500, 20, 2], 5);
+  ok(hit && hit.on === b.parts[0].id && near(Math.abs(hit.p[2]), 6, 1e-6), 'a point 4 mm off the plate snaps onto its face (6 mm from the middle)', JSON.stringify(hit));
+  ok(Wl.snapPoint(shapes, [500, 20, 60], 5) === null && Wl.snapPoint(shapes, [5000, 5000, 0], 5) === null, 'a point farther than the tolerance finds no plate');
+  m.change('weld', (tx) => tx.addSpotWelds([{ p: hit.p, on: hit.on, d: 8 }]));
+  ok(m.state.spotWelds.length === 1 && m.state.spotWelds[0].d === 8, 'the spot weld is stored with its plate and diameter');
+  const rows = Wl.weldRows(m.state, world(m.state).b, world(m.state).m);
+  ok(rows.some((r) => r.kind === 'spot'), 'the weld list shows it as a spot weld');
+  const back = Md.readModel(m.toJSON()), st = back.model ? back.model.state : back.state;
+  ok(st.bolts.length === 1 && st.spotWelds.length === 1, 'a saved file reads back with the bolt and the weld');
 }
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed' + (opt('--out') ? '  (files in ' + OUT + ')' : ''));

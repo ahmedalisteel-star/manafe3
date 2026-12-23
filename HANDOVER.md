@@ -113,6 +113,9 @@ Record: `docs/reports/test-speedup.md`, `docs/reports/f2-prep.md`.
   end, on the flange face as the app builds it, welded into the host assembly, NOT DESIGNED; building1 clashes 378 -> 72
   (0 shown). Next: DetailCraft 0.16.0 (22 Dec) review and merge on the branch, then D5/D7 wind-column top clip, weld rows,
   item 19, marks, F3.
+  **2026-12-23 (cloud, same branch), DetailCraft 0.16.0 merged:** docs/reports/detailcraft-0.16.md. No weight, mark or bolt
+  changed. Two faults found on the printed column sheet and fixed: NaN paint area, notes over the title block. On each PC run
+  `npm run fetch-vendor` once (new fonts). Next: D5/D7 clip, weld rows, item 19, marks check, F3, item 14.
 - **F3 note (#12, user 2026-12-08):** the built-up assembly sheet must draw the tapered web and the stepped column top.
 - **Proved detailing-only:** the Design result (`check_building`, building1-sized) with the K1 / K2 detail on the generator
   output equals the plain run byte for byte (`test_design_result_identical_with_knee_detail`, negative control included).

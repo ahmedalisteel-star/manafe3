@@ -258,6 +258,30 @@ ok(!built.problems.some((p) => p.hard), 'no hard build problem', built.problems.
   ok(pv.length === 1 && pv[0].kind === 'assembly' && pv[0].items.some((it) => it.k === 'text' && it.s === M3_PREVIEW_STAMP), 'one preview assembly sheet (F2-CA), stamped NOT FOR ISSUE', set.sheets.map((s) => s.title).slice(-3));
   ok(set.builtUpLeftOut.length > 0 && set.sheets.filter((s) => s.kind === 'assembly' && /PREVIEW/.test(s.title)).length === 1, 'every other built-up assembly still left out');
 }
+// 0.16 merge (2026-12-23): the paint column and the notes block, read off the sheet the user gets (the title block with the job's fields)
+{
+  const { paintArea } = await mod('report.js');
+  (await mod('i18n.js')).init({ locale: 'en', strings: JSON.parse(fs.readFileSync(path.join(APP, 'lang/en.json'), 'utf8')) });   // the words as printed: note lengths and one note per hole size
+  const marks = markParts(built);
+  const pv = drawingSet(st, built, marks, { date: '2026-12-08', m3: {} }).sheets.find((s) => /PREVIEW/.test(s.title));
+  const texts = pv.items.filter((it) => it.k === 'text');
+  ok(!texts.some((it) => /NaN|undefined/.test(it.s)), 'no NaN on the preview sheet (the paint column of a built-up web)', texts.filter((it) => /NaN|undefined/.test(it.s)).map((it) => it.s));
+  ok(built.parts.every((q) => Number.isFinite(paintArea(q)) && paintArea(q) > 0), 'every part has a paint surface');
+  // by hand, from the part's weight (not from its outline): a face = kg / (7850 t); the edges = 2 lengths + 2 depths within 1 %
+  const web = built.parts.find((q) => q.profile.kind === 'SPL' && q.member === col.id), t = web.profile.t / 1000;
+  const xs = web.profile.outline.map((q) => q[0]), face = web.weight / (7850 * t), edge = 2 * (Math.max(...xs) - Math.min(...xs)) / 1000 * t;
+  ok(paintArea(web) > 2 * face + edge && paintArea(web) < 2 * face + edge * 1.35, 'the web: two faces from its weight, and its edges', [paintArea(web), face, edge]);
+  // the notes over the title block (top at 69 with the job fields): this column has 7 notes and fits either way, so eleven extra
+  // hole sizes on one of its plates make a long list, like the 14 of the app's default building (UI smoke 2026-12-23: 5 ran into it)
+  const lines = (sh) => sh.items.filter((it) => it.k === 'text' && it.h === 2.1 && it.x > 120);
+  const low = (sh) => lines(sh).filter((it) => it.x > sh.w - 170 && it.y > 10 && it.y < 69);
+  const drilled = built.parts.find((q) => q.attachTo && q.member !== col.id && q.holes?.length && marks.partMark.get(q.id) && texts.some((it) => new RegExp('\\b' + marks.partMark.get(q.id) + '\\b').test(it.s) && it.h === 2.1));
+  const same = built.parts.filter((q) => q.holes?.length && marks.partMark.get(q.id) === marks.partMark.get(drilled.id)), keep = same.map((q) => q.holes);   // every instance: the sheet draws the mark's first
+  for (const q of same) q.holes = [...q.holes, ...Array.from({ length: 11 }, (_, k) => ({ ...q.holes[0], d: 30.5 + k }))];
+  const long = drawingSet(st, built, marks, { date: '2026-12-08', m3: {} }).sheets.find((s) => /PREVIEW/.test(s.title));
+  same.forEach((q, i) => { q.holes = keep[i]; });
+  ok(lines(long).length >= 14 && low(pv).length === 0 && low(long).length === 0, 'the notes stay above the title block, 7 or 18 of them', [lines(pv).length, lines(long).length, low(long).map((it) => [it.s, it.y]).slice(0, 4)]);
+}
 // the preview column need not be its mark's first instance (the UI smoke 2026-12-08: C8's first instance was m1, not F2-CA)
 {
   const marks = markParts(built), row = marks.assemblies.find((a) => a.ids.includes(col.id + '.s1.web'));

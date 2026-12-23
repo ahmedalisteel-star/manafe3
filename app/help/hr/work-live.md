@@ -1,13 +1,13 @@
 ---
-title: Zajedno detaljirajte jednu konstrukciju uz Live TeamWork
-summary: Što se mijenja u programu Manafe3 dok ste u sesiji Live TeamWork iz Manafe3 Studija: štapovi, priključci i temelji svih u jednom modelu, vlastito poništavanje i pridruživanje iz preglednika na istoj mreži.
+title: Zajedno detaljirajte jednu konstrukciju uz TeamWork
+summary: Što se mijenja u programu Manafe3 dok ste u sesiji TeamWork iz Manafe3 Studija: štapovi, priključci i temelji svih u jednom modelu, vlastito poništavanje i pridruživanje iz preglednika na istoj mreži.
 keywords: live, live teamwork, studio live, zajedno, suradnja, sesija, zajedničko dijeljenje, pridruživanje, štapovi, priključci, pokazivač, kursor, vidjeti jedni druge, imena, boja, odabir, poništavanje, domaćin
 from: 22b1de62
 ---
 
 ## Što ćete naučiti
 
-Što se događa s modelom kad više osoba istovremeno detaljira konstrukciju. Manafe3 Desktop pokreće i pridružuje se sesiji Live TeamWork (Dijeli, Pridruži se); ova stranica govori o samom modelu.
+Što se događa s modelom kad više osoba istovremeno detaljira konstrukciju. Manafe3 Desktop pokreće i pridružuje se sesiji TeamWork (Dijeli, Pridruži se); ova stranica govori o samom modelu.
 
 ## Svi rade istovremeno
 

@@ -215,7 +215,7 @@ export async function runScrewThreadTests({ ok, section, oc = null, M = null, sk
     const back = P.readPart(P.toJSON(part)).features.find((f) => f.type === 'thread');
     ok(back.size === 'M10' && back.length === 12 && back.flip && back.modelled && back.clearance === 0.15 && back.hand === 'left' && back.faces[0].name === th.faces[0].name, 'the thread round-trips through the file');
     const bad = (mut) => { const j = JSON.parse(P.toJSON(part)); mut(j.features.find((f) => f.type === 'thread')); try { P.readPart(JSON.stringify(j)); return ''; } catch (e) { return e.message; } };
-    const msgs = [bad((f) => { f.form = 'npt'; }), bad((f) => { f.size = 'M99'; }), bad((f) => { f.size = 'Tr16x4'; }), bad((f) => { f.length = 0; }), bad((f) => { f.clearance = -1; }), bad((f) => { f.hand = 'up'; }), bad((f) => { f.faces = 'x'; }), bad((f) => { f.faces = [{ name: 'f99.side:c1' }]; })];
+    const msgs = [bad((f) => { f.form = 'nptf'; }), bad((f) => { f.size = 'M99'; }), bad((f) => { f.size = 'Tr16x4'; }), bad((f) => { f.length = 0; }), bad((f) => { f.clearance = -1; }), bad((f) => { f.hand = 'up'; }), bad((f) => { f.faces = 'x'; }), bad((f) => { f.faces = [{ name: 'f99.side:c1' }]; })];
     ok(msgs.every(Boolean) && /thread form is bad/.test(msgs[0]) && /thread size/.test(msgs[1]) && /thread length is bad/.test(msgs[3]) && /clearance is bad/.test(msgs[4]) && /hand is bad/.test(msgs[5]),
       'tampered form, size, a size of the other form, length, clearance, hand, faces and a face of a missing feature are refused');
   }
@@ -227,7 +227,7 @@ export async function runScrewThreadTests({ ok, section, oc = null, M = null, sk
     ok(Math.abs(2 * H55 / 3 - 0.640327) < 5e-7 && Math.abs((H55 / 6) / (1 / Math.sin(27.5 * Math.PI / 180) - 1) - 0.137329) < 5e-7, 'Whitworth depth 0.640327 P and radius 0.137329 P follow from the 55° triangle truncated by H/6');
     const k = { unc: 1.082532, unf: 1.082532, bsw: 1.280654, acme: 1 };
     let rows = 0, bad = [];
-    for (const form of TH.INCH_FORMS) {
+    for (const form of TH.INCH_FORMS.filter((f) => f !== 'g' && !TH.TAPER_FORMS.includes(f))) {   // the pipe sizes are listed in mm: their own sections
       let last = 0;
       for (const [size, inch, tpi] of TH.INCH_THREADS[form].rows) {
         rows++;
@@ -298,7 +298,7 @@ export async function runScrewThreadTests({ ok, section, oc = null, M = null, sk
     ok(h2.size === '1/4-20 UNC' && P.fileVersion(hole.part) === 15, 'an inch tapped hole saves its size and the newer version');
     ok(P.fileVersion(boss({}).part) === 3 && P.fileVersion(plate({ size: 'M8' }).part) < 8, 'a part without the new families keeps its old version');
     const refuse = (mut) => { const j = JSON.parse(txt); mut(j.features.find((f) => f.type === 'thread')); try { P.readPart(JSON.stringify(j)); return ''; } catch (e) { return e.message; } };
-    ok(/thread form is bad/.test(refuse((f) => { f.form = 'npt'; })) && /thread size/.test(refuse((f) => { f.size = '1/4-20 UNC'; })), 'an unknown form and a size of another family are refused');
+    ok(/thread form is bad/.test(refuse((f) => { f.form = 'nptf'; })) && /thread size/.test(refuse((f) => { f.size = '1/4-20 UNC'; })), 'an unknown form and a size of another family are refused');
     // the released build's reader still opens a part without the new families
     const CUR = path.join(REPO, 'public_html/assets/apps/partcraft/current/part.js');
     if (!fs.existsSync(CUR)) skip('no released build here: the older reader check');
@@ -308,6 +308,101 @@ export async function runScrewThreadTests({ ok, section, oc = null, M = null, sk
       let okPlain = ''; try { old.readPart(plain); } catch (e) { okPlain = e.message; }
       let newer = ''; try { old.readPart(txt); } catch (e) { newer = e.message; }
       ok(!okPlain && newer, `the released reader opens a metric thread part ${okPlain} and refuses the Whitworth one: "${newer}"`);
+    }
+  }
+
+  section('threads: G pipe threads, ISO 228-1 (0.15 MW.730)');
+  {
+    const rows = TH.PIPE_G_THREADS, names = Object.keys(TH.THREAD_TABLES.g);
+    ok(rows.length === 22 && names.length === 22 && names[0] === 'G 1/16' && names[21] === 'G 6' && TH.INCH_FORMS.includes('g') && /ISO 228-1/.test(TH.THREAD_SOURCES.g), '22 sizes from G 1/16 to G 6, the source named');
+    let last = 0; const bad = [];
+    for (const [size, d, tpi] of rows) {
+      const g = TH.threadDims('g', `G ${size}`), p = 25.4 / tpi;
+      if (g.d !== d || g.p !== p || !near(g.depth, 0.640327 * p, 5e-4) || !near(g.d1, d - 2 * g.depth, 1e-12) || !near(g.d2, d - g.depth, 1e-12) || !(d > last) || ![28, 19, 14, 11].includes(tpi)) bad.push(size);
+      last = d;
+    }
+    ok(!bad.length, 'every row: pitch 25.4 / tpi, depth 0.640327 P to 0.001 mm as the standard tabulates it, in rising order ' + bad.join(', '));
+    const minor = (k) => +TH.threadDims('g', k).d1.toFixed(3);
+    ok(minor('G 1/2') === 18.631 && minor('G 1') === 30.291 && minor('G 1/4') === 11.445, `minor diameters ${minor('G 1/2')}, ${minor('G 1')}, ${minor('G 1/4')}`);
+    ok(TH.sizeFor('g', 21, true) === 'G 1/2' && TH.sizeFor('g', 30.3, false) === 'G 1' && TH.nearestSize('g', 13) === 'G 1/4' && TH.sizeFor('g', 400, true) === null, 'Fit to the face: Ø21 shaft G 1/2, Ø30.3 bore G 1; nearest size');
+    ok(rows.every(([k, d]) => TH.sizeFor('g', d, true) === `G ${k}`), 'every size is found from a shaft of its major diameter');
+    const c = TH.profileCorners('g', 'G 1/2'), w = TH.profileCorners('bsw', '1/2 BSW');
+    ok(c.length === w.length && near(Math.max(...c.map((q) => q[1])), 20.955 / 2, 1e-9) && near(Math.min(...c.map((q) => q[1])), TH.threadDims('g', 'G 1/2').d1 / 2, 2e-6), 'the Whitworth form: rounded crests and roots, major to minor radius');
+    const call = (o) => TH.threadCallout('g', 'G 1/2', { length: 20, ...o });
+    ok(call({ external: true }) === 'G 1/2 A, thread 20 long' && call({ external: false }) === 'G 1/2, thread 20 deep' && call({ external: true, hand: 'left' }) === 'G 1/2 A LH, thread 20 long', `callouts "${call({ external: true })}", "${call({ external: false })}", "${call({ external: true, hand: 'left' })}"`);
+    const q = boss({ form: 'g', size: 'auto', modelled: true, clearance: 0.1 }, 21), r = K.regenerate(q.part, M), rec = r.threads.get(q.th.id);
+    ok(r.results.get(q.th.id).status === 'ok' && r.stats.bodies === 1 && r.stats.genus === 0 && rec.callout.startsWith('G 1/2 A, thread 20 long') && near(rec.list[0].pitch, 25.4 / 14, 1e-12) && near(rec.list[0].minor, 18.631, 5e-4) && q.r0.stats.volume - r.stats.volume > 100, `modeled on a Ø21 shaft: "${rec?.callout}" ${why(r)}`);
+    const txt = P.toJSON(q.part), j = JSON.parse(txt), back = P.readPart(txt).features.find((f) => f.type === 'thread');
+    ok(j.version === 90 && back.form === 'g' && back.size === 'auto', `saved as version ${j.version} and read back`);
+    const refuse = (size) => { const k = JSON.parse(txt); k.features.find((f) => f.type === 'thread').size = size; try { P.readPart(JSON.stringify(k)); return ''; } catch (e) { return e.message; } };
+    ok(/thread size/.test(refuse('G 9')) && /thread size/.test(refuse('1/2 BSW')), 'an unknown G size is refused in words: ' + refuse('G 9'));
+    // a tapped hole: bored at the major diameter less one pitch, as the other inch holes
+    const DF = await import(DEV + 'design-features.js');
+    const [d, p, bore] = DF.holeThread('G 1/4');
+    ok(d === 13.157 && p === 25.4 / 19 && near(bore, 11.82, 1e-3) && DF.holeForm('G 1/4') === 'g' && DF.threadCallout({ size: 'G 1/4', through: true, depth: 10 }) === 'G 1/4, thread through', `tapped G 1/4: bore ${bore.toFixed(3)}, "${DF.threadCallout({ size: 'G 1/4', through: true, depth: 10 })}"`);
+    const part = P.newPart('Plate'); const b = F.blockSketch(40, 30);
+    const s1 = P.addFeature(part, 'sketch', { plane: { kind: 'base', name: 'top' }, sketch: b.sk });
+    const e1 = P.addFeature(part, 'extrude', { sketch: s1.id, depth: 10 });
+    const sk = S.newSketch(); S.addPoint(sk, 20, 15);
+    const s2 = P.addFeature(part, 'sketch', { plane: { kind: 'face', feature: e1.id, face: 'end' }, sketch: sk });
+    const h = P.addFeature(part, 'hole', { sketch: s2.id, kind: 'tapped', d: 8, size: 'G 1/4', threadDepth: null, through: true, csinkD: 12, csinkAngle: 90, modelled: true, clearance: 0.1 });
+    const rh = K.regenerate(part, M), h2 = P.readPart(P.toJSON(part)).features.find((f) => f.type === 'hole');
+    ok(rh.results.get(h.id).status === 'ok' && rh.stats.bodies === 1 && rh.threads.get(h.id).callout === 'G 1/4, thread through' && h2.size === 'G 1/4' && P.fileVersion(part) === 90, `modeled tapped hole, saved version ${P.fileVersion(part)} ${why(rh)}`);
+    ok(P.fileVersion(boss({ form: 'bsw', size: '1/2 BSW' }, 12.7).part) === 15, 'a Whitworth thread keeps version 15');
+    const CUR = path.join(REPO, 'public_html/assets/apps/partcraft/current/part.js');
+    if (!fs.existsSync(CUR)) skip('no released build here: the older reader check');
+    else {
+      const old = await import(CUR);
+      let newer = ''; try { old.readPart(txt); } catch (e) { newer = e.message; }
+      ok(/newer/.test(newer), 'the released reader, which knows inch threads, refuses the G one as newer: "' + newer + '"');
+    }
+  }
+
+  section('threads: taper pipe threads R, Rc and NPT (0.15 MW.761)');
+  {
+    ok(Object.keys(TH.THREAD_TABLES.r).length === 15 && Object.keys(TH.THREAD_TABLES.rc).length === 15 && Object.keys(TH.THREAD_TABLES.npt).length === 16, 'R and Rc 15 sizes, NPT 16');
+    const inch = (mm) => mm / 25.4;
+    const E0 = Object.fromEntries(TH.PIPE_NPT_THREADS.map(([n, D, tpi]) => [n, TH.nptE0(D, tpi)]));
+    ok(near(E0['1/8'], 0.36351, 5e-6) && near(E0['1/2'], 0.75843, 5e-6) && near(E0['1'], 1.21363, 5e-6), `NPT E0: 1/8 ${E0['1/8'].toFixed(5)}, 1/2 ${E0['1/2'].toFixed(5)}, 1 ${E0['1'].toFixed(5)}`);
+    const bad = [];
+    for (const [n, D, tpi, L1] of TH.PIPE_NPT_THREADS) {
+      const name = `${n}-${tpi} NPT`, p = 1 / tpi, ext = TH.threadDims('npt', name, true), int = TH.threadDims('npt', name, false);
+      if (!near(inch(ext.d2), TH.nptE0(D, tpi), 1e-12) || !near(inch(int.d2), TH.nptE0(D, tpi) + L1 / 16, 1e-12) || !near(inch(ext.depth), 0.8 * p, 1e-12) || !(inch(int.d) < D) || !(ext.d1 > 0)) bad.push(name);
+    }
+    ok(!bad.length, "NPT: pitch diameter E0 at a shaft's start and E0 + L1/16 at a bore's mouth, depth 0.8 P, inside the pipe's outer diameter " + bad.join(', '));
+    const rext = TH.threadDims('r', 'R 1/2', true), rint = TH.threadDims('rc', 'Rc 1/2', false);
+    ok(near(rext.d, 20.955 - 8.2 / 16, 1e-12) && near(rint.d, 20.955, 1e-12) && near(rint.d1, 18.631, 1e-9) && near(rext.p, 25.4 / 14, 1e-12), `R 1/2 starts at ${rext.d.toFixed(4)}, Rc 1/2 at ${rint.d} with minor ${rint.d1.toFixed(3)}`);
+    const n = TH.profileCorners('npt', '1/2-14 NPT', 0, true), p = 25.4 / 14;
+    ok(near(n[1][0] / p, 0.5 - 0.8 * Math.tan(Math.PI / 6), 1e-12) && near(Math.atan((n[2][0] - n[1][0]) / (n[1][1] - n[2][1])) * 180 / Math.PI, 30, 1e-9), 'NPT profile: flat crest 0.0381 P, flanks at 30°');
+    ok(TH.sizeFor('npt', 21.336, true) === '1/2-14 NPT' && TH.sizeFor('r', 21.3, true) === 'R 1/2' && TH.sizeFor('rc', 18.6, false) === 'Rc 1/2' && TH.sizeFor('npt', 18.3, false) === '1/2-14 NPT', 'fit to the face picks the 1/2 size on a pipe and on its bore');
+    ok(TH.resolveSize({ form: 'r', size: 'auto' }, 18.6, false).error && TH.resolveSize({ form: 'rc', size: 'auto' }, 21, true).error, 'R in a hole and Rc on a shaft are refused in words');
+    const call = (f, ext, hand) => TH.threadCallout(f[0], f[1], { external: ext, length: 14, hand });
+    ok(call(['npt', '1/2-14 NPT'], true, 'right') === '1/2-14 NPT, thread 14 long' && call(['r', 'R 1/2'], true, 'left') === 'R 1/2 LH, thread 14 long' && call(['rc', 'Rc 1/2'], false, 'right') === 'Rc 1/2, thread 14 deep', 'callouts; left hand adds LH');
+    // the tapered solid: closed, and its radius changes by 1/32 mm a mm
+    for (const [form, size, ext] of [['npt', '1/2-14 NPT', true], ['rc', 'Rc 1/2', false]]) {
+      const c = TH.profileCorners(form, size, 0, ext), pp = c[c.length - 1][0], h = 8 * pp, k = TH.taperOf(form, ext);
+      const solid = T(TH.taperSolid(M, T, c, h, { taper: k }));
+      const radius = c.reduce((a, q, i) => a + (i ? (q[0] - c[i - 1][0]) * (q[1] + c[i - 1][1]) / 2 : 0), 0) / pp;
+      const want = exactArea(c) * h + Math.PI * radius * k * h * h;
+      ok(solid.status() === 'NoError' && solid.genus() === 0 && rel(solid.volume(), want, 0.005), `${size}: one closed solid, volume ${solid.volume().toFixed(1)} of ${want.toFixed(1)}`);
+      const reach = (z) => Math.max(...solid.slice(z).toPolygons().flat().map(([x, y]) => Math.hypot(x, y)));
+      const got = (reach(6 * pp) - reach(pp)) * 2;
+      ok(near(got, 2 * k * 5 * pp, 0.02), `${size}: the diameter changes ${got.toFixed(3)} mm over ${(5 * pp).toFixed(2)} mm`);
+    }
+    for (const [form, size] of [['npt', '1/2-14 NPT'], ['r', 'R 1/2']]) {
+      const q = boss({ form, size: 'auto', modelled: true, clearance: 0 }, 21.336), r = K.regenerate(q.part, M), rec = r.threads.get(q.th.id);
+      ok(r.results.get(q.th.id).status === 'ok' && r.stats.bodies === 1 && r.stats.genus === 0 && rec.callout.startsWith(size) && r.stats.volume < q.r0.stats.volume - 100, `a Ø21.336 shaft: "${rec.callout}" bodies ${r.stats.bodies} genus ${r.stats.genus} removed ${(q.r0.stats.volume - r.stats.volume).toFixed(1)} ${why(r)}`);
+      ok(P.fileVersion(q.part) === 101 && P.readPart(P.toJSON(q.part)).features.find((f) => f.type === 'thread').form === form, `${size}: saves as version ${P.fileVersion(q.part)} and reads back`);
+    }
+    for (const size of ['Rc 1/2', '1/2-14 NPT']) {
+      const part = P.newPart('Plate'); const b = F.blockSketch(40, 30);
+      const s1 = P.addFeature(part, 'sketch', { plane: { kind: 'base', name: 'top' }, sketch: b.sk });
+      const e1 = P.addFeature(part, 'extrude', { sketch: s1.id, depth: 16 });
+      const sk = S.newSketch(); S.addPoint(sk, 20, 15);
+      const s2 = P.addFeature(part, 'sketch', { plane: { kind: 'face', feature: e1.id, face: 'end' }, sketch: sk });
+      const hole = P.addFeature(part, 'hole', { sketch: s2.id, kind: 'tapped', d: 8, size, threadDepth: null, through: true, csinkD: 12, csinkAngle: 90, modelled: true, clearance: 0 });
+      const r = K.regenerate(part, M), th = r.threads.get(hole.id);
+      ok(r.results.get(hole.id).status === 'ok' && r.stats.bodies === 1 && th.callout.startsWith(size) && P.fileVersion(part) === 101, `tapped ${size}, modeled: "${th?.callout}" ${why(r)}`);
     }
   }
 
@@ -397,6 +492,36 @@ export async function runScrewThreadTests({ ok, section, oc = null, M = null, sk
     ok(ri.results.get(iso2.th.id).status === 'ok' && ri.stats.bodies === 1 && ri.threads.get(iso2.th.id).callout === 'M20×2.5 (2 starts, lead 5) - 6g, thread 20 long (modeled)', `ISO M20, two starts: "${ri.threads.get(iso2.th.id).callout}" ${why(ri)}`);
     const wide = shaft({ form: 'sq', pitch: 4, groove: 4.5, modelled: true }), rw = K.regenerate(wide.part, M);
     ok(rw.results.get(wide.th.id).status === 'error' && /no ridge/.test(rw.results.get(wide.th.id).message), 'a 4.5 mm groove in a 4 mm pitch is refused on the part: ' + rw.results.get(wide.th.id).message);
+
+    // 0.16 MW.1105: steep threads, lead up to π × d (45° at the outside diameter); measured on the solids, every form
+    ok(TH.leadOk(20, 40) && TH.leadOk(20, Math.PI * 20) && !TH.leadOk(20, Math.PI * 20 * 1.0001) && !TH.leadOk(20, 64) && near(TH.leadAngle(20, 40), 32.48, 0.01) && near(TH.leadAngle(20, Math.PI * 20), 45, 1e-9), 'lead 40 on Ø20 is 32.5°; 45° is the limit (62.83): a hair above is not allowed');
+    {
+      const forms = [['sq', 5, 20, undefined], ['buttress', 5, 20, undefined], ['round', 5, 20, undefined], ['sq', 3.5, 10, 1.2], ['round', 3.5, 10, 1.2]];
+      const bad = [], area = (c) => exactArea(c);
+      for (const [form, pitch, dia, depth] of forms) for (const starts of [4, 8]) for (const hand of ['right', 'left']) {
+        const o = { form, pitch, ...(depth ? { depth } : {}) }, ex = TH.customSpec(o, dia, true), ts = ex.spec;
+        const sh = TH.profileCorners(form, ts, -0.2), nu0 = TH.profileCorners(form, TH.customSpec(o, dia - 2 * ts.depth, false).spec, 0.2);
+        const h = 3 * pitch * starts, lead = pitch * starts;
+        const m = T(TH.boltSolid(M, T, sh, h, { starts, hand }));
+        let nut = T(TH.boltSolid(M, T, nu0, h, { starts, hand }));
+        if (form === 'buttress') nut = T(T(nut.rotate([180, 0, 0])).translate([0, 0, h]));
+        const mid = T(T(T(m.subtract(nut)).trimByPlane([0, 0, 1], lead)).trimByPlane([0, 0, -1], -(h - lead)));
+        const tag = `${form} Ø${dia} p${pitch}×${starts} ${hand} (${TH.leadAngle(dia, lead).toFixed(1)}°)`;
+        if (m.status() !== 'NoError' || m.genus() !== 0 || !rel(m.volume(), area(sh) * h, 0.004)) bad.push(tag + ' solid ' + m.status() + ' genus ' + m.genus() + ' vol ' + (m.volume() / (area(sh) * h)).toFixed(4));
+        if (mid.volume() > 0.02) bad.push(tag + ' overlap ' + mid.volume().toExponential(1));
+      }
+      ok(!bad.length, 'steep solids (Ø20 pitch 5 with 4 and 8 starts, Ø10 pitch 3.5 with 8 starts at 41.7°; square, buttress, round; both hands): closed, volume within 0.4 %, a shaft and its bore at clearance 0.2 do not overlap', bad.join(' | '));
+    }
+    {
+      const q8 = shaft({ form: 'sq', pitch: 5, starts: 8, modelled: true, clearance: 0.1 }), r8 = K.regenerate(q8.part, M);
+      ok(r8.results.get(q8.th.id).status === 'ok' && r8.stats.bodies === 1 && r8.stats.genus === 0 && r8.threads.get(q8.th.id).callout === 'Square Ø20 × 5 (8 starts, lead 40), thread 20 long (modeled)', 'a Ø20 shaft, pitch 5, 8 starts builds; callout: ' + r8.threads.get(q8.th.id).callout + ' ' + r8.results.get(q8.th.id).message);
+      const tr8 = shaft({ form: 'tr', starts: 8, modelled: true }), rt = K.regenerate(tr8.part, M);
+      ok(rt.results.get(tr8.th.id).status === 'ok' && rt.stats.bodies === 1 && /8 starts, lead 32/.test(rt.threads.get(tr8.th.id).callout), 'Tr20×4 with 8 starts (lead 32, 27°) builds: ' + rt.threads.get(tr8.th.id).callout);
+      const steep = shaft({ form: 'sq', pitch: 8, starts: 8, modelled: true }), rs = K.regenerate(steep.part, M);
+      ok(rs.results.get(steep.th.id).status === 'error' && /lead 64 mm .* too steep for a thread of Ø20 mm: it may be at most 62\.83 mm, which is 45°/.test(rs.results.get(steep.th.id).message), 'pitch 8 with 8 starts on Ø20 (lead 64): refused in words: ' + rs.results.get(steep.th.id).message);
+      const cosm = shaft({ form: 'sq', pitch: 8, starts: 8 }), rc = K.regenerate(cosm.part, M);
+      ok(rc.results.get(cosm.th.id).status === 'error', 'the cosmetic thread is refused the same way (no solid left in a drawing note)');
+    }
 
     // the file
     const w = shaft({ form: 'buttress', pitch: 5, depth: 2, groove: 3, starts: 3, flipFlank: true, modelled: true });

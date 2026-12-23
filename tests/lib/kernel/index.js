@@ -14,9 +14,17 @@
  *   result(engine, method, t0, more) → a Result ({ ok, engine, method, ms, … })    handle(engine, n) → a frozen solid handle
  *   SHAPE — the members register() asks of an engine    FIDELITY(format), byFidelity([format]) — the order transfer tries formats in
  *
+ * KERNEL NAMES: a host's user chooses a kernel by name ('mesh', 'exact'), and an engine says which one it serves in `kernel` (left
+ * out: its id). named(name) is the first engine registered for the name, names() the names there are. An engine may also carry
+ * build(part, opts): a host's whole feature history built by it (engine-mesh.js), in the host's own result shape.
+ *
  * An engine: { id, contract, loaded, caps, ready(), primitive(kind, args, opts), boolean(a, b, op, opts), tessellate(solid, opts),
  *   measure(solid), faces(solid), edges(solid), toStep(solids, opts), fromStep(text, opts), exportSolid(solid, opts),
- *   importSolid(data, opts), dispose(solid?), feature?(name, solid, args), transform?(solid, matrix, opts) }.
+ *   importSolid(data, opts), dispose(solid?), feature?(name, solid, args), transform?(solid, matrix, opts), heal?(solid, opts) }.
+ *   heal (MW.1187, optional like transform; caps.heal 'exact' | 'approximate' | 'none'): the solid's faces sewn within opts.join, edge loops
+ *   closed and turned, faces turned, tiny edges (opts.sliver) removed → Result { solid, report } (report: what was fixed, counted by comparing
+ *   before and after); a repair that ends invalid or with less than half the volume is krn.err.failed (cause 'half' | 'invalid' | 'join'),
+ *   the input untouched. need.heal in pick(): the engine has it.
  *   transform (0.12 phase 3c, optional like feature; caps.transform 'exact' | 'approximate' | 'none'): the solid moved by a rigid
  *   motion or mirrored; matrix = a 4 × 4 as 16 numbers ROW BY ROW whose 3 × 3 part is orthonormal (determinant −1: a reflection).
  *   need.transform in pick(): the engine has it (need.exact: exactly).
@@ -48,7 +56,7 @@ export function meets(caps, need = {}) {
   const want = need.exact ? 2 : 1, missing = [];
   const ask = (key, have) => { if (level(have) < want) missing.push(key); };
   if (need.loaded && !caps.loaded) missing.push('loaded');
-  for (const k of ['boolean', 'measure', 'tessellate', 'faces', 'edges', 'stepWrite', 'stepRead', 'transform']) if (need[k]) ask(k, caps[k]);
+  for (const k of ['boolean', 'measure', 'tessellate', 'faces', 'edges', 'stepWrite', 'stepRead', 'transform', 'heal']) if (need[k]) ask(k, caps[k]);
   // a tessellation is triangles: 'approximate' is all it can be, and all a need for one asks
   if (need.tessellate && level(caps.tessellate) >= 1) { const i = missing.indexOf('tessellate'); if (i >= 0) missing.splice(i, 1); }
   for (const s of need.surfaces || []) ask('surfaces.' + s, (caps.surfaces || {})[s]);
@@ -73,7 +81,10 @@ export function createRegistry() {
     return engine;
   }
   const unregister = (id) => { const i = list.findIndex((e) => e.id === id); if (i >= 0) list.splice(i, 1); return i >= 0; };
-  const engines = () => list.map((e) => ({ id: e.id, contract: e.contract, loaded: !!e.loaded, caps: JSON.parse(JSON.stringify(e.caps)) }));
+  const nameOf = (e) => e.kernel || e.id;
+  const names = () => [...new Set(list.map(nameOf))];
+  const named = (name) => list.find((e) => nameOf(e) === name) || null;
+  const engines = () => list.map((e) => ({ id: e.id, kernel: nameOf(e), contract: e.contract, loaded: !!e.loaded, caps: JSON.parse(JSON.stringify(e.caps)) }));
   const ordered = (need) => { const pref = (need && need.prefer) || []; return [...pref.map(get).filter(Boolean), ...list.filter((e) => !pref.includes(e.id))]; };
   const explain = (need = {}) => ordered(need).map((e) => { const missing = meets({ ...e.caps, loaded: !!e.loaded }, need); return { id: e.id, ok: !missing.length, missing }; });
   const pick = (need = {}) => { const hit = explain(need).find((x) => x.ok); return hit ? get(hit.id) : null; };
@@ -116,11 +127,11 @@ export function createRegistry() {
     if (firstErr && firstErr.vars && typeof firstErr.vars === 'object') { try { firstErr.vars.tried = tried; } catch (_) { /* a frozen error keeps its own vars */ } }
     throw firstErr;
   }
-  return { register, unregister, engines, get, pick, explain, transfer };
+  return { register, unregister, engines, get, named, names, pick, explain, transfer };
 }
 
 const main = createRegistry();
-export const { register, unregister, engines, get, pick, explain, transfer } = main;
+export const { register, unregister, engines, get, named, names, pick, explain, transfer } = main;
 
 // ------------------------------------------------------------------------------------------------ what engines share
 

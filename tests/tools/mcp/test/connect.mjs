@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { CLIENTS, byId, detect, plan, apply, remove, card, withEntry, withoutEntry, entryWithFile, ENTRY, TEST_PROMPT, configPath, stripJsonc } from '../clients.mjs';
-import { main as setupMain, nodeIo, packagedClaude } from '../setup.mjs';
+import { main as setupMain, nodeIo, packagedClaude, skillFile } from '../setup.mjs';
 import { runBridge, connectFile, readConnect } from '../bridge.mjs';
 import { createLiveServer } from '../live-server.mjs';
 import { createDispatcher } from '../core.mjs';
@@ -90,6 +90,10 @@ const t3 = get(path.join(home, '.codex/config.toml'));
 ok(!t3.includes('cadcraft') && t3.includes('[mcp_servers.other]') && t3.includes('[ui]'), 'Codex TOML: removed cleanly', t3);
 ok(withEntry(byId('codex'), '', ENTRY).startsWith('[mcp_servers.cadcraft]') && withoutEntry(byId('codex'), withEntry(byId('codex'), '[a]\nb = 1\n', ENTRY)).trim() === '[a]\nb = 1', 'TOML helpers round-trip');
 
+const spaced = 'a = 1\n\n\n\n[mcp_servers.cadcraft]\ncommand = "old"\nargs = []\n\n# about the next table\n[ui]\nx = 1\n';
+const sw = withEntry(byId('codex'), spaced, ENTRY);
+ok(sw === spaced.replace('command = "old"\nargs = []', 'command = "npx"\nargs = ["-y","@getcadcraft/mcp","connect"]') && withEntry(byId('codex'), sw, ENTRY) === sw, 'Codex TOML: replacing keeps every other line, a comment before the next table too', sw);
+
 // ---- Claude Code: through its own command
 fs.mkdirSync(path.join(root, 'bin'));
 const calls = [];
@@ -103,7 +107,7 @@ ok((await remove(cc, env, fakeIo)).removed && calls.includes('claude mcp remove 
 // ---- OpenCode (GH.20): its own shape (mcp.<name> = {type:'local', command:[...], enabled}), JSON or JSONC, comments never lost
 const oc = byId('opencode');
 const ocDir = path.join(home, '.config/opencode'), ocJson = path.join(ocDir, 'opencode.json'), ocJsonc = path.join(ocDir, 'opencode.jsonc');
-ok(oc && oc.name === 'OpenCode' && oc.cmd === 'opencode' && CLIENTS.length === 9, 'OpenCode is in the table');
+ok(oc && oc.name === 'OpenCode' && oc.cmd === 'opencode' && CLIENTS.length === 15, 'OpenCode is in the table');
 ok(!(await detect(oc, env, io)).found, 'OpenCode: nothing there, not found');
 fs.mkdirSync(ocDir, { recursive: true });
 d = await detect(oc, env, io);
@@ -217,8 +221,95 @@ ok(asked === 1 && get(path.join(home, '.gemini/settings.json')) === '{"theme":"x
 await setupMain(['setup', '--client', 'gemini'], { env, io: fakeIo, out, confirm: async () => true });
 ok(JSON.parse(get(path.join(home, '.gemini/settings.json'))).mcpServers.cadcraft && lines.join('\n').includes(TEST_PROMPT), 'setup after a yes writes, then prints the test prompt');
 await setupMain(['unsetup', '--client', 'gemini', '--yes'], { env, io: fakeIo, out });
-ok(!JSON.parse(get(path.join(home, '.gemini/settings.json'))).mcpServers.cadcraft, 'unsetup --yes removes it');
+ok(get(path.join(home, '.gemini/settings.json')) === '{"theme":"x"}', 'unsetup --yes removes it: the file is as it was before setup', get(path.join(home, '.gemini/settings.json')));
 ok((await setupMain(['setup', '--client', 'nope'], { env, io: fakeIo, out })) === 2, 'an unknown client is a usage error');
+
+// ---- MW.940: every new app has its own settings fixture: found, written, read back, another server kept, taken out again
+const FIX = new URL('./fixtures/clients/', import.meta.url);
+const bare = { ...io, which: async () => null };
+for (const [id, fx] of [['copilot', 'copilot.json'], ['cline', 'cline.json'], ['goose', 'goose.yaml'], ['kiro', 'kiro.json'], ['qwen', 'qwen.json'], ['droid', 'droid.json']]) {
+  const c = byId(id), h = path.join(root, 'fx-' + id), e = { ...env, home: h, appdata: path.join(h, 'AppData/Roaming'), xdgConfig: path.join(h, '.config') };
+  const file = configPath(c, e), text = fs.readFileSync(new URL(fx, FIX), 'utf8');
+  ok(!(await detect(c, e, bare)).found, id + ': not found before its file is there');
+  put(file, text);
+  let dd = await detect(c, e, bare);
+  ok(dd.found && !dd.configured && c.terminalOnly && c.unverified, id + ': found by its settings file', dd);
+  await apply(c, e, bare);
+  dd = await detect(c, e, bare);
+  ok(dd.configured && !dd.otherEntry, id + ': connected after apply', get(file));
+  const after = get(file);
+  if (c.format === 'json') { const j = JSON.parse(after).mcpServers; ok(j.cadcraft.command === 'npx' && (!text.includes('"other"') || j.other), id + ': valid JSON, others kept', after); }
+  ok(withEntry(c, after) === after, id + ': writing it twice changes nothing', after);
+  await remove(c, e, bare);
+  ok(!(await detect(c, e, bare)).configured, id + ': taken out', get(file));
+}
+const co = JSON.parse(withEntry(byId('copilot'), '')).mcpServers.cadcraft;
+ok(co.type === 'local' && co.tools[0] === '*', 'Copilot CLI: type local and tools', co);
+ok(JSON.parse(withEntry(byId('droid'), '')).mcpServers.cadcraft.type === 'stdio', 'Droid: type stdio');
+const gs = byId('goose'), gtext = fs.readFileSync(new URL('goose.yaml', FIX), 'utf8'), gw = withEntry(gs, gtext);
+ok(gw.includes('extensions:\n  cadcraft:\n    name: CadCraft\n    type: stdio\n') && gw.replace(/  cadcraft:\n(    .*\n)+/, '') === gtext, 'Goose YAML: only our block is added, every other line kept', gw);
+ok(withoutEntry(gs, gw) === gtext, 'Goose YAML: removing it gives the file back');
+ok(withEntry(gs, '') .startsWith('extensions:\n  cadcraft:\n') && withEntry(gs, 'a: 1').startsWith('a: 1\nextensions:\n'), 'Goose YAML: empty file, and a file without extensions');
+ok(withEntry(gs, 'extensions: {}\nb: 2\n').startsWith('extensions:\n  cadcraft:\n') && withEntry(gs, 'extensions: {}\nb: 2\n').endsWith('\nb: 2\n'), 'Goose YAML: an empty extensions map');
+for (const bad of ['extensions: {a: {type: builtin}}\n', 'extensions:\n\ta:\n']) { let r = false; try { withEntry(gs, bad); } catch (e) { r = /by hand/.test(e.message); } ok(r, 'Goose YAML: refused rather than guessed', bad); }
+const g4 = withEntry(gs, 'extensions:\n    a:\n        type: builtin\n');
+ok(g4.includes('\n    cadcraft:\n        name: CadCraft\n'), 'Goose YAML: the file\'s own indent', g4);
+
+// ---- MW.940 acceptance: a scratch home with fake settings for five apps; --dry-run lists five, --yes writes five, unsetup restores
+const sh = path.join(root, 'five'), se = { ...env, home: sh, appdata: path.join(sh, 'AppData/Roaming'), xdgConfig: path.join(sh, '.config') };
+const five = [
+  ['claude-desktop', '{\n    "theme": "dark",\n    "mcpServers": {"other": {"command": "node", "args": ["a.js"]}}\n}'],
+  ['cursor', '{"mcpServers":{}}'],
+  ['codex', 'model = "x"\n\n\n\n[mcp_servers.other]\ncommand = "o"\n'],
+  ['goose', gtext],
+  ['copilot', fs.readFileSync(new URL('copilot.json', FIX), 'utf8')],
+].map(([id, text]) => ({ c: byId(id), file: configPath(byId(id), se), text }));
+for (const f of five) put(f.file, f.text);
+const said = [];
+const run = (args, o = {}) => { said.length = 0; return setupMain(args, { env: se, io: bare, out: (t) => said.push(t), confirm: async () => false, ...o }); };
+const same = () => five.every((f) => get(f.file) === f.text);
+ok((await run(['setup', '--all', '--dry-run'])) === 0 && said.join('\n').includes('5 apps found: Claude Desktop, Cursor, OpenAI Codex CLI, GitHub Copilot CLI, Goose. Nothing was written.') && same() && five.every((f) => fs.readdirSync(path.dirname(f.file)).length === 1), 'setup --all --dry-run lists five and writes nothing', said);
+await run(['setup', '--all']);
+ok(same(), 'setup --all without a yes writes nothing');
+ok((await run(['setup', '--all', '--yes'])) === 0, 'setup --all --yes', said);
+for (const f of five) {
+  const t = get(f.file);
+  const valid = f.c.format === 'json' ? !!JSON.parse(t).mcpServers.cadcraft : f.c.format === 'toml' ? /\[mcp_servers\.cadcraft\]\ncommand = "npx"\nargs = \[/.test(t) : /\n  cadcraft:\n/.test(t);
+  ok(valid && t.includes('@getcadcraft/mcp@latest') && (await detect(f.c, se, bare)).configured, 'written, valid, asks for the newest package: ' + f.c.id, t);
+}
+await run(['setup', '--all', '--update', '--yes']);
+ok(said.join('\n').includes('5 apps already connected'), 'setup --update rewrites the connected apps', said);
+ok((await run(['unsetup', '--all', '--yes'])) === 0 && same(), 'unsetup --all puts all five back byte for byte (also after a second setup)', five.filter((f) => get(f.file) !== f.text).map((f) => [f.c.id, get(f.file)]));
+ok(five.every((f) => !fs.existsSync(f.file + '.cadcraft-setup.json')), 'no record left behind');
+// a file another program changed since: only our entry goes
+await run(['setup', '--all', '--yes']);
+const cur = five[1].file, j = JSON.parse(get(cur)); j.later = 1; fs.writeFileSync(cur, JSON.stringify(j));
+await run(['unsetup', '--all', '--yes']);
+ok(JSON.parse(get(cur)).later === 1 && !JSON.parse(get(cur)).mcpServers.cadcraft, 'a file changed since keeps the change; only our entry goes', get(cur));
+for (const f of five) put(f.file, f.text);
+// --update touches only connected apps; --no-auto-update writes the plain form
+await run(['setup', '--client', 'cursor', '--yes', '--no-auto-update']);
+ok(get(five[1].file).includes('"@getcadcraft/mcp"'), '--no-auto-update writes the plain entry');
+await run(['setup', '--all', '--update', '--yes']);
+ok(get(five[1].file).includes('@latest') && get(five[0].file) === five[0].text, '--update leaves an app that is not connected alone');
+await run(['unsetup', '--all', '--yes']);
+ok(same(), 'and unsetup still gives the first file back');
+// a file that setup made is taken away again
+const km = configPath(byId('kiro'), se); fs.mkdirSync(path.dirname(km), { recursive: true });
+await run(['setup', '--client', 'kiro', '--yes']);
+const made = fs.existsSync(km);
+await run(['unsetup', '--client', 'kiro', '--yes']);
+ok(made && !fs.existsSync(km), 'a settings file setup made is removed by unsetup');
+ok((await run(['setup', '--all', '--client', 'cursor'])) === 2, '--all with --client is a usage error');
+// --skills: into the apps that read skills; a file the person changed is theirs
+await run(['setup', '--all', '--yes', '--skills']);
+const sk = skillFile(byId('cursor'), se), kitSkill = fs.readFileSync(new URL('../../../devkit/plugin/skills/author-a-model/SKILL.md', import.meta.url), 'utf8');
+ok(get(sk) === kitSkill && get(skillFile(byId('goose'), se)) === kitSkill && !skillFile(byId('claude-desktop'), se), '--skills writes author-a-model for the apps that read skills');
+fs.writeFileSync(skillFile(byId('codex'), se), 'mine');
+await run(['setup', '--all', '--yes', '--skills']);
+ok(get(skillFile(byId('codex'), se)) === 'mine', 'a changed skill is not replaced');
+await run(['unsetup', '--all', '--yes', '--skills']);
+ok(!fs.existsSync(sk) && get(skillFile(byId('codex'), se)) === 'mine' && same(), 'unsetup --skills removes its own copies only', said);
 
 // ---- the hub's HTTP rules, 2026-07-28 (live-server.mjs with a real dispatcher behind it)
 const disp = createDispatcher({ server: { name: 'hub', title: 'Hub', version: '1' }, allowed: () => ['read'], instructions: 'hello' });
@@ -337,7 +428,7 @@ await srv.close();
     const m = JSON.parse(o.body); seen.push(m.method + ':' + (m.params && m.params.name || ''));
     if (m.method === 'tools/list' && busyFor-- > 0) return answer(m, { message: "Studio's hub is not listening", nullId: true });
     if (m.params && m.params.name === 'cad_edit') return answer(m, { message: 'Internal error' });
-    if (m.params && m.params.name === 'cad_late') return busyFor++ < 3 ? answer(m, { message: "Studio's hub is not listening", nullId: true }) : answer(m);
+    if (m.params && m.params.name === 'cad_late') return busyFor++ < 3 ? answer(m, { message: "Studio's hub is not listening yet (its window is still loading or busy); try again in a moment" }) : answer(m);   // FX.983: the exact words Studio's control.rs NOT_READY sends now, with the request's own id
     return answer(m);
   };
   const input = new PassThrough(), output = new PassThrough(); const got = [];
@@ -358,6 +449,35 @@ await srv.close();
   input.write(JSON.stringify({ jsonrpc: '2.0', id: 10, method: 'tools/list' }) + '\n');
   await wait(4);
   ok(got[3] && got[3].id === 10 && /still starting, or busy/.test(got[3].error.message) && got[3].error.data.retry === 'soon', 'bridge #1985: still busy after the last try: a plain error with the request id (Studio sent id null)', got[3]);
+  input.end(); await done;
+}
+// ---- FX.983: the session is lost and the re-open fails because Studio is busy: the request is NOT sent without a session; the busy text comes back
+{
+  const sent = []; let phase = 'ok', lose = false;
+  const reply = (st, b, h = {}) => ({ status: st, headers: { get: (k) => h[k.toLowerCase()] || null }, text: async () => JSON.stringify(b) });
+  const doFetch = async (u, o) => {
+    const m = JSON.parse(o.body); const sid = o.headers['Mcp-Session-Id'] || '';
+    sent.push(m.method + ':' + sid);
+    if (m.method === 'initialize') return phase === 'busy' ? reply(200, { jsonrpc: '2.0', id: null, error: { code: -32603, message: "Internal error: Studio's hub did not answer" } }) : reply(200, { jsonrpc: '2.0', id: m.id, result: { capabilities: {} } }, { 'mcp-session-id': 's1' });
+    if (m.method === 'notifications/initialized') return reply(202, {});
+    if (lose || !sid) return reply(400, { jsonrpc: '2.0', id: m.id, error: { code: -32000, message: 'Mcp-Session-Id is required (initialize first)' } });
+    return reply(200, { jsonrpc: '2.0', id: m.id, result: { ok: 1 } });
+  };
+  const input = new PassThrough(), output = new PassThrough(); const got = [];
+  output.on('data', (c) => String(c).split('\n').filter(Boolean).forEach((l) => got.push(JSON.parse(l))));
+  const done = runBridge({ input, output, read: () => ({ url: 'http://127.0.0.1:1/mcp', token: 't' }), doFetch, watchMs: 0, retryMs: [] });
+  const wait = async (n) => { const t0 = Date.now(); while (got.length < n && Date.now() - t0 < 3000) await new Promise((x) => setTimeout(x, 10)); };
+  input.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } }) + '\n');
+  await wait(1);
+  ok(got[0] && got[0].id === 1 && got[0].result, 'bridge FX.983: the first initialize is answered and a session is held', got[0]);
+  phase = 'busy'; lose = true;
+  const before = sent.length;
+  input.write(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'x', arguments: {} } }) + '\n');
+  await wait(2);
+  const after = sent.slice(before);
+  ok(got[1] && got[1].id === 2 && got[1].error && /Studio did not answer: it is still starting, or busy/.test(got[1].error.message), 'bridge FX.983: lost session and Studio busy on the re-open: the busy text comes back, with the request id', got[1]);
+  ok(!/Session-Id is required/.test(JSON.stringify(got[1])), 'bridge FX.983: the answer is not "Mcp-Session-Id is required"', got[1]);
+  ok(after.filter((x) => x.startsWith('tools/call:')).every((x) => x !== 'tools/call:') && after.some((x) => x.startsWith('initialize')), 'bridge FX.983: the request was never sent without a session (only the held session\'s try and the re-open went out)', after);
   input.end(); await done;
 }
 // ---- FX.835: the hub-less entry (file server on one folder), preview, backup, undo

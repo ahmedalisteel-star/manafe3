@@ -1,15 +1,15 @@
 ---
-title: Fuata mtu katika kipindi cha Live TeamWork
+title: Fuata mtu katika kipindi cha TeamWork
 summary: Ona kiashiria na jina la kila mtu kwenye modeli, fuata mwonekano wa mtu, au waambie wote wafuate wako.
 keywords: live, fuata, watu, kiashiria, kielekezi, majina, mwenyeji, waambie wote wanifuate, darasa, wasilisha
-from: b54c13bf
+from: b90620ba
 ---
 
-Kwenye kipindi cha Live TeamWork, Manafe3 inachora kiashiria cha kila mtu kwenye modeli pamoja na jina lake na rangi yake, na inaweka kisanduku kuzunguka kile alichochagua. Orodha ya watu inakuruhusu kumfuata mmoja wao.
+Kwenye kipindi cha TeamWork, Manafe3 inachora kiashiria cha kila mtu kwenye modeli pamoja na jina lake na rangi yake, na inaweka kisanduku kuzunguka kile alichochagua. Orodha ya watu inakuruhusu kumfuata mmoja wao.
 
 ## Utakachofanya
 
-Sogeza mwonekano wako pamoja na wa mtu mwingine, na, kama mwenyeji, waambie wote wafuate wako. Kuanzisha au kujiunga na kipindi kunafanyika kwenye Manafe3 Desktop; angalia [Chora muundo mmoja pamoja kwa Live TeamWork](topic:work-live).
+Sogeza mwonekano wako pamoja na wa mtu mwingine, na, kama mwenyeji, waambie wote wafuate wako. Kuanzisha au kujiunga na kipindi kunafanyika kwenye Manafe3 Desktop; angalia [Chora muundo mmoja pamoja kwa TeamWork](topic:work-live).
 
 ## Hatua
 

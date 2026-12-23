@@ -10,6 +10,7 @@
  *     (no flag)          the add-on ON: chip text, bodies, Split (mid plane, angled plane, flat face, line), Combine, Move, Scale,
  *                        Remove body, hide, undo/redo, suppress, save and open again, one body exported alone, the part's own export
  *     --default-kernel   the add-on OFF: the honest words ("needs Exact Solids"), the part still builds
+ *   (Split's offset and the drag arrow on the cut, MW.703, are checked by browser-split-offset.mjs, which also runs on the GPU workstation.)
  */
 import path from 'node:path';
 import fs from 'node:fs';
@@ -133,6 +134,7 @@ export async function run(h) {
   await shot('krn-two-bodies');
   // Combine
   await menu('combine');
+  if (await page.locator('[data-combine-apply]').count()) { await page.click('[data-combine-apply]'); await built(); }   // 0.16 MW.1152: Combine waits for Apply
   let f = await last();
   ok(f.type === 'combine' && f.target && f.tools.length === 1, `More › Combine: target ${f.target}, tools ${f.tools}`);
   ok(/Operation/.test(await panelText()) && /Tool bodies/.test(await panelText()), 'its panel has Operation, Target and Tool bodies');

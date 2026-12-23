@@ -83,6 +83,7 @@ export class View3D {
     this.placing = false;
     this.rubberFrom = null;
     this.cranes = [];     // FX.1098: the Erection tab's cranes [{ name, at: [x, y], hookHeight (mm, 0 = none), reach (mm, the chart's last radius) }], drawn in the overlay
+    this.spotWelds = [];  // MW.659: [{ p, label }] spot welds read from a CSV file, drawn in the overlay
     this.movie = null;    // FX.1098: the erection movie's frame: { segs: [[[x,y,z],[x,y,z]], ...] } (boom, hook line, the load's boxes), in mm
     this.ghost = null;
     this.showBolts = true;
@@ -258,7 +259,9 @@ export class View3D {
         const geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
         this.root.add(new THREE.LineSegments(geo, i === 0 ? this.mats.grid : this.mats.gridFaint));
-        this.root.add(this.label(lv.name + ' (' + Math.round(lv.z) + ')', [x1 + 300, y0, lv.z], 'start'));
+        const lab = this.label(lv.name + ' (' + Math.round(lv.z) + ')', [x1 + 300, y0, lv.z], 'start');
+        lab.userData.levelZ = lv.z;   // FX.1182: the plan's cut does not clip a sprite, so applyClipping hides the labels of levels above the cut
+        this.root.add(lab);
       });
       const z0 = levels[0].z;
       for (const g of gx) { this.root.add(this.bubble(g.label, [g.at, y0 - 700, z0])); }
@@ -817,9 +820,16 @@ export class View3D {
       planes.push(new THREE.Plane(k === 0 ? new THREE.Vector3(-1, 0, 0) : new THREE.Vector3(0, -1, 0), (y + dp) * MM), new THREE.Plane(k === 0 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0), -(y - dp) * MM));
     }
     this.clipPlanes = planes;
+    this.syncLevelLabels();
     for (const [k, m] of Object.entries(this.mats || {})) if (!['hover', 'rubber', 'node'].includes(k)) { m.clippingPlanes = planes; m.needsUpdate = true; }
     for (const m of this.picMats || []) { m.clippingPlanes = planes; m.needsUpdate = true; }
     this.render();
+  }
+
+  /** FX.1182: in a plan the model above the level's cut (1.5 m over it) is cut away; the labels of the levels up there go with it (a Level 2 label showed on the Level 1 plan). */
+  syncLevelLabels() {
+    const cut = this.mode === 'plan' && this.modeOpts.level ? this.modeOpts.level.z + 1500 : Infinity;
+    this.root.traverse((o) => { if (o.isSprite && typeof o.userData.levelZ === 'number') o.visible = o.userData.levelZ <= cut + 1e-6; });
   }
 
   /** Nodes that can be picked in this view. */
@@ -898,11 +908,25 @@ export class View3D {
     return { x: (v.x + 1) / 2 * r.width, y: (1 - v.y) / 2 * r.height, behind: v.z > 1 };
   }
 
+  /**
+   * PERF.81: toScreen for many points at once. toScreen made a Vector3 and read the canvas rectangle (a layout read) for EVERY point, so
+   * one pointer move over a few thousand grid nodes did that a few thousand times. This reads the rectangle once and reuses one vector;
+   * the arithmetic is the same two matrix steps, so every answer is the same number.
+   */
+  screenFn() {
+    const r = this.canvas.getBoundingClientRect(), w = r.width, h = r.height, cam = this.camera, v = new THREE.Vector3();
+    return (p) => {
+      v.set(p[0] * MM, p[1] * MM, p[2] * MM).applyMatrix4(cam.matrixWorldInverse).applyMatrix4(cam.projectionMatrix);
+      return { x: (v.x + 1) / 2 * w, y: (1 - v.y) / 2 * h, behind: v.z > 1 };
+    };
+  }
+
   nearestNode(px, py, touch = false) {
     if (this.free) return this.freePoint(px, py, touch);   // FX.852: a point anywhere on a plane
     let best = null, bd = touch ? SNAP_TOUCH : SNAP_PX;
+    const toScreen = this.screenFn();   // PERF.81
     for (const n of this.activeNodes()) {
-      const s = this.toScreen(n.p);
+      const s = toScreen(n.p);
       if (s.behind) continue;
       const d = Math.hypot(s.x - px, s.y - py);
       if (d < bd) { bd = d; best = n; }
@@ -914,9 +938,10 @@ export class View3D {
   freePoint(px, py, touch = false) {
     const { n, p, step } = this.free, k = n.findIndex((v) => Math.abs(v) > 0.5);
     let best = null, bd = touch ? SNAP_TOUCH : SNAP_PX;
+    const toScreen = this.screenFn();   // PERF.81
     for (const nd of this.nodeList || []) {
       if (Math.abs(nd.p[k] - p[k]) > 0.5) continue;
-      const s = this.toScreen(nd.p), d = Math.hypot(s.x - px, s.y - py);
+      const s = toScreen(nd.p), d = Math.hypot(s.x - px, s.y - py);
       if (!s.behind && d < bd) { bd = d; best = nd; }
     }
     if (best) return best;
@@ -989,7 +1014,19 @@ export class View3D {
       }
     }
     this.drawCranes();
+    this.drawSpotWelds();
     this.render();
+  }
+
+  /** MW.659: each spot weld as a round mark that keeps its size on screen, named while there are few enough to read. */
+  drawSpotWelds() {
+    if (!this.spotWelds?.length) return;
+    const geo = new THREE.BufferGeometry().setFromPoints(this.spotWelds.map((s) => v3(s.p)));
+    if (!this.mats.spot) this.mats.spot = new THREE.PointsMaterial({ color: 0xc0392b, size: 9, sizeAttenuation: false, depthTest: false, transparent: true });
+    const pts = new THREE.Points(geo, this.mats.spot);
+    pts.renderOrder = 23;
+    this.overlay.add(pts);
+    if (this.spotWelds.length <= 60) for (const s of this.spotWelds) if (s.label) { const l = this.label(s.label, [s.p[0], s.p[1], s.p[2] + 300], 'center', 340); l.renderOrder = 23; l.material.depthTest = false; this.overlay.add(l); }
   }
 
   /**
@@ -1182,7 +1219,7 @@ export class View3D {
         if (!q) return;
         const raw = [0, 1, 2].map((i) => (drag.mask[i] ? q[i] - drag.grab[i] : 0));
         const nodes = this.activeNodes().map((nd) => nd.p);
-        const r = snapOffset(raw, drag.points, nodes, (p) => this.toScreen(p), { mask: drag.mask, px: SNAP_PX });
+        const r = snapOffset(raw, drag.points, nodes, this.screenFn(), { mask: drag.mask, px: SNAP_PX });   // PERF.81: one rectangle read, not one per projection
         this.partDrag.offset = r.offset; this.partDrag.node = r.node;
         this.dragParts.move(r.offset, r.node);
         this.drawOverlay();

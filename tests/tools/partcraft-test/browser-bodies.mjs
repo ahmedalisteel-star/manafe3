@@ -68,6 +68,7 @@ export async function run(h) {
   await clickWorld([30, 25, 20], { shift: true });
   await clickWorld([120, 25, 30], { shift: true });
   await menu('combine');
+  if (await page.locator('[data-combine-apply]').count()) { await page.click('[data-combine-apply]'); await built(); }   // 0.16 MW.1152: Combine waits for Apply
   let f = await last();
   ok(f.type === 'combine' && f.target === 'f2' && JSON.stringify(f.tools) === '["f4"]' && f.op === 'join', `two faces clicked, More › Combine: target Extrude1, tool Extrude2 (${f.target} ← ${f.tools})`);
   ok(nearRel(await vol(), 148000, 1e-9) && (await bodies()).length === 1, 'join: 148000, one body');
@@ -111,6 +112,16 @@ export async function run(h) {
   ok(saved?.f4?.name === 'Tool block' && saved?.f4?.hidden === true, 'the name and the hidden body are in the saved file');
   await page.click('[data-props] [data-body-show-all]'); await built();
   ok(await pc(() => !window.partcraft.part.bodyInfo?.f4?.hidden) && (await triCount()).drawn === before.drawn, 'Show all brings every hidden body back');
+  // 0.15 MW.720: Invert hidden — one hidden, swap, swap back, one undo step
+  const hiddenIds = () => pc(() => Object.entries(window.partcraft.part.bodyInfo || {}).filter(([, e]) => e.hidden).map(([k]) => k).join());
+  await page.click('[data-props] [data-body-hide="f4"]'); await built();
+  await page.click('[data-props] [data-body-invert]'); await built();
+  ok((await hiddenIds()) === 'f2', 'Invert hidden: the hidden body is shown and the other hidden');
+  await page.click('[data-props] [data-body-invert]'); await built();
+  ok((await hiddenIds()) === 'f4', 'Invert hidden again: the first view');
+  await page.keyboard.press('Control+z'); await built();
+  ok((await hiddenIds()) === 'f2', 'Undo once: the view before the last invert');
+  await page.click('[data-props] [data-body-show-all]'); await built();
   await shot('bodies-rename-hide');
 
   console.log('\n== bodies: Move body');

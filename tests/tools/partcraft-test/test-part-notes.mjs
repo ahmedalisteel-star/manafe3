@@ -107,6 +107,47 @@ console.log('== MW.251: For the assistant, answers');
   ok(JSON.stringify(rp.notes) === JSON.stringify(q.notes), 'tick and answers round trip through the file (key `notes`, no version change: an older reader ignores what it does not know)');
 }
 
+console.log('== MW.700: drawing on the picture');
+{
+  const M = await import(DEV + 'note-marks.js');
+  const PIC = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+  const oval = { kind: 'oval', color: 'red', width: 3, points: [[100, 80], [160, 140]] };
+  const arrow = { kind: 'arrow', color: 'blue', width: 7, points: [[300, 200], [170, 120]] };
+  const q = mk();
+  const plain = N.addNote(q, { text: 'no drawing', on: { kind: 'face', ref: REF.top }, at: [5, 5, 10], pic: PIC, date: '2026-12-01' });
+  const before = JSON.stringify(q.notes);
+  ok(!('marks' in plain) && JSON.stringify(N.cleanNotes(q.notes)) === before && !/marks/.test(P.toJSON(Object.assign(P.newPart('A'), { notes: q.notes }))), 'a note without marks: no key, read and written byte for byte as before');
+  const empty = N.addNote(q, { text: 'e', on: { kind: 'face', ref: REF.top }, at: [0, 0, 0], pic: PIC, marks: [] });
+  ok(!('marks' in empty), 'an empty drawing writes no key');
+  N.editNote(q, 1, { marks: [oval, arrow] });
+  ok(q.notes[0].marks.length === 2 && q.notes[0].pic === PIC, 'marks kept beside the clean picture');
+  ok(JSON.stringify(N.cleanNotes(q.notes)[0].marks) === JSON.stringify([oval, arrow]), 'and read back as they were');
+  const rt = P.readPart(P.toJSON(Object.assign(P.newPart('A'), { notes: JSON.parse(JSON.stringify(q.notes)) })));
+  ok(JSON.stringify(rt.notes) === JSON.stringify(q.notes), 'file round trip');
+  N.editNote(q, 1, { marks: [] });
+  ok(!('marks' in q.notes[0]) && JSON.stringify(q.notes[0]) === JSON.stringify(plain), 'all marks removed: the key goes');
+  const nopic = N.addNote(q, { text: 'n', on: { kind: 'face', ref: REF.top }, at: [0, 0, 0], marks: [oval] });
+  N.editNote(q, nopic.id, { marks: [oval] });
+  ok(!('marks' in nopic) && !('marks' in N.cleanNotes([{ ...nopic, marks: [oval] }])[0]), 'no picture, no marks');
+  const bad = [null, { ...oval, kind: 'star' }, { ...oval, color: 'green' }, { ...oval, width: 50 }, { ...oval, points: [[1, 1]] }, { ...oval, points: [[1, 'x'], [2, 2]] }, { ...oval, points: [[1e9, 0], [2, 2]] }, { kind: 'pen', color: 'black', width: 3, points: [[1.26, 2], [3, 4], [5, 6]], junk: 1 }];
+  const cm = N.cleanMarks(bad);
+  ok(cm.length === 1 && cm[0].points[0][0] === 1.3 && !('junk' in cm[0]), 'broken strokes dropped, coordinates to a tenth');
+  ok(N.cleanMarks(Array(150).fill(oval)).length === N.MAX_MARKS && N.cleanMarks(Array(9).fill({ kind: 'pen', color: 'red', width: 3, points: Array.from({ length: 600 }, (_, i) => [i, 1]) })).reduce((n, m) => n + m.points.length, 0) <= N.MAX_MARK_POINTS, 'limits: 100 strokes, 4,000 points');
+  // the rendering helper on a context that only writes down what it is asked
+  const calls = [];
+  const g = new Proxy({}, { get: (o, k) => (k in o ? o[k] : (...a) => calls.push([k, ...a])), set: (o, k, v) => { o[k] = v; calls.push(['=' + String(k), v]); return true; } });
+  M.drawMarks(g, [oval, arrow, { kind: 'box', color: 'yellow', width: 3, points: [[50, 60], [20, 10]] }, { kind: 'pen', color: 'black', width: 7, points: [[0, 0], [5, 5], [9, 1]] }]);
+  const named = (k) => calls.filter((c) => c[0] === k);
+  ok(named('ellipse')[0].slice(1, 5).join() === '130,110,30,30', 'circle: centre and radii from the two corners');
+  ok(named('rect')[0].slice(1).join() === '20,10,30,50', 'box drawn whichever way it was dragged');
+  ok(named('fill').length === 1 && named('moveTo').some((c) => c[1] === 170 && c[2] === 120), 'arrow head filled, its tip on the second point');
+  ok(named('=strokeStyle').map((c) => c[1]).join() === [M.INK.red, M.INK.blue, M.INK.yellow, M.INK.black].join() && named('=lineWidth').map((c) => c[1]).join() === '3,7,3,7', 'colors and widths');
+  ok(await M.renderMarked(PIC, []) === PIC, 'nothing drawn: the picture itself');
+  const NT = await import(DEV + 'note-tools.js');
+  N.editNote(q, 1, { marks: [oval] });
+  ok(NT.noteRow(q, q.notes[0]).marked === true && !('marked' in NT.noteRow(q, q.notes[1])), 'notes_list marks a note with marks');
+}
+
 console.log('== 0.14 MW.65 lane 2: sketch notes, assembly notes');
 {
   const A = await import(DEV + 'assembly.js');
@@ -155,6 +196,59 @@ console.log('== 0.14 MW.65 lane 2: sketch notes, assembly notes');
   ok(back2.version === A.fileVersion(asm2) && !('notes' in JSON.parse(A.toJSON(A.newAssembly('E')))), 'no version change, no key without notes');
   const raw = JSON.parse(A.toJSON(asm2)); raw.notes.push({ text: 'no inst', on: { kind: 'face', ref: REF.top }, at: [0, 0, 0] });
   ok(A.readAssembly(raw).notes.length === 1, 'an assembly note with no instance is dropped');
+}
+
+console.log('== 0.16 MW.1148: notes on a feature, a body, a parameter and the whole part');
+{
+  const q = mk(); q.params = { vars: [{ name: 'width', expr: '20' }, { name: 'h', expr: '5' }], links: [] };
+  const before = q.notes ? q.notes.length : 0;
+  const nf = N.addNote(q, { text: 'check the extrude', on: { kind: 'feature', ref: { feature: 'f2' } } });
+  const np = N.addNote(q, { text: 'why 20?', on: { kind: 'param', ref: { name: 'width' } } });
+  const nb = N.addNote(q, { text: 'left piece', on: { kind: 'body', ref: { body: 'f2' } } });
+  const nw = N.addNote(q, { text: 'whole', on: { kind: 'part' } });
+  ok(!nf.error && !np.error && !nb.error && !nw.error && nf.n === 1 && np.n === 2 && nb.n === 3 && nw.n === 4, 'the four kinds are added with no place; numbers run on');
+  ok(!('at' in nf) && nw.on.kind === 'part', 'no `at` is kept for them');
+  ok(N.addNote(q, { text: 'x', on: { kind: 'feature', ref: { feature: 'bad' } } }).error === 'notes.err.where' && N.addNote(q, { text: 'x', on: { kind: 'param', ref: { name: '1x' } } }).error === 'notes.err.where', 'a bad feature id or parameter name is refused');
+  ok(N.addNote(q, { text: 'x', on: { kind: 'face', ref: REF.top } }).error === 'notes.err.where', 'a face note still needs a place');
+  N.editNote(q, nf.id, { done: true }); N.editNote(q, np.id, { ai: true }); N.addReply(q, nb.id, { text: 'ok', by: 'A' });
+  ok(nf.done && np.ai && nb.replies.length === 1, 'done, For the assistant and answers work on them');
+  const rt = N.cleanNotes(JSON.parse(JSON.stringify(q.notes)));
+  ok(JSON.stringify(rt) === JSON.stringify(q.notes), 'they survive clean (the file round trip)');
+  ok(N.onLabel(q, nf) === 'Feature: Extrude 2' && N.onLabel(q, np) === 'Parameter: width' && N.onLabel(q, nw) === 'Whole part' && N.onLabel(q, nb) === 'Body: Extrude 2', 'the four wordings');
+  q.bodyInfo = { f2: { name: 'Left piece' } }; ok(N.onLabel(q, nb) === 'Body: Left piece', 'a body note reads the body\'s own name');
+  const rg = { ...regen(10), exact: true, bodies: [{ id: 'f2' }] };
+  N.resolveNotes(q, rg);
+  ok(q.notes.every((n) => !n.lost), 'all found');
+  // lost and found again
+  const feat = q.features.pop(); q.params.vars.shift();
+  N.resolveNotes(q, { ...rg, bodies: [] });
+  ok(q.notes[0].lost && q.notes[1].lost && q.notes[2].lost && !q.notes[3].lost, 'feature, parameter and body gone: lost; the whole-part note never');
+  q.features.push(feat); q.params.vars.unshift({ name: 'width', expr: '20' });
+  N.resolveNotes(q, rg);
+  ok(q.notes.every((n) => !n.lost), 'back again: found again');
+  N.resolveNotes(q, { ...regen(10), bodies: [] });
+  ok(!q.notes[2].lost, 'a build with no bodies (default kernel) does not judge a body note');
+  ok(N.renameParam(q, 'width', 'w2') === 1 && q.notes[1].on.ref.name === 'w2', 'rename follows');
+  ok(N.counts(q).lost === 0 && N.notesCsv(q).includes('Whole part'), 'counts and CSV read them');
+  const plain = N.cleanNotes([{ text: 'x', on: { kind: 'face', ref: REF.top }, at: [0, 0, 1] }, { text: 'no place', on: { kind: 'face', ref: REF.top } }]);
+  ok(plain.length === 1 && Array.isArray(plain[0].at), 'a face note with no place is still dropped');
+  // the assistant tools
+  const T = await import(DEV + 'note-tools.js');
+  const tool = (n) => T.NOTE_TOOL_DEFS.find((d) => d.name === n);
+  const part2 = mk(); part2.params = { vars: [{ name: 'width', expr: '20' }], links: [] };
+  const ctx = { prefix: '', part: () => part2, regen: () => ({ ...regen(10), exact: true, bodies: [{ id: 'f2' }] }), built: async () => {}, change: (l, fn) => fn() };
+  const add = async (a) => tool('note_add').exec(ctx, { text: 't', ...a }, 'Bot');
+  const r1 = await add({ feature: 'Extrude 2' }), r2 = await add({ parameter: 'width' }), r3 = await add({ body: 'f2' }), r4 = await add({ part: true }), r5 = await add({ feature: 'f1' });
+  ok(r1.note.on.kind === 'feature' && r1.note.on.feature === 'Extrude 2' && r1.note.on.feature_id === 'f2', 'note_add feature by name');
+  ok(r2.note.on.kind === 'param' && r2.note.on.parameter === 'width' && r3.note.on.kind === 'body' && r3.note.on.body_id === 'f2' && r4.note.on.kind === 'part' && r5.note.on.feature_id === 'f1', 'note_add parameter, body, part, feature by id');
+  const fails = async (a) => { try { await add(a); return ''; } catch (e) { return e.message; } };
+  ok((await fails({ feature: 'f99' })).includes('f99') && (await fails({ parameter: 'nope' })).includes('nope') && (await fails({ body: 'f77' })).includes('f77'), 'a wrong feature, parameter or body is refused in words that name it');
+  ok((await fails({ feature: 'f1', part: true })).includes('exactly one'), 'exactly one of the targets');
+  const lst = await tool('notes_list').exec(ctx, {});
+  ok(lst.notes.length === 5 && lst.notes.every((n) => !('at' in n) || n.at === undefined) && lst.counts.open === 5, 'notes_list returns them');
+  await tool('note_reply').exec(ctx, { id: 2, text: 'done it' }, 'Bot'); await tool('note_done').exec(ctx, { id: 2 }); await tool('note_update').exec(ctx, { id: 1, text: 'new words' });
+  await tool('note_remove').exec(ctx, { id: 4 });
+  ok(part2.notes.length === 4 && part2.notes[1].done && part2.notes[1].replies.length === 1 && part2.notes[0].text === 'new words', 'reply, done, update and remove work on them');
 }
 
 console.log('== file');

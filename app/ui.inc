@@ -21,6 +21,8 @@ $__groupMore = [
     'place' => [Lang::t('tool.place.more.title'), [
         ['tool:shape', Lang::t('page.tool.shape'), Lang::t('page.tool.shape.title')],
         ['tool:taper', Lang::t('page.tool.taper'), Lang::t('page.tool.taper.title')],
+        ['tool:bolt', Lang::t('page.tool.bolt'), Lang::t('page.tool.bolt.title')],
+        ['tool:weld', Lang::t('page.tool.weld'), Lang::t('page.tool.weld.title')],
     ]],
     'connect' => [Lang::t('tool.conn.more.title'), [
         ['sheartabs', Lang::t('page.tool.sheartabs'), Lang::t('page.tool.sheartabs.title')],
@@ -33,6 +35,7 @@ $__groupMore = [
         ['bending', Lang::t('page.tool.bending'), Lang::t('page.tool.bending.title')],
         ['rc-sheets', Lang::t('rc.menu.sheets'), Lang::t('rc.menu.sheets.title')],   // 0.9 RC.1: reinforcement shop drawings (rc-ui.js)
         ['rc-mesh', Lang::t('rc.mesh.menu'), Lang::t('rc.mesh.menu.title')],   // MW.407: the mesh list as CSV
+        ['weldlist', Lang::t('weld.menu'), Lang::t('weld.menu.title')],   // MW.659: the Welds tab (weld-ui.js)
         ['report', Lang::t('tool.report'), Lang::t('tool.report.title')],
         ['kiss', Lang::t('tool.kiss'), Lang::t('tool.kiss.title')],
         ['cutdxf', Lang::t('page.tool.cutdxf'), Lang::t('page.tool.cutdxf.title')],   // FX.852
@@ -115,7 +118,7 @@ $__tools = [
           <?php endif; ?>
           <?php if (isset($__groupMore[$__group])): ?>
             <details class="dc-menu" data-<?= e($__group) ?>-menu>
-              <summary class="dc-tool" title="<?= e($__groupMore[$__group][0]) ?>"><i class="bi bi-three-dots" aria-hidden="true"></i><span><?= Lang::e('tool.out.more') ?></span></summary>
+              <summary class="dc-tool" title="<?= e($__groupMore[$__group][0]) ?>" aria-label="<?= e($__groupMore[$__group][0]) ?>"><i class="bi bi-three-dots" aria-hidden="true"></i><span><?= Lang::e('tool.out.more') ?></span></summary>
               <div class="dc-menu-list" role="menu">
                 <?php foreach ($__groupMore[$__group][1] as [$__act, $__label, $__title]): ?>
                   <button type="button" role="menuitem" data-act="<?= e($__act) ?>" title="<?= e($__title) ?>"><?= e($__label) ?></button>
@@ -247,6 +250,7 @@ $__tools = [
       <button type="button" role="tab" class="dc-tab" aria-selected="false" aria-controls="dc-rep" data-tab="bending" tabindex="-1"><?= Lang::e('page.rep.bending') ?></button>
       <button type="button" role="tab" class="dc-tab" aria-selected="false" aria-controls="dc-rep" data-tab="rc" tabindex="-1"><?= Lang::e('rc.tab') ?></button>
       <button type="button" role="tab" class="dc-tab" aria-selected="false" aria-controls="dc-rep" data-tab="phases" tabindex="-1"><?= Lang::e('rep.tab') ?></button>
+      <button type="button" role="tab" class="dc-tab" aria-selected="false" aria-controls="dc-rep" data-tab="welds" tabindex="-1"><?= Lang::e('weld.tab') ?></button>
       <button type="button" role="tab" class="dc-tab" aria-selected="false" aria-controls="dc-rep" data-tab="nest" tabindex="-1"><?= Lang::e('nest.tab') ?></button>
       <button type="button" role="tab" class="dc-tab" aria-selected="false" aria-controls="dc-rep" data-tab="clashes" tabindex="-1"><?= Lang::e('clash.tab') ?> <span data-count-clashes></span></button>
       <button type="button" role="tab" class="dc-tab" aria-selected="false" aria-controls="dc-rep" data-tab="analysis" tabindex="-1"><?= Lang::e('frame.ui.tab') ?></button>
@@ -254,6 +258,7 @@ $__tools = [
       <button type="button" role="tab" class="dc-tab" aria-selected="false" aria-controls="dc-rep" data-tab="autopilot" tabindex="-1"><?= Lang::e('auto.tab') ?></button>
       <button type="button" role="tab" class="dc-tab" aria-selected="false" aria-controls="dc-rep" data-tab="congestion" tabindex="-1"><?= Lang::e('cong.tab') ?></button>
       <button type="button" role="tab" class="dc-tab" aria-selected="false" aria-controls="dc-rep" data-tab="foundation" tabindex="-1"><?= Lang::e('fnd.tab') ?></button>
+      <button type="button" role="tab" class="dc-tab" aria-selected="false" aria-controls="dc-rep" data-tab="corbel" tabindex="-1"><?= Lang::e('corbel.tab') ?></button>
       <button type="button" role="tab" class="dc-tab" aria-selected="false" aria-controls="dc-rep" data-tab="framing" tabindex="-1"><?= Lang::e('frm.tab') ?></button>
       <button type="button" role="tab" class="dc-tab" aria-selected="false" aria-controls="dc-rep" data-tab="supply" tabindex="-1"><?= Lang::e('supply.tab') ?></button>
     </div>
@@ -309,6 +314,10 @@ $__tools = [
           <option value="dwg-AC1018"><?= Lang::e('dwg.format.dwg', ['year' => '2004']) ?></option>
           <option value="dwg-AC1015"><?= Lang::e('dwg.format.dwg', ['year' => '2000']) ?></option>
           <option value="dxf"><?= Lang::e('dwg.format.dxf') ?></option>
+        </select>
+        <select class="dc-select dc-paper-sel" data-dwg-layers aria-label="<?= Lang::e('dwg.layers.label') ?>" title="<?= Lang::e('dwg.layers.title') ?>" hidden>
+          <option value="dc"><?= Lang::e('dwg.layers.dc') ?></option>
+          <option value="ncs"><?= Lang::e('dwg.layers.ncs') ?></option>
         </select>
         <button type="button" class="btn-line btn-sm-dc" data-dwg-one><i class="bi bi-download" aria-hidden="true"></i> <span data-dwg-one-label><?= Lang::e('page.dlg.drawings.one') ?></span></button>
         <button type="button" class="btn-plot btn-sm-dc" data-dwg-all><i class="bi bi-download" aria-hidden="true"></i> <span data-dwg-all-label><?= Lang::e('page.dlg.drawings.all') ?></span></button>

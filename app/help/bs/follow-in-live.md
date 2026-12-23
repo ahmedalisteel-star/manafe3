@@ -2,14 +2,14 @@
 title: Praćenje osobe u Live sesiji
 summary: Vidi pokazivač i ime svake osobe u modelu, prati tuđi prikaz ili traži od svih da prate tvoj.
 keywords: live, praćenje, ljudi, kursor, pokazivač, imena, domaćin, traži od svih da prate mene, učionica, prezentacija
-from: b54c13bf
+from: b90620ba
 ---
 
-U Live TeamWork sesiji Manafe3 crta pokazivač svake osobe u modelu s njenim imenom i bojom, i stavlja okvir oko onoga što je odabrala. Lista učesnika omogućava da pratiš nekoga od njih.
+U TeamWork sesiji Manafe3 crta pokazivač svake osobe u modelu s njenim imenom i bojom, i stavlja okvir oko onoga što je odabrala. Lista učesnika omogućava da pratiš nekoga od njih.
 
 ## Šta ćeš raditi
 
-Pomjeri svoj prikaz zajedno s tuđim i, kao domaćin, traži od svih da prate tvoj. Pokretanje ili pridruživanje sesiji je u Manafe3 Studiju; vidi [Detaljno obradi jednu konstrukciju zajedno s Live TeamWork](topic:work-live).
+Pomjeri svoj prikaz zajedno s tuđim i, kao domaćin, traži od svih da prate tvoj. Pokretanje ili pridruživanje sesiji je u Manafe3 Studiju; vidi [Detaljno obradi jednu konstrukciju zajedno s TeamWork](topic:work-live).
 
 ## Koraci
 

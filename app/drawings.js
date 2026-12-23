@@ -8,7 +8,7 @@
  *   size: GA views fit the drawing area left by the frame and the title block band; assembly drawings grow their view
  *   rooms with the sheet's height (paper.k) and keep the dimension gaps and text sizes as they are, so a bigger sheet
  *   draws at a larger standard scale. The part list's columns are as wide as their contents.
- *   sheet = { id, kind: 'plan'|'elevation'|'anchor'|'assembly', number, title, w, h, items, dims, labels, scale }
+ *   sheet = { id, kind: 'plan'|'elevation'|'anchor'|'field'|'assembly', number, title, w, h, items, dims, labels, scale }
  *   The anchor bolt plan (0.4 D18) comes after the GA plans and elevations when the model has base plates.
  *
  * Nothing here is stored: the set is made again from the model every time it is asked for, and each
@@ -37,7 +37,7 @@
  * Not drawn: hidden-line removal (outlines overlap), bolts (listed, their holes drawn).
  */
 import { textWidth } from './pdf.js';
-import { toWorld, toLocal, dot, add, mul, endX } from './geom.js';
+import { toWorld, toLocal, dot, add, sub, mul, len, endX } from './geom.js';
 import { faceThickness, getProfile } from './profiles.js';
 import { stairGeometry } from './stair.js';   // 0.10 SU.1814c: the stair sheet reads the generator's layout
 import { crc32 } from './zip.js';
@@ -45,7 +45,11 @@ import { cloudBase } from './issues.js';
 import { paperOf, DEFAULT_PAPER } from './paper.js';
 import { t } from './i18n.js';
 import { f1SheetNotes, f1AsmNotes } from './manafe3/f1-outputs.js';   // Manafe3 (F1 step 6): the first GA sheet's notes; (F1 follow-up) an assembly sheet's flags
+import { fieldTypes } from './field-details.js';
+import { viewOf } from './solidview.js';
 import { worldCorners, worldLoops } from './plate.js';   // FX.852
+import { paintArea } from './report.js';
+import { assemblyNotes } from './prep-draw.js';   // FX.1153 / FX.1154
 import { elevDepthOf } from './elevdepth.js';   // DC.132: the depth of an elevation, each side of its grid line
 
 /** The sheet being drawn on (drawingSet sets it for one set, then puts A3 back). */
@@ -159,16 +163,60 @@ function sheetBuilder() {
       S.dimV(Y(vals[0]), Y(vals[vals.length - 1]), vals.length > 2 ? x + step : x, from, vals[vals.length - 1] - vals[0], view);
     },
     label(s, x, y, h = 2.2, o = {}) { S.T(s, x, y, h, o); labels.push(s); S.taken.push(textBox(s, x, y, h, o)); },
-    /** Places a label at the first candidate [x, y, o] that overlaps no label placed before (else the first). */
-    labelFree(s, cands, h = 2.2) {
-      const free = cands.find(([x, y, o]) => { const b = textBox(s, x, y, h, o); return !S.taken.some((t) => overlap(t, b)); }) || cands[0];
-      S.label(s, free[0], free[1], h, free[2]);
+    /**
+     * Places a label at the first candidate [x, y, o] clear of the labels placed before and of the lines drawn. With none,
+     * and `at` (points of what it names), it goes to the nearest clear place with a leader line to one of them: within LEADER_NEAR,
+     * or within LEADER_MAX when every candidate is on another label. Else the first candidate clear of labels, or the first.
+     */
+    labelFree(s, cands, h = 2.2, at = null) {
+      const clear = (b) => !S.taken.some((t) => overlap(t, b));
+      const open = cands.filter(([x, y, o]) => clear(textBox(s, x, y, h, o)));
+      const free = open.find(([x, y, o]) => !linesAt(S, s, x, y, h, o));
+      const led = !free && at ? leaderSpot(S, s, h, at, true, open.length ? LEADER_NEAR : LEADER_MAX) || (open.length ? null : leaderSpot(S, s, h, at, false, LEADER_MAX)) : null;
+      if (led) {
+        const { at: p0, end } = led;
+        S.C(p0, 0.4, { w: 0.18, fill: true });
+        S.P([p0, end], { w: 0.18 });
+        S.label(s, led.x, led.y, h, led.o);
+        // later labels keep off the leader too
+        const n = Math.ceil(led.r / 3), k = (i) => [p0[0] + (end[0] - p0[0]) * i / n, p0[1] + (end[1] - p0[1]) * i / n];
+        for (let i = 0; i < n; i++) { const [p, q] = [k(i), k(i + 1)]; S.taken.push({ x0: Math.min(p[0], q[0]), x1: Math.max(p[0], q[0]), y0: Math.min(p[1], q[1]), y1: Math.max(p[1], q[1]) }); }
+        return;
+      }
+      const [x, y, o] = free || open[0] || cands[0];
+      S.label(s, x, y, h, o);
     },
+    /**
+     * The marks of what stands at one place (paper x, top), written above y (its own top, or the member's when it stands inside it):
+     * over the place, or beside it when side is −1 or 1 (a weld's arrow comes from the other side); further off where that spot is
+     * taken. Away from its place a mark gets a leader line.
+     */
+    marksAt(marks, { x, top, y = top, side = 0 }, h = 2.2, o = {}) {
+      const s = marks.join(', '), opt = { align: 'center', ...o }, w = textWidth(s, h, opt.bold), x0 = x + side * (w / 2 + 1);
+      const ats = [0, 1, 2, 3, 4].flatMap((i) => [0, 4, -4, 8, -8, 12, -12].map((dx) => [x0 + dx, y + 2 + i * (h + 1.4)]));
+      const [lx, ly] = ats.find((p) => S.open(textBox(s, p[0], p[1], h, opt))) || ats[0];
+      if (lx !== x0 || ly > top + 2.1) {
+        const u = ly - 0.6, at = Math.min(Math.max(x, lx - w / 2), lx + w / 2);
+        S.P([[x, top], [at, u]], { w: 0.18 });
+        S.P([[lx - w / 2, u], [lx + w / 2, u]], { w: 0.18 });
+      }
+      S.T(s, lx, ly, h, opt);
+      labels.push(...marks);
+      S.taken.push(textBox(s, lx, ly, h, opt));
+    },
+    /** Is this box on the sheet, under its heading, and off everything placed before? */
+    open: (b) => onSheet(b) && !S.taken.some((t) => overlap(t, b)),
     taken: [],
     welds: [],
-    /** An AWS fillet weld symbol with its arrow at tip (paper mm); dir 1 = the reference line runs right, −1 left. */
-    weldSymbol(tip, size, { allAround = false, dir = 1 } = {}) {
-      const kx = tip[0] + dir * 5, ky = tip[1] + 6;                      // the leader's knee = the reference line's start
+    /** An AWS fillet weld symbol with its arrow at tip (paper mm); dir 1 = the reference line runs right, −1 left, the other way or higher where that spot is taken. */
+    weldSymbol(tip, size, { allAround = false, dir: want = 1 } = {}) {
+      const box = (d, up) => ({ x0: tip[0] + Math.min(d * 5, d * 19) - 0.5, x1: tip[0] + Math.max(d * 5, d * 19) + 0.5, y0: tip[1] + up - 3.2, y1: tip[1] + up + 0.5 });
+      const ways = [6, 9.5, 13, 16.5, 20].flatMap((up) => [[want, up], [-want, up]]);
+      const spot = (f, d, u) => ({ x0: tip[0] + d * 5 * f, x1: tip[0] + d * 5 * f, y0: tip[1] + u * f, y1: tip[1] + u * f });   // a point of the leader
+      const through = (d, u) => [0.2, 0.4, 0.6, 0.8].some((f) => S.taken.some((t) => overlap(t, spot(f, d, u))));
+      const open = ways.filter(([d, u]) => S.open(box(d, u)));
+      const [dir, up] = open.find(([d, u]) => !through(d, u)) || open[0] || ways[0];
+      const kx = tip[0] + dir * 5, ky = tip[1] + up;                     // the leader's knee = the reference line's start
       S.P([tip, [kx, ky]], { w: 0.18 });
       const a = Math.atan2(ky - tip[1], kx - tip[0]), ah = 1.6, aw = 0.55;   // a filled arrowhead at the joint
       S.P([tip, [tip[0] + ah * Math.cos(a) - aw * Math.sin(a), tip[1] + ah * Math.sin(a) + aw * Math.cos(a)], [tip[0] + ah * Math.cos(a) + aw * Math.sin(a), tip[1] + ah * Math.sin(a) - aw * Math.cos(a)]], { w: 0.18, closed: true, fill: true });
@@ -177,7 +225,7 @@ function sheetBuilder() {
       const t0 = Math.min(kx, rx) + 6;                                   // fillet: upright leg on the left, below the line (arrow side)
       S.P([[t0, ky], [t0, ky - 2.6], [t0 + 2.6, ky]], { w: 0.18, closed: true });
       S.T(String(size), t0 - 0.8, ky - 2.4, 2, { align: 'right' });
-      S.taken.push({ x0: Math.min(kx, rx) - 0.5, x1: Math.max(kx, rx) + 0.5, y0: ky - 3.2, y1: ky + 0.5 });
+      S.taken.push(box(dir, up));
       if (allAround) S.C([kx, ky], 1.2, { w: 0.18 });
       S.welds.push({ x: tip[0], y: tip[1], size, allAround });
     },
@@ -192,7 +240,62 @@ function textBox(s, x, y, h, o = {}) {
   const pts = [[dx, -0.25 * h], [dx + w, -0.25 * h], [dx + w, h], [dx, h]].map(([u, v]) => [x + u * c - v * sn, y + u * sn + v * c]);
   return { x0: Math.min(...pts.map((p) => p[0])) - 0.4, x1: Math.max(...pts.map((p) => p[0])) + 0.4, y0: Math.min(...pts.map((p) => p[1])) - 0.4, y1: Math.max(...pts.map((p) => p[1])) + 0.4 };
 }
+/** Inside the frame and under the sheet's heading. */
+const onSheet = (b) => b.x0 > 11 && b.x1 < SHEET.w - 11 && b.y1 < SHEET.h - 26;
 const overlap = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+
+const LEADER_NEAR = 20, LEADER_MAX = 40;   // mm on the paper
+/** True when the segment p–q meets the box. */
+function crossesBox(p, q, b) {
+  let t0 = 0, t1 = 1;
+  for (const [v, d, lo, hi] of [[p[0], q[0] - p[0], b.x0, b.x1], [p[1], q[1] - p[1], b.y0, b.y1]]) {
+    if (Math.abs(d) < 1e-9) { if (v <= lo || v >= hi) return false; continue; }
+    const m = (lo - v) / d, n = (hi - v) / d;
+    t0 = Math.max(t0, Math.min(m, n)); t1 = Math.min(t1, Math.max(m, n));
+  }
+  return t1 > t0;
+}
+/** True when a line or circle of the sheet runs through the letters of a label put at x, y, or within pad mm of them. */
+function linesAt(S, s, x, y, h, o = {}, pad = 0) {
+  // in the label's own axes, the letters alone: no descender or padding, so a label may stand close to its part
+  const w = textWidth(s, h, o.bold), a = o.rot || 0, c = Math.cos(a), sn = Math.sin(a), dx = o.align === 'center' ? -w / 2 : o.align === 'right' ? -w : 0;
+  const L = ([px, py]) => [(px - x) * c + (py - y) * sn, (y - py) * -c - (px - x) * sn], box = { x0: dx - pad, x1: dx + w + pad, y0: -pad, y1: 0.72 * h + pad };
+  const R = w + h + pad;
+  for (const it of itemsNear(S, x, y, R)) {
+    if (it.k === 'circle') { const q = L(it.c), near = Math.hypot(Math.max(box.x0 - q[0], 0, q[0] - box.x1), Math.max(box.y0 - q[1], 0, q[1] - box.y1)), far = Math.hypot(Math.max(q[0] - box.x0, box.x1 - q[0]), Math.max(q[1] - box.y0, box.y1 - q[1])); if (near < it.r && far > it.r) return true; continue; }
+    if (crossesBox(L(it.p), L(it.q), box)) return true;
+  }
+  return false;
+}
+const CELL = 20;   // mm
+/** The line segments { p, q } and circles drawn so far whose box comes within R of x, y. They are kept by paper cells, filled as the sheet grows. */
+function itemsNear(S, x, y, R) {
+  const at = (v) => Math.floor(v / CELL), ix = S.index || (S.index = { done: 0, cells: new Map() });
+  const put = (o, x0, y0, x1, y1) => { o.box = [x0, y0, x1, y1]; for (let i = at(x0); i <= at(x1); i++) for (let j = at(y0); j <= at(y1); j++) { const k = i + ',' + j; if (!ix.cells.has(k)) ix.cells.set(k, []); ix.cells.get(k).push(o); } };
+  for (; ix.done < S.items.length; ix.done++) {
+    const it = S.items[ix.done];
+    if (it.k === 'circle') put({ k: 'circle', c: it.c, r: it.r }, it.c[0] - it.r, it.c[1] - it.r, it.c[0] + it.r, it.c[1] + it.r);
+    else if (it.k === 'path') it.pts.forEach((p, i) => { const q = it.pts[i + 1] || (it.closed ? it.pts[0] : null); if (q) put({ k: 'line', p, q }, Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])); });
+  }
+  const out = new Set();
+  for (let i = at(x - R); i <= at(x + R); i++) for (let j = at(y - R); j <= at(y + R); j++) for (const o of ix.cells.get(i + ',' + j) || []) if (o.box[0] <= x + R && o.box[2] >= x - R && o.box[1] <= y + R && o.box[3] >= y - R) out.add(o);
+  return out;
+}
+/**
+ * The shortest leader from one of the points `ats` to a place for a level label: the label and the leader clear of the
+ * taken boxes, and with clearLines the label clear of the lines drawn. Null when there is none within reach.
+ */
+function leaderSpot(S, s, h, ats, clearLines, reach) {
+  const far = reach + textWidth(s, h) + 2, taken = S.taken.filter((t) => ats.some((q) => t.x0 < q[0] + far && t.x1 > q[0] - far && t.y0 < q[1] + far && t.y1 > q[1] - far));
+  for (let r = 5; r <= reach; r += 1.5) for (const at of ats) for (let i = 0; i < 24; i++) {
+    const a = (i + 0.5) * Math.PI / 12, end = [at[0] + r * Math.cos(a), at[1] + r * Math.sin(a)], right = end[0] >= at[0];
+    const x = end[0] + (right ? 0.6 : -0.6), y = end[1] - 0.36 * h, o = right ? {} : { align: 'right' }, b = textBox(s, x, y, h, o);
+    if (b.x0 < AREA.x0 || b.x1 > AREA.x1 || b.y0 < AREA.y0 || b.y1 > AREA.y1 || taken.some((t) => overlap(t, b) || (crossesBox(at, end, t) && !overlap(t, { x0: at[0] - 0.01, x1: at[0] + 0.01, y0: at[1] - 0.01, y1: at[1] + 0.01 })))) continue;
+    if (clearLines && linesAt(S, s, x, y, h, o, 0.7)) continue;   // the margin keeps it from fitting inside another part
+    return { x, y, o, at, end, r };
+  }
+  return null;
+}
 
 /** Unique sorted values (within tol). */
 export function uniq(vals, tol = 0.5) {
@@ -425,7 +528,7 @@ function drawPrims(S, prims, M, s) {
     if (pr.part) S.region('part:' + pr.part.id, q); else if (pr.footing) S.region('footing:' + pr.footing.id, q);
   });
   // one label per main part (its first prim), and per footing
-  const done = new Set();
+  const done = new Set(), boxes = mapped.map(bb);
   for (const pr of prims) {
     if (!pr.tag) continue;
     const key = pr.part ? pr.part.id : pr.footing.id;
@@ -436,19 +539,23 @@ function drawPrims(S, prims, M, s) {
       const a = M(pr.along[0]), b = M(pr.along[1]);
       let ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
       if (ang > Math.PI / 2 + 1e-6) ang -= Math.PI; else if (ang <= -Math.PI / 2 + 1e-6) ang += Math.PI;
-      // half the paper width of the part across its axis, then 1.2 mm clear; either side, then along it
-      const half = pr.part ? Math.max(pr.part.profile.width, pr.part.profile.depth) / 2 / s : 0;
-      const nx = -Math.sin(ang), ny = Math.cos(ang), tx = Math.cos(ang), ty = Math.sin(ang), off = Math.min(half, 6) + 1.2;
+      // half the width the part is drawn with across its axis, then 1.2 mm clear; either side, then along it
+      const nx = -Math.sin(ang), ny = Math.cos(ang), tx = Math.cos(ang), ty = Math.sin(ang);
+      const half = pr.part ? Math.max(...prims.flatMap((q, i) => (q.part === pr.part ? mapped[i] : [])).map((q) => Math.abs((q[0] - a[0]) * nx + (q[1] - a[1]) * ny))) : 0;
+      const off = Math.min(half, 6) + 1.2;
       const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
       const cands = [];
       for (const along of [0, 0.25, -0.25, 0.4, -0.4]) for (const side of [off, -(off + 2.2), off + 3, -(off + 5.2)]) {
         cands.push([(a[0] + b[0]) / 2 + tx * along * len + nx * side, (a[1] + b[1]) / 2 + ty * along * len + ny * side, { align: 'center', rot: ang }]);
       }
-      S.labelFree(text, cands);
+      // a leader points at the part where no other part runs, so braces that cross are told apart
+      const ats = [0, 0.25, -0.25, 0.4, -0.4].map((k) => [(a[0] + b[0]) / 2 + tx * k * len, (a[1] + b[1]) / 2 + ty * k * len]);
+      const alone = ats.filter((q) => !prims.some((o, i) => o.part && o.part !== pr.part && boxes[i][0] < q[0] + 1 && boxes[i][2] > q[0] - 1 && boxes[i][1] < q[1] + 1 && boxes[i][3] > q[1] - 1 && mapped[i].some((p, j) => j + 1 < mapped[i].length + (o.kind === 'loop' ? 1 : 0) && crossesBox(p, mapped[i][(j + 1) % mapped[i].length], { x0: q[0] - 1, x1: q[0] + 1, y0: q[1] - 1, y1: q[1] + 1 }))));
+      S.labelFree(text, cands, 2.2, alone.length ? alone : ats);
     } else {
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       for (const p of pr.pts.map(M)) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
-      S.labelFree(text, [[x1 + 1, y1 + 0.8, {}], [x0 - 1, y1 + 0.8, { align: 'right' }], [x1 + 1, y0 - 3, {}], [x0 - 1, y0 - 3, { align: 'right' }], [x1 + 1, y1 + 4, {}], [x0 - 1, y0 - 6, { align: 'right' }]]);
+      S.labelFree(text, [[x1 + 1, y1 + 0.8, {}], [x0 - 1, y1 + 0.8, { align: 'right' }], [x1 + 1, y0 - 3, {}], [x0 - 1, y0 - 3, { align: 'right' }], [x1 + 1, y1 + 4, {}], [x0 - 1, y0 - 6, { align: 'right' }]], 2.2, [[(x0 + x1) / 2, (y0 + y1) / 2]]);
     }
   }
 }
@@ -645,19 +752,23 @@ export function assemblySheet(built, marks, row, i) {
   const flangeUnder = k0 === 'I' || k0 === 'C' ? p.depth / 2 - p.tf : k0 === 'RHS' || k0 === 'CHS' ? p.depth / 2 - p.t : null;
   const frontOcc = webFar === null ? [] : [out.map(([x, v]) => [X(x), Yf(v)])];
   const behindWeb = (b) => webFar !== null && Math.min(...b.pts.map((q) => q[1])) >= webFar - 0.01;
+  const places = [];   // where the plates' marks go: { x, y, marks, ids }
   for (const b of boxes) {
     const pts = projBox(b, 0, 2, X, Yf);
     drawHidden(S, pts, STYLE.outline, true, behindWeb(b) ? frontOcc : [], STYLE.hidden);
     S.region('part:' + b.part.id, pts);
     const top = Math.max(...pts.map((q) => q[1])), cx = pts.reduce((s, q) => s + q[0], 0) / pts.length;
-    S.label(b.mark, cx, top + 2, 2.2, { align: 'center' });
+    const at = places.find((q) => Math.abs(q.x - cx) < 1 && Math.abs(q.y - top) < 1);   // a plate on each side of the web: one label for the two
+    if (!at) places.push({ x: cx, y: top, marks: [b.mark], ids: [b.part.id] }); else { at.ids.push(b.part.id); if (!at.marks.includes(b.mark)) at.marks.push(b.mark); }
   }
+  // a plate inside the member's outline has its mark above the member, not over its lines; a welded one leaves the arrow's side free
+  const welded = new Set(G.welds.flatMap((w) => w.between)), xMidPaper = (X(ex[0]) + X(ex[1])) / 2;
+  for (const q of places.sort((a, b) => a.x - b.x)) S.marksAt(q.marks, { x: q.x, top: q.y, y: !face && q.y < Yf(h2) + 0.1 && q.y > Yf(-h2) ? Yf(h2) : q.y, side: !q.ids.some((id) => welded.has(id)) ? 0 : q.x <= xMidPaper ? -1 : 1 });
   // a face-on main plate carries its mark inside its face (above it sits the flange's)
   if (face) { const a = main.outline ? corners.filter((q) => q[0] < 0.5).map((q) => q[1]) : [-h2, h2]; S.label(mainMark, X(L * 0.7), Yf((Math.min(...a) + (a.length ? Math.max(...a) : h2)) / 2), 2.6, { align: 'center', bold: true }); }
-  else S.label(mainMark, X((ex[0] + ex[1]) / 2), Yf(ev[1]) + 2.5, 2.6, { align: 'center', bold: true });
+  else S.marksAt([mainMark], { x: X((ex[0] + ex[1]) / 2), top: Yf(ev[1]) + 0.5 }, 2.6, { bold: true });
   drawHoles(S, holes, 0, 2, 1, X, Yf, 1 / nv);
   // weld symbols: at each welded part's joint with the main part (the top corner where they meet), one per part
-  const xMidPaper = (X(ex[0]) + X(ex[1])) / 2;
   for (const w of G.welds) {
     const b = boxes.find((bx) => w.between.includes(bx.part.id));
     if (!b) continue;
@@ -675,6 +786,8 @@ export function assemblySheet(built, marks, row, i) {
       const xc = bx1 <= L / 2 ? Math.max(0, bx1) : Math.min(L, bx0);
       tip = [X(xc), Yf(Math.min(bv1, h2))];
     }
+    // the same weld at the same spot (a plate on each side of the web) is one symbol; the notes count the places
+    if (S.welds.some((q) => Math.hypot(q.x - tip[0], q.y - tip[1]) < 1 && q.size === w.size && q.allAround === !!w.allRound)) continue;
     S.weldSymbol(tip, w.size, { allAround: !!w.allRound, dir: tip[0] <= xMidPaper ? 1 : -1 });
   }
 
@@ -694,8 +807,10 @@ export function assemblySheet(built, marks, row, i) {
     const vsFront = uniq([ev[0], ev[1], ...holes.filter((h) => Math.abs(h.a[1]) > 0.99).map((h) => h.c[2]), ...boxes.flatMap((b) => { const v = b.pts.map((q) => q[2]); return [Math.min(...v), Math.max(...v)]; })]);
     S.chainV(vsFront, Yf, X(ex[1]) + 8, X(ex[1]) + 1, 7, 'front');
   }
-  const fTitle = nx === nv ? ratio(nx) : t('sheet.view.two-scales', { length: ratio(nx), depth: ratio(nv) });
-  S.T(t('sheet.view.front') + '  ' + fTitle, X0, Yf(ev[1]) + 4 + 5 * Math.min(k, 1), 2.8, { bold: true });
+  const fTitle = t('sheet.view.front') + '  ' + (nx === nv ? ratio(nx) : t('sheet.view.two-scales', { length: ratio(nx), depth: ratio(nv) }));
+  // over the marks and weld symbols that stand where it goes
+  const yTitle = Yf(ev[1]) + 4 + 5 * Math.min(k, 1), over = S.taken.filter((b) => b.x0 < X0 + textWidth(fTitle, 2.8, true) + 3 && b.y1 > yTitle - 2).map((b) => b.y1 + 2.5);
+  S.T(fTitle, X0, Math.max(yTitle, Math.min(Math.max(yTitle, ...over), Hs - 31 * Math.min(k, 1))), 2.8, { bold: true });
 
   // ---- top view (from above the main part's v): flange holes, plate widths ----
   // the top flange's outline (a mitre's ends where its cut face crosses the top of the section)
@@ -754,12 +869,12 @@ export function assemblySheet(built, marks, row, i) {
     if (!groups.has(m)) groups.set(m, { mark: m, n: 0, part: q });
     groups.get(m).n++;
   }
-  const rowsT = [['part', 'qty', 'profile', 'length', 'material', 'kg-each', 'kg'].map((k) => t('sheet.parts.col.' + k))];
-  let total = 0;
-  for (const g of groups.values()) { total += g.n * g.part.weight; rowsT.push([g.mark, String(g.n), g.part.profileName, fmt(g.part.length), g.part.material, g.part.weight.toFixed(1), (g.n * g.part.weight).toFixed(1)]); }
-  rowsT.push([t('sheet.asm.title', { mark: asmMark }), '', '', '', '', '', total.toFixed(1)]);
+  const rowsT = [['part', 'qty', 'profile', 'length', 'material', 'kg-each', 'kg', 'paint'].map((k) => t('sheet.parts.col.' + k))];
+  let total = 0, paint = 0;   // paint: gross surface, as in the phase report (m²)
+  for (const g of groups.values()) { const m2 = g.n * paintArea(g.part); total += g.n * g.part.weight; paint += m2; rowsT.push([g.mark, String(g.n), g.part.profileName, fmt(g.part.length), g.part.material, g.part.weight.toFixed(1), (g.n * g.part.weight).toFixed(1), m2.toFixed(2)]); }
+  rowsT.push([t('sheet.asm.title', { mark: asmMark }), '', '', '', '', '', total.toFixed(1), paint.toFixed(2)]);
   // columns as wide as their contents (2.2 mm text), 3 mm apart; numbers right-aligned
-  const right = new Set([1, 3, 5, 6]);
+  const right = new Set([1, 3, 5, 6, 7]);
   const widths = rowsT[0].map((_, ci) => Math.max(...rowsT.map((r, ri) => textWidth(r[ci] || '', 2.2, ri === 0 || ri === rowsT.length - 1))));
   widths[0] = Math.max(widths[0], 8);
   const colX = [];
@@ -784,10 +899,7 @@ export function assemblySheet(built, marks, row, i) {
     S.T(t('sheet.loose.title'), 22, y, 2.4, { bold: true });
     for (const [k, n] of bl) { y -= 4.4; const [kind, d, len, grade] = k.split('|'); S.T(t(kind === 'ANCHORBOLT' ? 'sheet.loose.rod' : 'sheet.loose.bolt', { n, d, length: len, grade }), 22, y, 2.2); }
   }
-  let ny = band;
-  const notesX = W - 165;
-  S.T(t('sheet.notes'), notesX, ny + 2, 2.6, { bold: true });
-  const notes = [...f1AsmNotes([main, ...G.subs], marks.partMark)];   // Manafe3 (changed file, F1 follow-up 2026-12-03): NOT ATTACHED / NOT DESIGNED parts
+  const notes = [...f1AsmNotes([main, ...G.subs], marks.partMark)];   // Manafe3 (changed file, F1 follow-up 2026-12-03): NOT ATTACHED / NOT DESIGNED parts (0.16 merge: the notes block placed by upstream)
   const count = (list) => { const m = new Map(); for (const x of list) m.set(x, (m.get(x) || 0) + 1); return m; };
   const to = ' ' + t('sheet.weld.to') + ' ';
   for (const [weld, n] of count(G.welds.map((w) => t('sheet.weld', { size: w.size, where: w.where.toLowerCase(), between: w.between.map((id) => marks.partMark.get(id)).join(to) }))))
@@ -796,8 +908,17 @@ export function assemblySheet(built, marks, row, i) {
   const perPart = new Map();
   for (const h of holes) { const k = h.part.id + '|' + h.d; perPart.set(k, (perPart.get(k) || 0) + 1); }
   for (const note of new Set([...perPart].map(([k, n]) => { const [id, d] = k.split('|'); return t(id === main.id ? 'sheet.holes' : 'sheet.holes.each', { n, d, mark: marks.partMark.get(id) }); }))) notes.push(note);
+  notes.push(...assemblyNotes([main, ...G.subs].map((q) => ({ part: q, mark: marks.partMark.get(q.id) }))));   // FX.1153 / FX.1154
   notes.push(t('sheet.dims-from'));
-  for (const n of notes) { ny -= 4.4; S.T(n, notesX, ny, 2.1); }
+  // above the title block (its top is at 52); what does not fit starts in a column of its own to the left, beside the part list
+  const notesX = W - 165, colW = Math.max(...notes.map((n) => textWidth(n, 2.1))) + 6;
+  const foot = OPT.title ? 72 : 55;   // Manafe3 (0.16 merge): 3 mm over the title block, which is taller with the job's fields (top at 69)
+  const perCol = Math.max(1, Math.floor((band - foot) / 4.4)), wanted = Math.ceil(notes.length / perCol);
+  const cols = Math.max(1, Math.min(wanted, 1 + Math.floor((notesX - listRight - 6) / colW)));
+  const x0 = notesX - (cols - 1) * colW, each = Math.max(perCol, Math.ceil(notes.length / cols));
+  const pitch = Math.min(4.4, Math.max(2.3, (band - foot) / each));
+  S.T(t('sheet.notes'), x0, band + 2, 2.6, { bold: true });
+  notes.forEach((n, i) => S.T(n, x0 + Math.floor(i / each) * colW, band - pitch * (i % each + 1), 2.1));
 
   S.T(t('sheet.asm.title', { mark: asmMark }), 22, Hs - 18, 4.2, { bold: true });
   S.T(t('sheet.asm.sub', { role: main.role, profile: main.profileName, length: fmt(L), n: G.subs.length, count: row.count }), 22, Hs - 24, 2.6);
@@ -895,14 +1016,146 @@ function drawHoles(S, holes, i, j, k, Fi, Fj, r) {
 
 
 // ---------------------------------------------------------------------------------------------
+// Field connections
+
+/** A field fillet weld (AWS A2.4): the flag at the knee stands for site work. Arrow at tip, reference line to the right (dir 1) or left. */
+function fieldWeld(S, tip, size, dir) {
+  const k = [tip[0] + dir * 7, tip[1] + 9], x0 = Math.min(k[0], k[0] + dir * 14), a = Math.atan2(9, dir * 7), ca = Math.cos(a), sa = Math.sin(a);
+  S.P([tip, k, [k[0] + dir * 14, k[1]]], { w: 0.18 });
+  S.P([tip, [tip[0] + 1.6 * ca - 0.55 * sa, tip[1] + 1.6 * sa + 0.55 * ca], [tip[0] + 1.6 * ca + 0.55 * sa, tip[1] + 1.6 * sa - 0.55 * ca]], { w: 0.18, closed: true, fill: true });
+  for (const sg of [1, -1]) {   // both sides of the plate; the upright leg always on the left
+    S.P([[x0 + 7, k[1]], [x0 + 7, k[1] + sg * 2.6], [x0 + 9.6, k[1]]], { w: 0.18 });
+    S.T(String(size), x0 + 6.2, sg > 0 ? k[1] + 0.8 : k[1] - 2.6, 2, { align: 'right' });
+  }
+  S.P([k, [k[0], k[1] + 5.5]], { w: 0.18 });
+  S.P([[k[0], k[1] + 5.5], [k[0] + dir * 3, k[1] + 4.5], [k[0], k[1] + 3.5]], { w: 0.18, fill: true, closed: true });
+  S.taken.push({ x0: x0 - 0.5, x1: x0 + 14.5, y0: k[1] - 3.2, y1: k[1] + 6 });
+}
+
+/** One view of a connection at (cx, cy) on the sheet, at 1:n: its lines, its members' marks, and the bolts' dimensions. */
+function detailView(S, g, v, cx, cy, n, marks, main) {
+  const mx = (v.win[0] + v.win[1]) / 2, my = (v.win[2] + v.win[3]) / 2, X = (x) => cx + (x - mx) / n, Y = (y) => cy + (y - my) / n;
+  const M = (p) => [X(p[0]), Y(p[1])], loc = (p) => { const q = sub(p, g.o); return [dot(q, v.R), dot(q, v.U)]; };
+  const { lines, cut, breaks } = viewOf(g.solids, { o: g.o, ...v });
+  for (const l of lines) S.P(l.map(M), STYLE.outline);
+  const [rx0, rx1, ry0, ry1] = [X(v.win[0]), X(v.win[1]), Y(v.win[2]), Y(v.win[3])];
+  for (const p of [...g.parts, ...g.plates]) S.region('part:' + p.id, [[rx0, ry0], [rx1, ry0], [rx1, ry1], [rx0, ry1]]);   // a change of any of them clouds the detail
+  for (const l of cut) S.P(l.map(M), STYLE.thick);
+  for (const [a, b] of breaks.map((q) => q.map(M))) {   // a break line: past the member both ways, a zigzag in the middle
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]), e = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], q = (d, o) => [a[0] + e[0] * d - e[1] * o, a[1] + e[1] * d + e[0] * o];
+    S.P([q(-1.5, 0), q(L / 2 - 1, 0), q(L / 2 - 0.4, 1.4), q(L / 2 + 0.4, -1.4), q(L / 2 + 1, 0), q(L + 1.5, 0)], STYLE.thin);
+  }
+  // bolts seen end on: their center lines, and the rows with the edges of the plate they go through
+  const on = g.bolts.filter((b) => Math.abs(dot(b.axis, v.N)) > 0.99), faced = g.plates.filter((p) => Math.abs(dot(p.frame.v, v.N)) > 0.99);
+  for (const b of on) { const [x, y] = M(loc(b.head)), r = Math.max(1.4, b.d / n + 0.6); S.P([[x - r, y], [x + r, y]], STYLE.center); S.P([[x, y - r], [x, y + r]], STYLE.center); }
+  let low = Y(v.win[2]), left = X(v.win[0]);
+  if (on.length && g.type !== 'gusset') {
+    const at = on.map((b) => loc(b.head)), near = faced.filter((p) => { const q = worldCorners(p).map(loc); return at.some(([x, y]) => x > Math.min(...q.map((c) => c[0])) && x < Math.max(...q.map((c) => c[0])) && y > Math.min(...q.map((c) => c[1])) && y < Math.max(...q.map((c) => c[1]))); });
+    const edge = near.flatMap((p) => worldCorners(p).map(loc));
+    const xs = uniq([...at.map((q) => q[0]), ...(edge.length ? [Math.min(...edge.map((q) => q[0])), Math.max(...edge.map((q) => q[0]))] : [])], 1), ys = uniq([...at.map((q) => q[1]), ...(edge.length ? [Math.min(...edge.map((q) => q[1])), Math.max(...edge.map((q) => q[1]))] : [])], 1);
+    if (xs.length > 1) { S.chainH(xs, X, low - 4, low - 1, -5, 'field'); low -= xs.length > 2 ? 9 : 4; }
+    if (ys.length > 1) { S.chainV(ys, Y, left - 4, left - 1, -5, 'field'); left -= ys.length > 2 ? 9 : 4; }
+  }
+  if (main) for (const p of g.parts) {   // each member's mark and section where the window cuts it
+    const a = loc(toWorld(p.frame, 0, 0, 0, p.voff)), b = loc(toWorld(p.frame, p.length, 0, 0, p.voff)), d = [b[0] - a[0], b[1] - a[1]], L = Math.hypot(...d);
+    if (L < 1) continue;
+    const ks = [0, 1].flatMap((i) => [v.win[2 * i], v.win[2 * i + 1]].map((w) => (Math.abs(d[i]) > 1e-6 ? (w - a[i]) / d[i] : null))).filter((k) => k !== null && k > 0 && k < 1).map((k) => [a[0] + d[0] * k, a[1] + d[1] * k]).filter((q) => q[0] > v.win[0] - 1 && q[0] < v.win[1] + 1 && q[1] > v.win[2] - 1 && q[1] < v.win[3] + 1);
+    if (!ks.length) continue;
+    // beyond the cut: over it at the top, beside it on the right; on the left, over the member, clear of the dimensions
+    const text = (marks.partMark.get(p.id) || '') + ' ' + p.profileName, [x1, y1] = [X(v.win[1]), Y(v.win[3])];
+    const ends = ks.map(M), top = ends.find((q) => q[1] > y1 - 1), right = ends.find((q) => q[0] > x1 - 1), q = right && Math.abs(d[0]) > Math.abs(d[1]) ? right : top || right || ends[0];
+    S.labelFree(text, q === right ? [[q[0] + 2, q[1] - 0.8, {}], [q[0] + 2, q[1] + 3, {}], [q[0] + 2, q[1] - 4.6, {}]] : q === top ? [[q[0], q[1] + 2.2, { align: 'center' }]] : [[q[0], Math.min(y1 + 2, q[1] + p.profile.depth / 2 / n + 4.5 + 18 * Math.abs(d[1] / d[0])), {}], [q[0], Y(v.win[2]) - 4, {}]]);
+  }
+  return { X, Y, loc, left, low };
+}
+
+/** The field connections, one detail of each kind, as many to a sheet as fit. */
+export function fieldSheets(state, built, marks) {
+  const types = fieldTypes(state, built, marks);
+  if (!types.length) return [];
+  const aw = AREA.x1 - AREA.x0, ah = AREA.y1 - AREA.y0, cols = Math.max(1, Math.floor(aw / 180)), rows = Math.max(1, Math.floor(ah / 100)), cw = aw / cols, ch = ah / rows, per = cols * rows;
+  const pages = Math.ceil(types.length / per), out = [];
+  for (let k = 0; k < pages; k++) {
+    const S = sheetBuilder(), scales = new Set(), title = t('sheet.field.title') + (pages > 1 ? ' ' + (k + 1) + ' / ' + pages : '');
+    frameOfSheet(S);
+    S.T(title, AREA.x0 + 2, AREA.y1 + 8, 3.5, { bold: true });
+    S.T(t('sheet.field.sub'), AREA.x0 + 2, AREA.y1 + 3.5, 2);
+    types.slice(k * per, (k + 1) * per).forEach((g, i) => {
+      const x0 = AREA.x0 + (i % cols) * cw, y1 = AREA.y1 - 2 - Math.floor(i / cols) * ch, views = [g.main, g.side].filter(Boolean);
+      const notes = [];
+      const bolts = new Map();
+      for (const b of g.bolts) { const q = [b.d, b.length, b.grade].join('|'); bolts.set(q, (bolts.get(q) || 0) + 1); }
+      for (const [q, n] of bolts) { const [d, length, grade] = q.split('|'); notes.push(t('sheet.loose.bolt', { n, d, length, grade })); }
+      for (const size of new Set(g.fieldWelds.map((w) => w.size))) notes.push(t('sheet.field.weld', { size }));
+      const pl = new Map();
+      for (const p of g.plates) { const m = marks.partMark.get(p.id) + '  ' + p.profileName + ' x ' + fmt(p.length) + '  ' + p.material; pl.set(m, (pl.get(m) || 0) + 1); }
+      for (const [m, n] of pl) notes.push(n + ' × ' + m);
+      const wide = views.reduce((w, v) => w + v.win[1] - v.win[0], 0), high = Math.max(...views.map((v) => v.win[3] - v.win[2]));
+      const foot = 3.4 * Math.min(5, notes.length) + 5, n = SCALES.find((q) => wide / q <= cw - 10 - 18 * views.length && high / q <= ch - 26 - foot) || SCALES[SCALES.length - 1];
+      scales.add(n);
+      const name = 'D' + (k * per + i + 1), where = g.places.map((p) => p.a + '–' + p.b + (p.n > 1 ? ' ×' + p.n : ''));
+      let list = '', shown = 0;
+      for (const w of where) { const next = list + (shown ? ', ' : '') + w; if (shown && textWidth(next, 2.1) > cw - 60) break; list = next; shown++; }
+      if (shown < where.length) list += ' ' + t('sheet.field.more', { n: where.length - shown });
+      S.C([x0 + 6, y1 - 4.5], 4, { w: 0.35 });
+      S.T(name, x0 + 6, y1 - 5.4, 2.6, { bold: true, align: 'center' });
+      S.T(t('sheet.field.' + g.type) + '  ' + ratio(n), x0 + 12, y1 - 4, 3, { bold: true });
+      S.T(t('sheet.field.places', { n: g.count }) + ': ' + list, x0 + 12, y1 - 8, 2.1);
+      let x = x0 + 4;
+      const free = (cw - 8 - 18 * views.length - wide / n) / (views.length + 1), cy = y1 - 13 - (ch - 26 - foot) / 2;
+      views.forEach((v, j) => {
+        x += free + 16;
+        const w = (v.win[1] - v.win[0]) / n, r = detailView(S, g, v, x + w / 2, cy, n, marks, j === 0);
+        if (j && v.cut) S.T(t('sheet.field.section'), x + w / 2, cy + (v.win[3] - v.win[2]) / 2 / n + 2, 2.1, { align: 'center', bold: true });
+        else if (j) S.T(t('sheet.view.top'), x + w / 2, cy + (v.win[3] - v.win[2]) / 2 / n + 2, 2.1, { align: 'center', bold: true });
+        if (!j) for (const wd of g.fieldWelds) {   // the arrow on the plate's edge where the brace runs over it
+          const brace = g.parts.find((p) => wd.between.includes(p.id)), plate = g.plates.find((p) => wd.between.includes(p.id));
+          if (!brace || !plate) continue;
+          const e = [brace.start, brace.end].sort((a, b) => len(sub(a, g.o)) - len(sub(b, g.o)))[0], q = r.loc(e), side = brace.profile.depth / 2, dir = r.loc(add(brace.frame.o, mul(brace.frame.x, brace.length)));
+          const b0 = r.loc(brace.frame.o), L = Math.hypot(dir[0] - b0[0], dir[1] - b0[1]) || 1, nrm = [-(dir[1] - b0[1]) / L, (dir[0] - b0[0]) / L], sg = nrm[1] >= 0 ? 1 : -1;
+          const far = len(sub(brace.start, g.o)) < len(sub(brace.end, g.o)) ? 1 : -1, along = [(dir[0] - b0[0]) / L * far * 40, (dir[1] - b0[1]) / L * far * 40];
+          fieldWeld(S, [r.X(q[0] + along[0] + sg * nrm[0] * side), r.Y(q[1] + along[1] + sg * nrm[1] * side)], wd.size, nrm[0] * sg <= 0 ? -1 : 1);
+        }
+        x += w;
+      });
+      let y = y1 - ch + 4 + foot - 5;
+      notes.slice(0, 5).forEach((s, j) => { S.T(s, x0 + 4, y, 2.1); y -= 3.4; if (j === 4 && notes.length > 5) S.T('…', x0 + 4, y + 1, 2.1); });
+    });
+    out.push({ id: 'field:' + (k + 1), kind: 'field', title, scale: scales.size === 1 ? ratio([...scales][0]) : t('sheet.field.scales'), S, sortKey: k, field: types.slice(k * per, (k + 1) * per).map((g) => ({ type: g.type, count: g.count, places: g.places })) });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
 // Anchor bolt plan (0.4 D18)
+
+const DIAG_ROOM = 24;   // mm on the paper: a bay's diagonals are drawn from this length up, so their figure fits beside the marks
+
+/**
+ * The diagonals a layout is squared with: { bays: [{ x0, y0, x1, y1, d }], overall: { from, to, d } }, from and to
+ * naming opposite corners as A/1; null with fewer than two grids each way. Grids are square to each other, so the
+ * two diagonals of a bay are the same length: one figure says both.
+ */
+export function anchorDiagonals(grids) {
+  const byAt = (list) => [...list].sort((a, b) => a.at - b.at), gx = byAt(grids.x), gy = byAt(grids.y);
+  if (gx.length < 2 || gy.length < 2) return null;
+  const bays = [];
+  for (let i = 1; i < gx.length; i++) for (let j = 1; j < gy.length; j++) {
+    const [x0, x1, y0, y1] = [gx[i - 1].at, gx[i].at, gy[j - 1].at, gy[j].at];
+    if (x1 - x0 > 0.5 && y1 - y0 > 0.5) bays.push({ x0, y0, x1, y1, d: Math.hypot(x1 - x0, y1 - y0) });
+  }
+  const [a, b, c, d] = [gx[0], gx[gx.length - 1], gy[0], gy[gy.length - 1]];
+  return { bays, overall: { from: c.label + '/' + a.label, to: d.label + '/' + b.label, d: Math.hypot(b.at - a.at, d.at - c.at) } };
+}
 
 /**
  * The anchor bolt plan: every base plate in plan with its column's section and its rods, the grids with chained
  * dimensions, a typical detail per rod pattern at a larger scale (rod spacing, edge distances, the column's center
  * lines), and two schedules: anchor rods by mark (quantity, diameter, length, projection above the plate, embedment,
  * grade) and base plates by grid (plate mark and size, pattern, rods, top of plate). Rod groups are set out from the
- * grid intersection their column stands on; a group off it says by how much. Null when there are no base plates.
+ * grid intersection their column stands on; a group off it says by how much. Each bay carries its diagonals, drawn
+ * and figured where there is room, and a note gives the one from corner to corner: equal diagonals mean a square
+ * layout. Null when there are no base plates.
  */
 export function anchorSheet(state, built, marks, i) {
   const conns = state.connections.filter((c) => c.type === 'baseplate');
@@ -949,7 +1202,8 @@ export function anchorSheet(state, built, marks, i) {
   let ty = AREA.y1 - 2;
   // typical pattern details, then the schedules
   // pattern details get what the schedules leave (at most 70 mm tall each, none under 30)
-  const tablesH = (rodRows.length + bpRows.length) * 4.4 + 2 * 9 + 10;
+  const diags = anchorDiagonals(state.grids);
+  const tablesH = (rodRows.length + bpRows.length) * 4.4 + 2 * 9 + (diags ? 16.4 : 10);   // the notes under them: two lines, four with diagonals
   const detW = Math.max(tableW, 70), detH = Math.min(70, (AREA.y1 - AREA.y0 - 6 - tablesH) / patMark.size - 10);
   for (const [k, pm] of patMark) {
     const g = groups.find((x) => patKey(x) === k);
@@ -977,6 +1231,11 @@ export function anchorSheet(state, built, marks, i) {
   ty = drawTable(bpRows, wB, t('dwg.anchor.plates'), ty);
   S.T(t('dwg.anchor.note1'), tx0, ty, 1.9);
   S.T(t('dwg.anchor.note2'), tx0, ty - 3.2, 1.9);
+  if (diags) {
+    const { from, to, d } = diags.overall;
+    S.T(t('dwg.anchor.note3'), tx0, ty - 6.4, 1.9);
+    S.T(t('dwg.anchor.note4', { from, to, d: fmt(d) }), tx0, ty - 9.6, 1.9);
+  }
 
   // the plan: plates, column sections, rods, grids with chained dimensions
   const pts = groups.flatMap((g) => boxCorners(g.plate).map((w) => [w[0], w[1]]));
@@ -1002,6 +1261,15 @@ export function anchorSheet(state, built, marks, i) {
     const off = Math.hypot(cx - g.col.start[0], cy - g.col.start[1]) > 0.5 ? ' ' + t('dwg.anchor.off', { x: fmt(cx - g.col.start[0]), y: fmt(cy - g.col.start[1]) }) : '';
     const q = pl.map(M), x1 = Math.max(...q.map((v) => v[0])), y1 = Math.max(...q.map((v) => v[1])), x0 = Math.min(...q.map((v) => v[0])), y0 = Math.min(...q.map((v) => v[1]));
     S.labelFree(patMark.get(patKey(g)) + off, [[x1 + 1, y1 + 0.8, {}], [x0 - 1, y1 + 0.8, { align: 'right' }], [x1 + 1, y0 - 3, {}], [x0 - 1, y0 - 3, { align: 'right' }]]);
+  }
+  // the bays' diagonals, last: their figures keep clear of the pattern marks
+  for (const b of diags ? diags.bays : []) {
+    const [a, c] = [M([b.x0, b.y0]), M([b.x1, b.y1])], len = Math.hypot(c[0] - a[0], c[1] - a[1]);
+    if (len < DIAG_ROOM) continue;
+    const at = (p, q, k) => [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k];
+    for (const [p, q] of [[a, c], [[a[0], c[1]], [c[0], a[1]]]]) S.P([at(p, q, 0.08), at(p, q, 0.92)], STYLE.center);
+    const rot = Math.atan2(c[1] - a[1], c[0] - a[0]), off = [-Math.sin(rot) * 0.7, Math.cos(rot) * 0.7];
+    S.labelFree(fmt(b.d), [0.72, 0.28, 0.64, 0.36].map((k) => { const q = at(a, c, k); return [q[0] + off[0], q[1] + off[1], { align: 'center', rot }]; }));
   }
   const lowest = Math.min(...groups.map((g) => g.top));
   S.T(t('dwg.anchor.title') + '  ' + ratio(s), AREA.x0 + 2, AREA.y1 + 8, 3.5, { bold: true });
@@ -1133,6 +1401,8 @@ function makeSet(state, built, marks, date, ptb = null, setPaper = DEFAULT_PAPER
   for (const g of state.grids.y) on('elevation:y:' + g.label, true, () => elevationSheet(state, built, marks, g, 'y'));
   for (const g of state.grids.x) on('elevation:x:' + g.label, true, () => elevationSheet(state, built, marks, g, 'x'));
   on('anchor', true, () => anchorSheet(state, built, marks, raw.length));
+  // Manafe3 (0.16 merge): upstream's field connection detail sheets, on the set's paper
+  { CUR = 'field'; usePaper(setPaper); for (const s of fieldSheets(state, built, marks)) { s.paper = SHEET.key; raw.push(s); } }
   const nGa = raw.length;
   const builtUpLeftOut = [];   // Manafe3 (changed file): assembly drawings of built-up members come in Phase 6
   const m3pv = new Set(Object.values(state.m3conn || {}).map((x) => x?.preview).filter(Boolean));   // Manafe3 (F2 batch 1): the connection-parts preview column (its mark: any instance of it)
@@ -1157,7 +1427,7 @@ function makeSet(state, built, marks, date, ptb = null, setPaper = DEFAULT_PAPER
     const clouds = base ? revisionClouds(r.S, allPrints, base) : [];
     titleBlock(r.S, { title: r.title, subtitle: r.kind === 'assembly' ? t('sheet.sub.assembly') : r.kind === 'stair' ? t('sheet.sub.stair') : t('sheet.sub.ga'), number: (rev || ptb?.revision) ? t('dwg.rev.number', { number, rev: rev || ptb.revision }) : number, project: ptb ? [ptb.project, ptb.client && `${ptb.labels?.client || ''}: ${ptb.client}`, ptb.drawnBy && `${ptb.labels?.drawn_by || ''}: ${ptb.drawnBy}`].filter(Boolean) : null, scale: r.scale, model: state.name, ref, date, sheet: t('sheet.tb.sheet-of', { n: k + 1, total: raw.length }) + '  ' + SHEET.key.replace('-', ' ') });
     revisionTable(r.S, log);
-    return { id: r.id, kind: r.kind, number, title: r.title, scale: r.scale, w: SHEET.w, h: SHEET.h, paper: SHEET.key, items: r.S.items, dims: r.S.dims, labels: r.S.labels, asm: r.asm, rods: r.rods, welds: r.S.welds, hash, rev, prints, clouds };
+    return { id: r.id, kind: r.kind, number, title: r.title, scale: r.scale, w: SHEET.w, h: SHEET.h, paper: SHEET.key, items: r.S.items, dims: r.S.dims, labels: r.S.labels, asm: r.asm, rods: r.rods, field: r.field, welds: r.S.welds, hash, rev, prints, clouds };
   });
   return { sheets, ref, gaCount: nGa, paper: SHEET.key, builtUpLeftOut };
 }

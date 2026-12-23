@@ -118,7 +118,7 @@ export async function run(h) {
   const rowNames = () => page.evaluate(() => [...document.querySelectorAll('[data-configs] [data-config-name]')].map((i) => i.value).join());
   ok((await rowNames()) === 'short,tall' && (await page.textContent('[data-rows]')).includes('thick 50, w 100'), 'a CSV design table lists its rows (configurations; the names in their own boxes)');
   const s1 = await pc(() => window.partcraft.hist.undoStack.length);
-  await page.click('[data-rows] [data-row="1"] button');
+  await page.click('[data-rows] [data-row="1"] [data-config-apply]');
   ok(nearRel(await vol(), 100 * 50 * 65, 1e-9) && (await pc(() => window.partcraft.hist.undoStack.length)) === s1 + 1, 'Apply "tall": thick 50, w 100 → 100 × 50 × 65 = 325000, one undo step');
   await shot('05-design-table');
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('[data-table-export]')]);
@@ -158,7 +158,8 @@ export async function run(h) {
   await page.click('.pc-actions button:has-text("Suppress")'); await built();
   ok((await pc(() => !!window.partcraft.part.features[1].suppressed)) && (await vol0()) === 0, 'Extrude1 suppressed from its Properties: nothing solid');
   await tab('params');
-  await page.fill('[data-config-new]', 'sketch only'); await page.click('[data-config-save]'); await built(); await settle();
+  await page.fill('[data-config-new]', 'sketch only'); await page.click('[data-config-save]');
+  await page.click('dialog[open] button[data-key="anyway"]'); await built(); await settle();   // 0.16 MW.1123: a part with nothing solid asks first ("Save anyway")
   const so = (await cfgs()).rows.find((r) => r.name === 'sketch only');
   ok(so && JSON.stringify(so.off) === '["f2"]' && (await page.getAttribute('[data-config="sketch only"] [data-config-off]', 'data-config-off')) === 'Extrude1', 'Save current values records Extrude1 as turned off, and the row says so');
   const stepsF = await pc(() => window.partcraft.hist.undoStack.length);
@@ -326,7 +327,7 @@ export async function runSources(h) {
   await tab('params');
   const [cd] = await Promise.all([page.waitForEvent('download'), page.click('[data-table-export]')]);
   const csv = fs.readFileSync(await cd.path(), 'utf8');
-  ok(csv.split('\r\n')[0] === 'name,shaft,grip,shaft source,shaft source note,grip source,grip source note', `7: Export CSV has the source columns (${csv.split('\r\n')[0]})`);
+  ok(csv.split('\r\n')[0] === 'name,shaft,grip,shaft source,shaft source note,shaft source link,shaft source page,shaft source quote,grip source,grip source note,grip source link,grip source page,grip source quote', `7: Export CSV has the source columns (${csv.split('\r\n')[0]})`);
   const copy = JSON.parse(savedFile || saved);
   for (const v of copy.params.vars) delete v.from;
   await pc((t) => window.partcraft.openText(t, 'Copy.partcraft.json'), JSON.stringify(copy)); await built(); await tab('params'); await settle();
@@ -485,7 +486,7 @@ export async function runRules(h) {
   await page.fill(nameBox, 'length'); await page.press(nameBox, 'Enter'); await built(); await settle();
   let rules = (await part()).rules;
   ok(rules[0].when === 'finish == 2 and length > 1000' && rules[1].when === 'length > 1200', '6: renaming len to length: the rules follow');
-  await page.click('[data-params] tr[data-var="finish"] td:nth-child(5) button'); await built(); await settle();
+  await page.click('[data-params] tr[data-var="finish"] button.btn-danger'); await built(); await settle();
   rules = (await part()).rules;
   ok(rules[0].on === false && (await states()) === 'broken,ok', '6: deleting finish: its rule shows Broken and is off');
   await shot('r6-broken');
@@ -594,9 +595,32 @@ export async function runPrecise(h) {
   ok(!h.problems.length, 'no console errors' + (h.problems.length ? ': ' + h.problems.join(' | ') : ''));
 }
 
+/** 0.15 MW.690: the picture parameter's rows beside the number rows (the whole feature: browser-picture-params.mjs). Alone with --pictures-only. */
+export async function runPictures(h) {
+  const { page, ok, pc, built } = h;
+  console.log('\n== MW.690: picture parameter rows');
+  const json = await pc(async () => {
+    const P = await import('/assets/apps/partcraft/dev/part.js'), PR = await import('/assets/apps/partcraft/dev/params.js');
+    const part = P.newPart('Pics');
+    part.params = PR.emptyParams();
+    PR.setVar(part.params, 'w', '10');
+    part.picParams = [{ name: 'logo', items: [{ name: 'one', svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"><rect width="4" height="4"/></svg>' }], chosen: 0 }];
+    return P.toJSON(part);
+  });
+  await pc((t) => window.partcraft.openText(t, 'Pics.partcraft.json'), json); await built();
+  await page.click('#pc-tab-params');
+  ok(await page.locator('[data-var="w"]').count() === 1 && await page.locator('[data-pic="logo"]').count() === 1, 'the table lists the number and the picture parameter');
+  await page.fill('[data-pic-new]', 'w'); await page.press('[data-pic-new]', 'Enter');
+  ok(/already a parameter/.test(await h.statusText()), 'a picture parameter cannot take a number\'s name: ' + (await h.statusText()).trim());
+  await page.fill('[data-var="w"] td:nth-child(2) input', 'logo'); await page.press('[data-var="w"] td:nth-child(2) input', 'Enter'); await page.waitForTimeout(150);
+  ok(/picture parameter/.test(await h.statusText()) && (await pc(() => window.partcraft.part.params.vars[0].expr)) === '10', 'a formula naming it is refused');
+  await page.click('[data-pic-delete="logo"]'); await built();
+  ok(await page.locator('[data-pic="logo"]').count() === 0 && !(await pc(() => window.partcraft.part.picParams)), 'an unused one is deleted');
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { state, out } = cliArgs();
   const h = await startHarness({ state, out: process.argv.includes('--out') ? out : path.join(REPO, 'tmp/shots/partcraft-params') });
-  try { if (process.argv.includes('--precise-only')) await runPrecise(h); else if (process.argv.includes('--rules-only')) await runRules(h); else { if (!process.argv.includes('--sources-only')) { await run(h); await runRules(h); } await runSources(h); await runPrecise(h); } } catch (e) { await h.failed(e); }
+  try { if (process.argv.includes('--pictures-only')) await runPictures(h); else if (process.argv.includes('--precise-only')) await runPrecise(h); else if (process.argv.includes('--rules-only')) await runRules(h); else { if (!process.argv.includes('--sources-only')) { await run(h); await runRules(h); } await runSources(h); await runPrecise(h); await runPictures(h); } } catch (e) { await h.failed(e); }
   await h.finish();
 }

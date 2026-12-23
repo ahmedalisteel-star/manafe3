@@ -2,14 +2,14 @@
 title: Een persoon volgen in een Live-sessie
 summary: Zie de aanwijzer en naam van elke persoon in het model, volg iemands weergave, of vraag iedereen de uwe te volgen.
 keywords: live, volgen, personen, cursor, aanwijzer, namen, host, iedereen vragen mij te volgen, klas, presenteren
-from: b54c13bf
+from: b90620ba
 ---
 
-In een Live TeamWork-sessie tekent Manafe3 de aanwijzer van elke persoon in het model, met hun naam en kleur, en zet een kader om wat zij hebben geselecteerd. In de lijst met personen kunt u een van hen volgen.
+In een TeamWork-sessie tekent Manafe3 de aanwijzer van elke persoon in het model, met hun naam en kleur, en zet een kader om wat zij hebben geselecteerd. In de lijst met personen kunt u een van hen volgen.
 
 ## Wat u gaat doen
 
-Verplaats uw weergave met die van een andere persoon, en vraag, als host, iedereen de uwe te volgen. Een sessie starten of eraan deelnemen gebeurt in Manafe3 Desktop; zie [Eén constructie samen detailleren met Live TeamWork](topic:work-live).
+Verplaats uw weergave met die van een andere persoon, en vraag, als host, iedereen de uwe te volgen. Een sessie starten of eraan deelnemen gebeurt in Manafe3 Desktop; zie [Eén constructie samen detailleren met TeamWork](topic:work-live).
 
 ## Stappen
 

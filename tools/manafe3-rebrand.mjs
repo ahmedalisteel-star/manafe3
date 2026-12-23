@@ -69,7 +69,7 @@ const SPOTS = [
  */
 const OLDER = 'Older file format (before 0.11)';
 /** The built-in layout styles without a layout file in Manafe3 (browser check 2026-11-29). Exported for the test. */
-export const OFF_LAYOUTS = ['autorev', 'duncan', 'vector', 'sketch', 'rhino', 'pro-cad1', 'pro-cad2', 'pro-cad3', 'pro-cad4', 'simple'];   // 0.14.2 merge: upstream's renamed 'simple' layout too (its file now ships; enabling the layouts is the user's call)
+export const OFF_LAYOUTS = ['autorev', 'duncan', 'vector', 'sketch', 'rhino', 'pro-cad1', 'pro-cad2', 'pro-cad3', 'pro-cad4', 'simple', 'rail', 'focus'];   // 0.14.2 merge: upstream's renamed 'simple' layout too (its file now ships; enabling the layouts is the user's call); 0.16.0 merge: its new Rail and Focus too
 const EXCEPTIONS = [
   ['Save a copy that Manafe3 0.10 and older open: the ids of new members are numbered again into the range those builds read',
     `Save a copy in the ${OLDER.toLowerCase()}: the ids of new members are numbered again into the range older builds read`],

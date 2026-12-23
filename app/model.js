@@ -35,6 +35,7 @@
  *   profiles: [custom parametric profiles]
  *   phases: [{ n, name }]            (0.4 D13, format version 2) phase numbers 1–999; name '' = "Phase n"
  *   issues: [{ sheet, number, rev, date, note, hash, parts? }]   drawing issue log (0.4 D17, issues.js; parts 0.4 D19)
+ *   keptMarks: [{ id, m, p, s, ids }]   marks that stay as issued (kept-marks.js); optional (absent = none; an older build drops the key, same file version)
  *   numbering: { perPhase }          marks counted per phase ("2-b1") when more than one phase is used
  *   problems: { accepted: [{ id, by, reason, date, fp }] }   (0.7.1 → 0.8, docs/0.8-PROBLEMS-SPEC.md) the problems accepted as intended;
  *           optional (absent = none; an older build drops the key, same file version)
@@ -47,6 +48,8 @@
  *   rc: { settings, elements: [{ id 'r<n>', kind beam|column|slab|wall, phase, … }], loose: [{ id 'x<n>', bar, db, pts, rc, mark, host? }] }
  *           (0.9 RC.1, rc-detail.js over cc-rc in ./rc/) reinforced concrete elements with their bars, and bars read from an IFC file;
  *           optional, an older build drops the key (same file version)
+ *   weldQc: { cls, conn: {id:{cls,treatment}}, asm: {main part id:{…}}, treatments }   (MW.659, weld-list.js) what a person says about the derived welds;
+ *   spotWelds: [{ id 'q<n>', p, on, d?, name? }]   (MW.659) spot welds read from a CSV file. Both optional, an older build drops them (same file version)
  *   seq: next id number
  * }
  * Members and footings carry `phase` (a number in phases; 1 when a version 1 file is opened). A connection is in the
@@ -56,6 +59,7 @@
  * `load(json)` checks an untrusted file field by field.
  */
 import { getProfile, cleanCustom, plateName, holeFaces } from './profiles.js';
+import { cleanKept } from './kept-marks.js';
 import { BASEPLATE_DEFAULTS, isBeamEnd, DEFAULTS_OF, EN_EXTRA, membersOf, mainOf } from './connections.js';
 import { FOOTING_DEFAULTS, cleanFooting } from './rebar.js';
 import { STAIR_DEFAULTS, cleanStair } from './stair.js';
@@ -63,6 +67,7 @@ import { clean as plantClean } from './plantsteel/plantsteel.js';   // 0.13 FX.7
 import { cleanAnalysis } from './analysis.js';
 import { readSupply } from './lib-supply/supply.js';   // 0.8 round 3 (EG.51): the supplier stock rows kept in the file
 import { cleanFraming } from './framing.js';   // 0.8 EG.6: timber and light-gauge framing panels
+import { cleanCorbels } from './corbel.js';   // MW.1055: corbels checked to ACI 318-19 16.5
 import { cleanFoundation } from './foundation.js';   // 0.8 EG.5: soil settings and column loads of the footing checks
 import { cleanSetup as cleanErection } from './erection.js';   // 0.8 EG.72: the crane setup of the erection movie
 import { cleanAcceptedDc } from './problems-detailcraft.js';
@@ -75,6 +80,8 @@ import { cleanBuiltUp, buMark } from './manafe3/builtup.js';
 import { cleanSpl } from './manafe3/shaped-plate.js';   // Manafe3 (F2 #6): a plate with shaped ends and clips (member.m3spl)   // Manafe3 (changed file, MANAFE3-CHANGES.md): built-up members (member.bu)
 import { cleanTemplate, withTemplate, MAX_TEMPLATES } from './conn-templates.js';   // 0.14 MW.502: connection templates kept in the project
 import { cleanOutline, fitOutline, isRectangle } from './plate.js';   // FX.852: plates with any outline
+import { cleanWeldQc, cleanSpot, cleanTreatments, CLASSES, MAX_SPOTS } from './weld-list.js';   // MW.659: execution class, treatment, spot welds
+import { cleanPrep, cleanCone, prepProblem, coneProblem, coneWall, MAX_PREPS } from './prep.js';   // FX.1153/FX.1154: weld edge preparation and cone holes
 import { cleanBuiltup } from './builtup.js';   // FX.852: the tapered welded I-beam
 import { frame, add, mul } from './geom.js';
 import { cleanElevDepth, ELEV_DEPTH_MIN, ELEV_DEPTH_MAX } from './elevdepth.js';   // DC.132: how deep an elevation looks
@@ -92,7 +99,7 @@ export const MATERIALS = ['A992', 'A36', 'A572 Gr 50', 'A500 Gr C', 'S235', 'S27
 const UNDO_DEPTH = 200;
 const UNDO_BYTES = 96e6;
 /** How the state is cut into chunks (lib/history): the lists of objects with an id are one chunk per object. */
-export const HISTORY_SPEC = Object.freeze({ arrays: { members: 'id', connections: 'id', footings: 'id', stairs: 'id', plant: 'id', bolts: 'id', profiles: 'id', pictures: 'id', issues: 'id' } });
+export const HISTORY_SPEC = Object.freeze({ arrays: { members: 'id', connections: 'id', footings: 'id', stairs: 'id', plant: 'id', bolts: 'id', profiles: 'id', pictures: 'id', issues: 'id', spotWelds: 'id', keptMarks: 'id' } });
 
 export function emptyState(name = t('model.name.untitled')) {
   return {
@@ -361,7 +368,7 @@ export class Model {
 }
 
 /** The Tx methods that say which chunks they touch (`keys`); a call to any other method, or to `tx.s`, makes the history look at everything. */
-const HINTED = new Set(['nextId', 'ensurePhase', 'addMember', 'updateMember', 'removeMembers', 'addConnection', 'addHole', 'removeHole', 'addCut', 'removeCut', 'setAttach', 'dropBuiltup']);
+const HINTED = new Set(['nextId', 'ensurePhase', 'addMember', 'updateMember', 'removeMembers', 'addConnection', 'addHole', 'removeHole', 'addPrep', 'removePrep', 'setHoleCone', 'addCut', 'removeCut', 'setAttach', 'dropBuiltup']);
 function hintedTx(tx) {
   return new Proxy(tx, { get(target, k) {
     const v = target[k];
@@ -443,6 +450,44 @@ class Tx {
     this._s.levels = out.sort((a, b) => a.z - b.z);
   }
 
+  // ---- MW.659: weld execution class and treatment, spot welds (weld-list.js) ----
+  _weldQc(fn) {
+    const q = JSON.parse(JSON.stringify(this._s.weldQc || {}));
+    fn(q);
+    const c = cleanWeldQc(q);
+    if (c) this._s.weldQc = c; else delete this._s.weldQc;
+  }
+  /** The project's execution class ('' = not said). */
+  setWeldClass(cls) { this._weldQc((q) => { if (CLASSES.includes(cls)) q.cls = cls; else delete q.cls; }); }
+  /** scope 'conn' (a connection id) or 'asm' (an assembly's main part id); patch { cls?, treatment? }, '' = as above it. */
+  setWeldOverride(scope, id, patch) {
+    this._weldQc((q) => {
+      const all = q[scope === 'asm' ? 'asm' : 'conn'] || (q[scope === 'asm' ? 'asm' : 'conn'] = {});
+      all[id] = { ...all[id], ...patch };
+    });
+  }
+  /** MW.705: the same patch on many [{ scope, id }] at once (one pass over the record). */
+  setWeldOverrides(list, patch) {
+    this._weldQc((q) => {
+      for (const { scope, id } of list) {
+        const k = scope === 'asm' ? 'asm' : 'conn', all = q[k] || (q[k] = {});
+        all[id] = { ...all[id], ...patch };
+      }
+    });
+  }
+  /** The project's treatment list; null = the usual ones again. */
+  setWeldTreatments(list) { this._weldQc((q) => { if (list) q.treatments = cleanTreatments(list); else delete q.treatments; }); }
+  addSpotWelds(list) {
+    const out = [...(this._s.spotWelds || [])];
+    for (const w of list) { const c = cleanSpot(w); if (c && out.length < MAX_SPOTS) out.push({ id: this.nextId('q'), ...c }); }
+    if (out.length) this._s.spotWelds = out;
+  }
+  /** ids = null: all of them. */
+  removeSpotWelds(ids) {
+    const out = ids ? (this._s.spotWelds || []).filter((w) => !ids.includes(w.id)) : [];
+    if (out.length) this._s.spotWelds = out; else delete this._s.spotWelds;
+  }
+
   // ---- phases (D13) ----
   ensurePhase(n) {
     if (!Array.isArray(this._s.phases)) this._s.phases = [{ n: 1, name: '' }];   // a state made before phases (an IFC import, a test)
@@ -472,6 +517,14 @@ class Tx {
   setAcceptedProblems(list) { const a = cleanAcceptedDc(list); if (a.length) this._s.problems = { accepted: a }; else delete this._s.problems; }
   /** The IDS the IFC export is checked against (0.7.1 71.25): its { name, hash } (put the text in Model.idsTexts first); null forgets it. */
   setIds(ref) { const r = cleanIdsRef(ref); if (r) this._s.ids = { name: r.name, hash: r.hash }; else delete this._s.ids; }   // the text: Model.idsTexts
+  /** Keeps these marks as they are (kept-marks.js keptFrom records); one kept before is kept as it is now. */
+  keepMarks(list) {
+    const by = new Map((this._s.keptMarks || []).map((k) => [k.id, k]));
+    for (const x of list) { const c = cleanKept(x); if (c) by.set(c.id, c); }
+    if (by.size) this._s.keptMarks = [...by.values()];
+  }
+  /** Lets every kept mark go: the model is numbered afresh. */
+  releaseMarks() { delete this._s.keptMarks; }
   /** Adds drawing issues (issues.js planIssue records). */
   addIssues(list) {
     if (!Array.isArray(this._s.issues)) this._s.issues = [];
@@ -592,6 +645,45 @@ class Tx {
   removeHole(memberId, holeId) {
     const m = this._mem(memberId);
     if (m) { m.holes = m.holes.filter((h) => h.id !== holeId); this.keys.add('e:members:' + memberId); }
+  }
+  /** FX.1153: an edge preparation on a plate (prep.js). Replaces the one already on that edge. Returns its id. */
+  addPrep(memberId, g) {
+    const m = this._mem(memberId);
+    if (!m) throw new Error(t('model.err.member-gone'));
+    const prof = getProfile(m.profile, this._s.profiles);
+    if (m.type !== 'plate' || prof?.kind !== 'PL') throw new Error(t('prep.err.not-plate'));
+    const rec = cleanPrep(g);
+    if (!rec) throw new Error(t('prep.err.values'));
+    const o = m.outline?.pts?.length || 4;
+    const why = prepProblem(rec, prof.t, o);
+    if (why) throw new Error(t(why));
+    const list = (m.preps || []).filter((x) => x.edge !== rec.edge);
+    if (list.length >= MAX_PREPS) throw new Error(t('prep.err.values'));
+    rec.id = this.nextId('g');
+    m.preps = [...list, rec];
+    this.keys.add('e:members:' + memberId);
+    return rec.id;
+  }
+  removePrep(memberId, prepId) {
+    const m = this._mem(memberId);
+    if (!m || !m.preps) return;
+    m.preps = m.preps.filter((g) => g.id !== prepId);
+    if (!m.preps.length) delete m.preps;
+    this.keys.add('e:members:' + memberId);
+  }
+  /** FX.1154: a cone on a hole (cone = { D, angle, side }), or none (cone null). */
+  setHoleCone(memberId, holeId, cone) {
+    const m = this._mem(memberId);
+    const h = m && m.holes.find((x) => x.id === holeId);
+    if (!h) throw new Error(t('model.err.member-gone'));
+    if (!cone) { delete h.cone; this.keys.add('e:members:' + memberId); return; }
+    const c = cleanCone(cone);
+    if (!c) throw new Error(t('prep.err.values'));
+    const prof = getProfile(m.profile, this._s.profiles);
+    const why = prof && coneProblem(h.d, c, coneWall(prof, h.face));
+    if (why) throw new Error(t(why));
+    h.cone = c;
+    this.keys.add('e:members:' + memberId);
   }
   addCut(memberId, c) {
     const m = this._mem(memberId);
@@ -1006,7 +1098,17 @@ function cleanHole(h) {
   if (!h || !['web', 'top', 'bottom', 'plate'].includes(h.face)) return null;
   const x = Number(h.x), y = Number(h.y), d = Number(h.d);
   if (![x, y, d].every(Number.isFinite) || d <= 0 || d > 200 || Math.abs(x) > 1e6 || Math.abs(y) > 1e4) return null;
-  return { face: h.face, x, y, d };
+  const out = { face: h.face, x, y, d };
+  const cone = cleanCone(h.cone);   // FX.1154: optional; a cone that does not fit this hole is dropped, never kept
+  if (cone && cone.D > d) out.cone = cone;
+  return out;
+}
+/** FX.1153: a plate's edge preparations from an untrusted file: only on plates, one per edge, ids made unique. */
+function cleanMemberPreps(m, uid) {
+  if (m.type !== 'plate' || !Array.isArray(m.preps)) return [];
+  const seen = new Set(), out = [];
+  for (const g of m.preps.slice(0, MAX_PREPS)) { const k = cleanPrep(g); if (k && !seen.has(k.edge)) { seen.add(k.edge); k.id = uid(g.id, 'g'); out.push(k); } }
+  return out;
 }
 function cleanCut(c) {
   if (!c || c.kind !== 'cope' || !['start', 'end'].includes(c.end) || !['top', 'bottom'].includes(c.side)) return null;
@@ -1059,6 +1161,8 @@ export function readModel(text) {
         holes: (Array.isArray(m.holes) ? m.holes : []).slice(0, 2000).map((h) => { const k = cleanHole(h); if (k) k.id = uid(h.id, 'h'); return k; }).filter(Boolean),
         phase: cleanPhase(m.phase) || 1,
       };
+      const preps = cleanMemberPreps(m, uid);   // FX.1153
+      if (preps.length) mem.preps = preps;
       if (m.panel) mem.panel = cleanText(m.panel, 40);
       if (m.bu) mem.bu = m.bu;   // Manafe3: built-up member, checked by checkMember (a bad one is dropped with the others)
       if (typeof m.gen === 'string' && (plantIds.has(m.gen.split(':')[0]) || /^peb(:|$)/.test(m.gen))) mem.gen = cleanText(m.gen, 60);   // 0.13 FX.745; Manafe3: and 'PEB building' tags ('peb', 'peb:<id>')
@@ -1129,6 +1233,8 @@ export function readModel(text) {
   }
   s.phases = withUsedPhases(ph.length ? ph : [{ n: 1, name: '' }], s);
   s.numbering = { perPhase: j.numbering?.perPhase !== false };
+  const keep = new Map((Array.isArray(j.keptMarks) ? j.keptMarks : []).slice(0, 50000).map(cleanKept).filter(Boolean).map((k) => [k.id, k]));
+  if (keep.size) s.keptMarks = [...keep.values()];
   s.connTemplates = [];   // 0.14 MW.502
   for (const x of (Array.isArray(j.connTemplates) ? j.connTemplates : []).slice(0, MAX_TEMPLATES)) { const c = cleanTemplate(x); if (c) s.connTemplates = withTemplate(s.connTemplates, { ...c, id: uid(x.id, 't') }); }
   if (!s.connTemplates.length) delete s.connTemplates;
@@ -1144,6 +1250,8 @@ export function readModel(text) {
   if (er.cranes.length) s.erection = er;
   const fd = cleanFoundation(j.foundation);   // 0.8 EG.5: soil and column loads for the footing checks (foundation.js)
   if (fd) s.foundation = fd;
+  const cbl = cleanCorbels(j.corbels);   // MW.1055: nothing written when there is none, so an older file saves as before
+  if (cbl.length) s.corbels = cbl;
   const fr = cleanFraming(j.framing);   // 0.8 EG.6: framing panels (framing.js)
   if (fr) s.framing = fr;
   // Manafe3: the PEB building's inputs (app/manafe3/peb-building.js), kept as plain data for 'Edit building'
@@ -1168,6 +1276,11 @@ export function readModel(text) {
     if (v && typeof v === 'object' && !Array.isArray(v) && v.format === 'cadcraft-' + k && JSON.stringify(v).length <= 2e6) s[k] = v;
   }
   if (j.issuelog && typeof j.issuelog === 'object' && j.issuelog.format === 'cadcraft-issues' && JSON.stringify(j.issuelog).length <= 8e6) s.issuelog = j.issuelog;   // 0.10 BK.48: the shared issue history (issues-detail.js; issuelog/history.js cleans it)
+  const wq = cleanWeldQc(j.weldQc);   // MW.659
+  if (wq) s.weldQc = wq;
+  const spots = [];
+  for (const w of (Array.isArray(j.spotWelds) ? j.spotWelds : []).slice(0, MAX_SPOTS)) { const c = cleanSpot(w); if (c) spots.push({ id: uid(w.id, 'q'), ...c }); }
+  if (spots.length) s.spotWelds = spots;
   const pics = readPictures(j.pictures);   // 0.8 D8.15: reference pictures, each with its PNG (kept by the Model, outside the state)
   if (pics.pictures.length) s.pictures = pics.pictures.map((p) => ({ ...p, id: uid(p.id, 'g') }));
   if (pics.dropped) warnings.push(t('pic.warn.dropped', { n: pics.dropped }));

@@ -12,7 +12,7 @@ Manafe3 has one file of its own, the model, and five exports. Every save and eve
 
 {{ui:Close}} in the {{ui:File}} group closes the open model, asking first when there are unsaved changes; a new model (grids 1–3 × A–B, two levels) takes its place.
 
-A Manafe3 model is saved as `<name>.manafe3` (older versions saved `<name>.detailcraft.json`; those files open the same way and hold the same thing), where `<name>` is the model name in the {{ui:Model}} panel. It holds the grids, levels, members (with their holes and copes), connections and their settings, footings and your custom profiles.
+A Manafe3 model is saved as `<name>.manafe3` (older versions saved `<name>.detailcraft.json`; those files open the same way and hold the same thing), where `<name>` is the model name in the {{ui:Model}} panel. It holds the grids, levels, members (with their holes and copes), connections and their settings, footings, your custom profiles, weld execution classes and treatments, and spot welds read from a CSV file (see [Weld list](topic:weld-list)).
 
 Parts, marks, bolts, welds and bars are not stored: Manafe3 works them out again from the model every time it opens. That is why a model file is small.
 

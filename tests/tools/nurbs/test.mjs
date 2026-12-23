@@ -843,6 +843,111 @@ section('edges', () => {
   ok(T.run(made.doc, 'curve.rebuild', { curves: made.ids, count: 6 }).report.rebuild.points === 6, 'Rebuild curve by count as before');
 });
 
+// ------------------------------------------------------------------------------------------------ 0.15 MW.739
+section('path', () => {
+  const L = [[0, 0, 0], [20, 0, 0], [20, 20, 0]];
+  const r = C.path(L, 5);
+  ok(r.lines === 2 && r.arcs.length === 1 && Math.abs(r.arcs[0] - 5) < 1e-12, 'path: two straights and one arc of radius 5', r.lines + ' ' + r.arcs);
+  ok(near(r.length, 30 + 5 * Math.PI / 2, 1e-9), 'path: length = two 15 mm straights and a quarter circle', String(r.length));
+  let off = 0;
+  for (let i = 0; i <= 200; i++) { const q = C.point(r.curve, i / 200); if (q[0] > 15 + 1e-9 && q[1] < 5 - 1e-9) off = Math.max(off, Math.abs(Math.hypot(q[0] - 15, q[1] - 5) - 5)); }
+  ok(off < 1e-12, 'path: the corner is exactly on the circle of radius 5 about (15, 5)', String(off));
+  let e = null;
+  try { C.path(L, 100); } catch (x) { e = x; }
+  ok(e && e.code === 'nurbs.err.path_fit' && e.vars.n === 2 && e.vars.len === 20 && e.vars.max === 20, 'path: radius 100 on a 20 mm leg is refused, naming corner 2 and the largest radius', JSON.stringify(e && e.vars));
+  ok(C.path(L, 20).lines === 0, 'path: the largest radius fits exactly');
+  ok(C.path(L, 0).curve.deg === 1 && C.path(L, 0).arcs.length === 0, 'path: radius 0 keeps sharp corners');
+  const sq = C.path([[0, 0, 0], [20, 0, 0], [20, 20, 0], [0, 20, 0], [0, 0, 0]], 5);
+  ok(sq.closed && sq.arcs.length === 4 && V.dist(C.endsOf(sq.curve).start, C.endsOf(sq.curve).end) < 1e-9, 'path: back to the first point = closed, every corner rounded');
+  try { C.path([[0, 0, 0], [10, 0, 0], [5, 0, 0]], 1); e = null; } catch (x) { e = x; }
+  ok(e && e.code === 'nurbs.err.path_back', 'path: a fold straight back is refused');
+  const run = T.run(Dc.newDoc(), 'curve.path', { points: L, radius: 5 });
+  ok(run.ids.length === 1 && Math.abs(run.report.path.radius - 5) < 1e-12 && run.report.path.lines === 2, 'path: the command adds one curve and reports the measured radius');
+});
+
+// ------------------------------------------------------------------------------------------------ MW.1089
+section('arc3', () => {
+  const r = C.arc3([0, 0, 0], [10, 0, 10], [20, 0, 0]);
+  ok(near(r.radius, 10, 1e-9) && V.dist(r.center, [10, 0, 0]) < 1e-9 && near(r.angle, Math.PI, 1e-12) && near(r.length, 10 * Math.PI, 1e-9), 'arc3: half circle of radius 10 about 10, 0, 0', JSON.stringify([r.radius, r.center, r.angle]));
+  let off = 0;
+  for (let i = 0; i <= 200; i++) off = Math.max(off, Math.abs(V.dist(C.point(r.curve, i / 200), r.center) - 10));
+  ok(off < 1e-9, 'arc3: every point of the curve at the radius', String(off));
+  const e = C.endsOf(r.curve);
+  ok(V.dist(e.start, [0, 0, 0]) < 1e-9 && V.dist(e.end, [20, 0, 0]) < 1e-9 && V.dist(C.point(r.curve, 0.5), [10, 0, 10]) < 1e-9, 'arc3: start, middle and end met');
+  ok(near(C.arcLength(r.curve), 31.4159265, 1e-6), 'arc3: measured length 31.416');
+  const L = C.arc3([10, 0, 0], [-10, 0, 0], [0, -10, 0]);
+  ok(near(L.angle, 1.5 * Math.PI, 1e-12) && near(L.length, 47.1238898, 1e-6) && near(C.arcLength(L.curve), 47.1238898, 1e-6), 'arc3: the long way round, 270 degrees, length 47.124', String(L.angle));
+  const eL = C.endsOf(L.curve);
+  ok(V.dist(eL.end, [0, -10, 0]) < 1e-9 && V.dist(C.point(L.curve, 1 / 3), [-10, 0, 0]) > -1, 'arc3: long arc ends on the third point');
+  let hit = 1e9; for (let i = 0; i <= 400; i++) hit = Math.min(hit, V.dist(C.point(L.curve, i / 400), [-10, 0, 0]));
+  ok(hit < 0.1, 'arc3: the long arc passes the second point', String(hit));
+  const W = C.arc3([0, 0, 0], [10, 0, 10], [20, 0, 0], true);
+  ok(near(W.angle, 2 * Math.PI, 1e-12) && near(C.arcLength(W.curve), 20 * Math.PI, 1e-6) && V.dist(C.endsOf(W.curve).start, C.endsOf(W.curve).end) < 1e-9, 'arc3: whole circle 62.832, closed');
+  const tilt = C.arc3([1, 2, 3], [4, 6, 3], [7, 2, 9]);
+  let o2 = 0; for (let i = 0; i <= 100; i++) o2 = Math.max(o2, Math.abs(V.dist(C.point(tilt.curve, i / 100), tilt.center) - tilt.radius));
+  ok(o2 < 1e-9 && V.dist(C.endsOf(tilt.curve).end, [7, 2, 9]) < 1e-9, 'arc3: a slanted plane stays on its circle', String(o2));
+  for (const [nm, pts] of [['one line', [[0, 0, 0], [5, 5, 5], [10, 10, 10]]], ['equal points', [[0, 0, 0], [0, 0, 0], [5, 0, 0]]], ['a long thin sliver', [[0, 0, 0], [1e6, 1e-5, 0], [2e6, 0, 0]]]]) {
+    let x = null; try { C.arc3(...pts); } catch (q) { x = q; }
+    ok(x && x.code === 'nurbs.err.arc3_line', 'arc3: ' + nm + ' refused');
+  }
+  let x = null; try { T.run(Dc.newDoc(), 'curve.arc3', { points: [[0, 0, 0], [1, 0, 1], [2, 0, 0], [3, 0, 0]] }); } catch (q) { x = q; }
+  ok(x && x.code === 'nurbs.err.arc3_many', 'arc3: four points refused in words');
+  const run = T.run(Dc.newDoc(), 'curve.arc3', { points: [[0, 0, 0], [10, 0, 10], [20, 0, 0]] });
+  ok(run.ids.length === 1 && near(run.report.arc3.radius, 10, 1e-9), 'arc3: the command adds one curve and reports the radius');
+  const ln = T.run(Dc.newDoc(), 'curve.line', { points: [[0, 0, 0], [10, 20, 30]] });
+  ok(near(ln.report.line.length, 37.4165739, 1e-6) && ln.doc.items.at(-1).curve.deg === 1, 'line: 37.417 mm, degree 1');
+  x = null; try { T.run(Dc.newDoc(), 'curve.line', { points: [[1, 1, 1], [1, 1, 1]] }); } catch (q) { x = q; }
+  ok(x && x.code === 'nurbs.err.cv_count', 'line: equal points refused');
+  x = null; try { T.run(Dc.newDoc(), 'curve.line', { points: [[0, 0, 0], [1, 1, 1], [2, 2, 2]] }); } catch (q) { x = q; }
+  ok(x && x.code === 'nurbs.err.line_many', 'line: three points refused in words');
+});
+
+section('join-mixed', () => {
+  let d = Dc.newDoc();
+  const add = (c, name) => { const x = Dc.add(d, 'curve', c, { name }); d = x.doc; return x.id; };
+  const a = add(C.line([0, 0, 0], [20, 0, 0]), 'A'), b = add(C.line([20, 0, 0], [20, 20, 0]), 'B'), c = add(C.line([20, 20, 0], [0, 20, 0]), 'C');
+  const old = T.run(d, 'curve.join', { curves: [a, b, c] });
+  ok(old.doc.items.at(-1).curve.knots.join() === C.join([C.line([0, 0, 0], [20, 0, 0]), C.line([20, 0, 0], [20, 20, 0]), C.line([20, 20, 0], [0, 20, 0])], 0.01).knots.join(), 'join: curves already in order give the same curve as before');
+  const mixed = T.run(d, 'curve.join', { curves: [c, a, b] });
+  const len = C.arcLength(mixed.doc.items.at(-1).curve);
+  ok(Math.abs(len - 60) < 1e-9 && mixed.doc.items.length === 4, 'join: any order, one curve of 60 mm, the originals kept', String(len));
+  const host = T.run(d, 'curve.join', { curves: [c] }, { join: { edges: [{ type: 'line', a: [20, 0, 0], b: [20, 20, 0] }], curves: [{ curve: C.line([20, 0, 0], [0, 0, 0]), name: 'Sketch line' }] } });
+  ok(host.report.join.count === 3 && Math.abs(C.arcLength(host.doc.items.at(-1).curve) - 60) < 1e-9, 'join: a set curve, a body edge and a sketch curve, out of order');
+  const gapped = add(C.line([0, 21, 0], [0, 40, 0]), 'D');
+  let e = null;
+  try { T.run(d, 'curve.join', { curves: [a, gapped, b, c] }); } catch (x) { e = x; }
+  ok(e && e.code === 'nurbs.err.join_apart' && e.vars.gap === 1 && e.vars.tol === 0.01 && [e.vars.a, e.vars.b].includes('D'), 'join: a gap larger than the tolerance is named with its size', JSON.stringify(e && e.vars));
+  const spur = add(C.line([20, 0, 0], [30, 0, 0]), 'E');
+  try { T.run(d, 'curve.join', { curves: [a, b, spur] }); e = null; } catch (x) { e = x; }
+  ok(e && e.code === 'nurbs.err.join_branch', 'join: three ends at one place are refused', e && e.code);
+});
+
+section('smooth', () => {
+  const two = (tol) => {
+    let d = Dc.newDoc();
+    const add = (c) => { const x = Dc.add(d, 'curve', c); d = x.doc; return x.id; };
+    const ids = [add(C.line([0, 0, 0], [20, 0, 0])), add(C.line([20, 0, 0], [20, 20, 0]))];
+    return T.run(d, 'curve.join', { curves: ids, smooth: true, smoothTol: tol });
+  };
+  for (const tol of [0.05, 0.5, 2]) {
+    const r = two(tol), c = r.doc.items.at(-1).curve, j = r.report.join;
+    // measured again here, against the two straights as they were
+    const was = [C.line([0, 0, 0], [20, 0, 0]), C.line([20, 0, 0], [20, 20, 0])];
+    let far = 0;
+    for (let i = 0; i <= 600; i++) far = Math.max(far, Math.min(...was.map((w) => C.closestParam(w, C.point(c, i / 600)).d)));
+    far = Math.max(far, C.closestParam(c, [20, 0, 0]).d);
+    ok(j.rounded === 1 && j.moved <= tol + 1e-6 && far <= j.moved + 1e-6 && j.moved > tol * 0.95, 'smooth ' + tol + ' mm: one corner rounded, nothing moved further than reported or allowed', fmt([j.moved, far]));
+    let kink = 0;
+    for (const u of new Set(c.knots)) { if (u <= 0 || u >= 1) continue; const [l, rt] = C.split(c, u); kink = Math.max(kink, V.len(V.cross(C.tangent(l, C.domain(l)[1]), C.tangent(rt, C.domain(rt)[0])))); }
+    ok(kink < 1e-8, 'smooth ' + tol + ' mm: no corner left', String(kink));
+  }
+  let d = Dc.newDoc();
+  const add = (c) => { const x = Dc.add(d, 'curve', c); d = x.doc; return x.id; };
+  const ids = [add(C.line([0, 0, 0], [20, 0, 0])), add(C.line([20, 0, 0], [20, 20, 0]))];
+  const sharp = T.run(d, 'curve.join', { curves: ids });
+  ok(C.closestParam(sharp.doc.items.at(-1).curve, [20, 0, 0]).d < 1e-9 && sharp.report.join.smooth === false, 'smooth is off by default: the corner stays');
+});
+
 // ------------------------------------------------------------------------------------------------ copies
 section('sync', () => {
   let out = '', code = 0;

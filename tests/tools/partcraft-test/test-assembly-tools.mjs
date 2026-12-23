@@ -28,6 +28,17 @@ export async function runAssemblyToolsTests({ ok, section, oc = null, skip = (m)
   const MB = await import(DEV + 'measure-brep.js');
   const BOM = await import(DEV + 'bom.js');
   const EX = await import(DEV + 'explode.js');
+  {   // 0.16 MW.1019: Insert with several files: the limit, the names and the line at the end
+    section('insert several files');
+    const IM = await import(DEV + 'asm-insert-many.js'), { t } = await import(DEV + 'i18n.js');
+    const files = Array.from({ length: 51 }, (_, i) => 'p' + i), got = IM.splitBatch(files);
+    ok(got.take.length === 50 && got.left === 1 && got.take[0] === 'p0' && got.take[49] === 'p49' && IM.splitBatch(['a']).left === 0, '51 files: the first 50 in order, 1 left out');
+    ok(IM.partName('bracket.partcraft.json') === 'bracket' && IM.partName('x.json') === 'x' && IM.cut('a\nb\u202ec', 9) === 'a b c' && IM.cut('x'.repeat(100), 10).length === 10, 'names are cleaned and cut');
+    ok(IM.summary(t, { parts: 3, subs: 0, skipped: [], left: 0 }) === '3 parts inserted.', 'three in');
+    const line = IM.summary(t, { parts: 1, subs: 1, skipped: [{ file: 'n.json', why: 'Not a part.' }], left: 1 });
+    ok(line === '1 part inserted. 1 sub-assembly inserted. Skipped: n.json (Not a part). 1 file was left out: at most 50 go in at once.', line);
+    ok(IM.summary(t, { parts: 0, subs: 0, skipped: [{ file: 'a', why: 'x' }], left: 0 }).startsWith('0 parts inserted.'), 'nothing went in');
+  }
   const AD = await import(DEV + 'asm-drawing.js');
   const { toPdf } = await import(DEV + 'drawing.js');
   const F = await import(path.join(REPO, 'tools/partcraft-test/fixtures.mjs'));
@@ -174,6 +185,22 @@ export async function runAssemblyToolsTests({ ok, section, oc = null, skip = (m)
     const pr = ME.principal(T);
     ok(pr.moments.every((x, k) => near(x, D[k], 1e-12)) && Math.abs(Math.abs(V.dot(pr.axes[0], [Rm[0][0], Rm[1][0], Rm[2][0]])) - 1) < 1e-9, 'principal moments of a turned diag(5, 7, 11) tensor: 5, 7, 11 and the turned axes');
     ok(ME.massRows({ ...p1 }).some(([k, v]) => k === 'Mass' && v === '785 g'), 'the panel: Mass 785 g for the steel box');
+  }
+
+  section('assembly: invert hidden (0.15 MW.720)');
+  {
+    const a = A.newAssembly('Swap'), bx = F.flange();
+    const first = A.insertPart(a, bx.part);
+    for (let k = 0; k < 3; k++) A.insertPart(a, bx.part, { pid: first.part });
+    a.instances[0].hidden = true; a.instances[2].hidden = true;
+    const eyes = () => a.instances.map((i) => (i.hidden ? 1 : 0)).join('');
+    let n = A.invertHidden(a);
+    ok(eyes() === '0101' && n.shown === 2 && n.hidden === 2, `four parts, two hidden: the two sets swap (${eyes()})`);
+    ok(A.readAssembly(JSON.parse(JSON.stringify(a))).instances.map((i) => (i.hidden ? 1 : 0)).join('') === '0101', 'the hidden parts are still hidden after save and open');
+    A.invertHidden(a);
+    ok(eyes() === '1010' && !('hidden' in a.instances[1]), 'twice: the first view again');
+    const one = A.newAssembly('One'); A.insertPart(one, bx.part);
+    ok(A.invertHidden(one) === null && !one.instances[0].hidden, 'one shown part: nothing to swap');
   }
 
   section('assembly: part properties, BOM and CSV');

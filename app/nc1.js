@@ -43,10 +43,14 @@
  * Any other profile with a plane-cut end is refused.
  * Read back in the test by two independent readers (DSTV.Net 1.3.0 and the Rust crate dstv 0.8.0), and by D.E.V.'s NC1 reader
  * (bin/test-detailcraft-nc1.mjs: every catalog kind, the sample frame, the real-file forms of fixtures/nc1/).
- * Not written: bevels, markings (SI), saw cuts, unrolled hole positions on round tubes.
+ * Weld edge preparation (FX.1153, plates): the standard's p. 14 values (flame cutting angle Phi to the vertical, distance Y; a second couple for
+ * the other side) follow the radius of the edge's first AK point (prep.js ncPrepValues), and each preparation is also written as a plain text line in the
+ * header's four free lines. A countersunk hole (FX.1154) is written as a PLAIN hole in BO: the standard's p. 11 countersink flag carries one diameter and
+ * a depth only (no large diameter, no angle), so the cone is written as text in the header lines instead.
  * Manafe3 (changed file): a shaped plate (kind SPL, a built-up web) is a sheet (code B): header height = its width across the
  * sheet (vmax − vmin), one AK contour on v = its outline with y from its lowest edge. Seen from −u (x × v = −u). A built-up
  * flange is an ordinary PL; its through-thickness end skew at a tapered splice is not cut (Phase 1 note).
+ * Not written: markings (SI), saw cuts, unrolled hole positions on round tubes, bevels on anything but plates.
  */
 
 import { STEEL_DENSITY as STEEL_KG_PER_M3 } from './profiles.js';
@@ -55,7 +59,8 @@ import { endX } from './geom.js';
 import { NOT_ATTACHED, NOT_DESIGNED } from './manafe3/attach.js';   // Manafe3 (F1 step 6)
 import { FIELD_WELD } from './manafe3/engine-base.js';   // Manafe3 (F2 #3)
 import { bevelNote } from './manafe3/shaped-plate.js';   // Manafe3 (F2 #6)
-import { radiusOf, reverseLoop } from './plate.js';
+import { radiusOf, reverseLoop, rectOutline } from './plate.js';
+import { ncPrepValues, ncNoteLines } from './prep.js';   // FX.1153/FX.1154
 
 const f2 = (v) => (Math.abs(v) < 0.005 ? 0 : v).toFixed(2);
 const pad = (s, n = 12) => String(s).padStart(n);
@@ -123,14 +128,17 @@ export function writeNc1(part, info) {
     : k === 'L' ? [L, p.b, p.h ?? p.b, p.t, p.t, 0, p.mass, per]
       : k === 'RHS' ? [L, p.h, p.b, p.t, p.t, p.ro, p.mass, per]
         : k === 'CHS' ? [L, p.D, p.D, p.t, p.t, 0, p.mass, per]
-          : [L, p.d, p.bf, p.tf, p.tw, p.r, p.mass, per];
+          : [L, p.d, p.bf, p.tf, p.tw, p.r || 0, p.mass, per];
   for (const n of nums) lines.push(pad(f2(n)));
   // skew cuts (mitres): web on the front face (y = v + h/2: −atan(dx/dy)), flange on the bottom face (y = bf/2 − u: +atan(ku))
   const ec = k === 'I' && part.endCuts ? part.endCuts : null;
   const ang = (c, web) => (!c ? 0 : (web ? -1 : 1) * Math.atan(web ? c.kv : c.ku) * 180 / Math.PI);
   const skew = ec ? [ang(ec.start, true), ang(ec.end, true), ang(ec.start, false), ang(ec.end, false)] : [0, 0, 0, 0];
   for (const a of skew) lines.push(pad((Math.abs(a) < 0.000005 ? 0 : a).toFixed(5)));
-  for (let i = 0; i < 4; i++) field('-');
+  // the four free text lines of ST: edge preparations and countersinks as plain text (FX.1153/FX.1154), else '-'
+  const notes = ncNoteLines(part, info.mark);
+  for (let i = 0; i < 4; i++) field(notes[i] ? txt(notes[i]) : '-');
+  const prepV = isPlate ? ncPrepValues(part) : new Map();   // FX.1153: welding preparation values after the radius (standard p. 14)
 
   // outer contours
   const ak = (face, pts) => {
@@ -141,7 +149,7 @@ export function writeNc1(part, info) {
   const copes = (part.cuts || []).filter((c) => c.kind === 'cope');
   const rect = (face, x0, x1, w) => ak(face, [[x0, 0], [x1, 0], [x1, w], [x0, w]]);
   if (k === 'SPL') ak('v', p.outline.map(([x, v]) => [x, v - p.vmin]));   // Manafe3: the web's own outline, y from its lowest edge (CCW kept)
-  else if (isPlate && part.outline) {
+  else if (isPlate && (part.outline || prepV.size)) {
     // FX.852: the true contour, y from the −u edge. A row's radius is the arc from that point to the next, + counter-clockwise
     // (the standard's "Bloc external & internal contour"); the outer contour runs counter-clockwise, cutouts (IK) clockwise.
     const contour = (type, loop) => {
@@ -149,11 +157,12 @@ export function writeNc1(part, info) {
       for (let i = 0; i <= loop.length; i++) {
         const a = loop[i % loop.length], b = loop[(i + 1) % loop.length];
         const rad = i < loop.length ? radiusOf(a, b, a[2] || 0) : 0;
-        lines.push('  v' + pad(f2(a[0])) + pad(f2(a[1] + p.b / 2)) + pad(f2(rad)));
+        const prep = type === 'AK' && i < loop.length ? prepV.get(i) : null;
+        lines.push('  v' + pad(f2(a[0])) + pad(f2(a[1] + p.b / 2)) + pad(f2(rad)) + (prep ? prep.map((v) => pad(f2(v))).join('') : ''));
       }
     };
-    contour('AK', part.outline.pts);
-    for (const l of part.outline.inner || []) contour('IK', reverseLoop(l));
+    contour('AK', (part.outline || rectOutline(L, p.b)).pts);
+    for (const l of part.outline?.inner || []) contour('IK', reverseLoop(l));
   } else if (isPlate) rect('v', 0, L, p.b);
   else if (k === 'L') { rect('v', 0, L, p.b); rect('u', 0, L, p.h ?? p.b); }
   else if (k === 'CFC' || k === 'CFZ') { rect('v', 0, L, p.H); rect('o', 0, L, p.B); rect('u', 0, L, p.B); }   // Manafe3: web and flanges
