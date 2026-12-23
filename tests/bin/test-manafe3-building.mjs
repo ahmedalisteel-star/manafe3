@@ -57,7 +57,8 @@ const r = m.change('PEB building', (tx) => B.applyBuilding(tx, RES, spec));
 ok(r.members === 430 && r.cleats === 196 && r.replaced === 0, 'members and cleats added', r);
 const b = build(m.state);
 ok(b.problems.length === 0, 'the whole building builds without problems', b.problems.slice(0, 5));
-ok(b.parts.length === 708 + 1, '708 parts by hand (+ my own beam)', b.parts.length);
+// N6 (2026-12-23): + 128 flange-brace clips, one part each (708 -> 836)
+ok(b.parts.length === 708 + 128 + 1 && m.state.members.filter((x) => x.m3role === 'brace_clip').length === 128, '836 parts by hand: 708 + 128 clips (+ my own beam)', b.parts.length);
 {
   const gc = m.state.members.find((x) => x.name === 'Cleat GA1' && x.start[0] === 6000);
   const part = b.byId.get(gc.id);
@@ -75,12 +76,12 @@ ok(b.parts.length === 708 + 1, '708 parts by hand (+ my own beam)', b.parts.leng
 // ---- 3. edit = replace the generated members only; save and open keep everything ----------------------------------------
 {
   const r2 = m.change('PEB building', (tx) => B.applyBuilding(tx, RES, spec, { id: r.id }));   // field fix 8: regenerate THIS building
-  ok(r2.replaced === 430 + 196 && m.state.members.length === 430 + 196 + 1 && m.state.members.some((x) => x.id === mine), 'regenerating replaces the generated members, mine stays', r2);
+  ok(r2.replaced === 430 + 196 + 128 && r2.clips === 128 && m.state.members.length === 430 + 196 + 128 + 1 && m.state.members.some((x) => x.id === mine), 'regenerating replaces the generated members, mine stays', r2);
   const back = readModel(m.toJSON());
-  ok(back.warnings.length === 0 && back.state.members.length === 627 && back.state.members.filter((x) => x.gen === 'peb:B1').length === 626, 'save / open keep the members and their gen tag', back.warnings);
+  ok(back.warnings.length === 0 && back.state.members.length === 755 && back.state.members.filter((x) => x.gen === 'peb:B1').length === 754 && back.state.m3fbolts?.B1?.length === 256, 'save / open keep the members and their gen tag', back.warnings);
   ok(back.state.m3buildings?.length === 1 && back.state.m3buildings[0].id === 'B1' && back.state.m3buildings[0].spec.openings === 'A 7000 4000 0 4000', 'the building inputs are kept for "Edit building" (m3buildings, field fix 8)');
   m.undo();
-  ok(m.state.members.length === 627, 'one undo step per building edit');
+  ok(m.state.members.length === 755, 'one undo step per building edit');
 }
 {
   const wc = m.state.members.find((x) => x.name === 'WF1');

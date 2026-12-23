@@ -60,7 +60,10 @@ const M = {};
 // items 20 / 18 (2026-12-16): the flange braces seated with holes (+ marks for the secondaries with brace holes) and 25 longer;
 // weights + the engine fixtures' extra L50x5 length × 3.72875 kg/m: building1 3 101.9 mm (+ 11.566), apex 3 803.7 (+ 14.183),
 // post-and-beam 2 626.5 (+ 9.794). Was 54 / 51, 21 427.971; 51 / 44, 16 969.804; 64 / 55, 20 243.566.
-for (const [name, want] of [['building1', [77, 74, 'p2 x6 NA, p3 x142, p4 x20 NA', 21439.538]], ['apex', [75, 68, 'p1 x6 NA, p2 x146, p3 x20 NA', 16983.987]], ['post-and-beam', [85, 76, 'p1 x6 NA, p2 x142, p3 x24 NA', 20253.36]]]) {
+// N6 (2026-12-23): + the flange-brace clips (3 part marks, sorted first: the cleat marks move up 3) and the braces cut back to
+// them; weights + 0.3768 kg a clip - the cut L50x5 at 3.72875 kg/m (building1: + 128 x 0.3768 - 7.16391 x 3.72875 = + 21.518).
+// Was 77 / 74, 21 439.538; 75 / 68, 16 983.987; 85 / 76, 20 253.36.
+for (const [name, want] of [['building1', [86, 84, 'p5 x6 NA, p6 x142, p7 x20 NA', 21461.056]], ['apex', [85, 81, 'p4 x6 NA, p5 x146, p6 x20 NA', 17012.184]], ['post-and-beam', [94, 82, 'p4 x6 NA, p5 x142, p6 x24 NA', 20272.079]]]) {
   const m = load(RES[name]), r = all(m);
   M[name] = { m, ...r };
   ok(r.k.parts.length === want[0] && r.k.assemblies.length === want[1], `${name}: ${want[0]} part marks, ${want[1]} assembly marks`, [r.k.parts.length, r.k.assemblies.length]);
@@ -75,22 +78,22 @@ for (const [name, want] of [['building1', [77, 74, 'p2 x6 NA, p3 x142, p4 x20 NA
   ok(na(M.building1.m) === 26 && na(M.apex.m) === 26 && na(M['post-and-beam'].m) === 30, 'no host_id: 26 / 26 / 30 flagged');
   const m = load(RES.building1), host = m.state.members.find((x) => x.name === 'F2-RA');
   m.change('delete', (tx) => tx.removeMembers([host.id]));
-  ok(na(m) === 36, 'host deleted: 26 + its 10 cleats flagged', na(m));
+  ok(na(m) === 44, 'host deleted: 26 + its 10 cleats + its 8 clips (N6) flagged', na(m));
   m.undo();
   m.change('move', (tx) => transformRefs(tx, m.state, [{ kind: 'member', id: host.id }], moveXf(0, 0, 500)));
-  ok(na(m) === 36, 'host moved off the feet: 26 + 10 flagged', na(m));
+  ok(na(m) === 44, 'host moved off the feet: 26 + 10 + 8 flagged', na(m));
   m.undo();
   const r = all(m), txt = writeIfc(m.state, r.b, Object.assign(r.k, { footingMark: new Map() }), Rb.bendingSchedule([]), { now: new Date('2026-11-05T00:00:00Z') });
   const st = (await importIfc(W, api, new TextEncoder().encode(txt))).state, b2 = build(st);
-  ok(b2.parts.filter((p) => p.m3na).length === 26 && b2.parts.filter((p) => p.m3nd).length === 10, 'IFC round trip: the 26 still NOT ATTACHED, the 10 still NOT DESIGNED', [b2.parts.filter((p) => p.m3na).length, b2.parts.filter((p) => p.m3nd).length]);
+  ok(b2.parts.filter((p) => p.m3na).length === 26 && b2.parts.filter((p) => p.m3nd).length === 138, 'IFC round trip: the 26 still NOT ATTACHED, the 138 still NOT DESIGNED (+ 128 clips)', [b2.parts.filter((p) => p.m3na).length, b2.parts.filter((p) => p.m3nd).length]);
   const old = JSON.parse(m.toJSON());
   for (const x of old.members) delete x.m3weldTo;
   const m3 = new Model(emptyState('t'));
   m3.load(JSON.stringify(old));
-  ok(na(m3) === 202, 'an old model file (no links): all 196 cleats + 6 cap plates flagged', na(m3));
+  ok(na(m3) === 330, 'an old model file (no links): all 196 cleats + 6 cap plates + 128 clips flagged', na(m3));
   const m4 = new Model(emptyState('t'));
   m4.load(m.toJSON());
-  ok(build(m4.state).parts.filter((p) => p.m3nd).length === 10 && na(m4) === 26, 'save and open: the 10 NOT DESIGNED plates (4 long cleats + 6 cap plates) and the 26 NOT ATTACHED stay', build(m4.state).parts.filter((p) => p.m3nd).length);
+  ok(build(m4.state).parts.filter((p) => p.m3nd).length === 138 && na(m4) === 26, 'save and open: the 138 NOT DESIGNED plates (4 long cleats + 6 cap plates + 128 clips) and the 26 NOT ATTACHED stay', build(m4.state).parts.filter((p) => p.m3nd).length);
 }
 
 // ---- 3. BOM and CSV ---------------------------------------------------------------------------------------------------------------
@@ -102,33 +105,34 @@ for (const name of Object.keys(M)) {
 }
 {
   const { bom, k } = M.building1;
-  ok(JSON.stringify(bom.notes.slice(1)) === JSON.stringify([['p2', NOT_ATTACHED], ['p4', NOT_ATTACHED], ['p1', 'Long cleat PL8x100 x 302: flexible, NOT DESIGNED; check NOT EVALUATED (item 22)'], ['B7', ITEM13_NOTE]]), 'building1 notes: p2, p4 NOT ATTACHED; p1 long cleat; B7 item 13', bom.notes);
-  ok(bom.assemblies.filter((r) => String(r[1]).includes(NOT_ATTACHED)).length === 2, 'building1: the 2 loose assembly rows (mains p2, p4) flagged too', bom.assemblies.filter((r) => String(r[1]).includes(NOT_ATTACHED)).map((r) => r[0]));
-  ok(row(k, 'p1').long && !row(k, 'p1').na, 'p1 (PL8x100x302 ×4): the long cleats, attached');
+  ok(JSON.stringify(bom.notes.slice(1)) === JSON.stringify([['p5', NOT_ATTACHED], ['p7', NOT_ATTACHED], ['p4', 'Long cleat PL8x100 x 302: flexible, NOT DESIGNED; check NOT EVALUATED (item 22)'], ['B7', ITEM13_NOTE], ['B8', ITEM13_NOTE], ['B10', ITEM13_NOTE]]), 'building1 notes: p5, p7 NOT ATTACHED; p4 long cleat; B7, B8, B10 item 13 (N6: the rafters with their clips are 3 marks)', bom.notes);
+  ok(bom.assemblies.filter((r) => String(r[1]).includes(NOT_ATTACHED)).length === 2, 'building1: the 2 loose assembly rows (mains p5, p7) flagged too', bom.assemblies.filter((r) => String(r[1]).includes(NOT_ATTACHED)).map((r) => r[0]));
+  ok(row(k, 'p4').long && !row(k, 'p4').na, 'p4 (PL8x100x302 ×4): the long cleats, attached');
   const csv = sectionsCsv([['Parts', bom.parts], ['Assemblies', bom.assemblies], ['Bolts', bom.bolts], ['Notes', bom.notes]]), rows = parseCsv(csv);
-  ok(rows.some((r) => r[0] === 'p4' && r[1] === 'plate - ' + NOT_ATTACHED) && rows.some((r) => r[0] === 'B7' && r[1] === ITEM13_NOTE), 'CSV: the flagged row and the notes section', rows.filter((r) => r[0] === 'p4'));
+  ok(rows.some((r) => r[0] === 'p7' && r[1] === 'plate - ' + NOT_ATTACHED) && rows.some((r) => r[0] === 'B7' && r[1] === ITEM13_NOTE), 'CSV: the flagged row and the notes section', rows.filter((r) => r[0] === 'p7'));
   const pb = M['post-and-beam'].bom;
-  ok(JSON.stringify(pb.notes.slice(1).map((r) => r[0])) === '["p1","p3","B3","B5"]', 'post-and-beam notes: p1, p3, B3, B5', pb.notes);
+  ok(JSON.stringify(pb.notes.slice(1).map((r) => r[0])) === '["p4","p6","B3","B5"]', 'post-and-beam notes: p4, p6, B3, B5', pb.notes);
   // NEGATIVE CONTROL: the same marks with the flags taken off → the check finds the 2 marks
   const bare = M.building1.b.parts.filter((p) => p.m3na);
   for (const p of bare) delete p.m3na;
   const k2 = markParts(M.building1.b), bom2 = bomTables(k2, M.building1.b.bolts);
   for (const p of bare) p.m3na = true;
   const k3 = markParts(M.building1.b);
-  ok(missingFlags(M.building1.b, k3, bom2).length === 2, 'negative control: a BOM made without the flags → the check names p2 and p4', missingFlags(M.building1.b, k3, bom2));
-  ok(k2.parts.length === 76, '… and without the split there are 76 part marks (the old count; 53 before items 20 / 18)', k2.parts.length);
+  ok(missingFlags(M.building1.b, k3, bom2).length === 2, 'negative control: a BOM made without the flags → the check names p5 and p7', missingFlags(M.building1.b, k3, bom2));
+  ok(k2.parts.length === 85, '… and without the split there are 85 part marks (76 before N6; 53 before items 20 / 18)', k2.parts.length);
 }
 
 // ---- 4. NC ------------------------------------------------------------------------------------------------------------------------
 {
   const { b, k } = M.building1, first = (mark) => b.byId.get(row(k, mark).ids[0]);
   const nc = (mark) => writeNc1(first(mark), { order: 'J1', mark, count: row(k, mark).count });
-  ok(nc('p4').includes('** ' + NOT_ATTACHED) && !nc('p4').includes('** ' + NOT_DESIGNED), 'p4 (loose cleats): ** NOT ATTACHED', nc('p4').split('\n').slice(0, 4));
-  ok(nc('p1').includes('** ' + NOT_DESIGNED) && !nc('p1').includes(NOT_ATTACHED), 'p1 (long cleats): ** NOT DESIGNED');
+  ok(nc('p7').includes('** ' + NOT_ATTACHED) && !nc('p7').includes('** ' + NOT_DESIGNED), 'p7 (loose cleats): ** NOT ATTACHED', nc('p7').split('\n').slice(0, 4));
+  ok(nc('p4').includes('** ' + NOT_DESIGNED) && !nc('p4').includes(NOT_ATTACHED), 'p4 (long cleats): ** NOT DESIGNED');
+  ok(nc('p1').includes('** ' + NOT_DESIGNED) && !nc('p1').includes(NOT_ATTACHED), 'p1 (N6 frame-end clips): ** NOT DESIGNED');
   const cap = k.parts.find((p) => p.profile === 'PL10x190');
   ok(nc(cap.mark).includes('** ' + NOT_DESIGNED), 'the cap plates: ** NOT DESIGNED', cap.mark);
-  ok(!nc('p3').includes('** NOT'), 'p3 (attached cleats): no flag');
-  ok(JSON.stringify(readNc1(nc('p4')).header) === JSON.stringify(readNc1(nc('p4').split('\n').filter((l) => !l.startsWith('** NOT')).join('\n')).header), 'a reader skips the comment lines');
+  ok(!nc('p6').includes('** NOT'), 'p6 (attached cleats): no flag');
+  ok(JSON.stringify(readNc1(nc('p7')).header) === JSON.stringify(readNc1(nc('p7').split('\n').filter((l) => !l.startsWith('** NOT')).join('\n')).header), 'a reader skips the comment lines');
 }
 
 // ---- 5. GA ------------------------------------------------------------------------------------------------------------------------
@@ -136,7 +140,7 @@ for (const name of Object.keys(M)) {
   const { m, b, k } = M.building1, set = drawingSet(m.state, b, k, { date: '2026-12-02' });
   const texts = (s) => s.items.filter((it) => it.k === 'text').map((it) => it.s).join(' | ');
   const ga = set.sheets.filter((s) => s.kind === 'plan' || s.kind === 'elevation');
-  ok(/NOTES \(F1, NOT FOR ISSUE\)/.test(texts(ga[0])) && /NOT ATTACHED - needs detail \(item 28\): p2 x6, p4 x20/.test(texts(ga[0])) && /B7: roof rod position open/.test(texts(ga[0])) && /NOT DRAWN/.test(texts(ga[0])) && /Long cleats p1 x4/.test(texts(ga[0])), 'the first GA sheet carries the notes', texts(ga[0]).slice(0, 400));
+  ok(/NOTES \(F1, NOT FOR ISSUE\)/.test(texts(ga[0])) && /NOT ATTACHED - needs detail \(item 28\): p5 x6, p7 x20/.test(texts(ga[0])) && /B7, B8, B10: roof rod position open/.test(texts(ga[0])) && /NOT DRAWN/.test(texts(ga[0])) && /Long cleats p4 x4/.test(texts(ga[0])), 'the first GA sheet carries the notes', texts(ga[0]).slice(0, 400));
   ok(set.sheets.slice(1).every((s) => !/NOTES \(F1/.test(texts(s))), 'no other sheet does');
 }
 
@@ -149,8 +153,11 @@ for (const name of Object.keys(M)) {
   ok(cp.n === 11 && !cp.by['manafe3.cap-weld-fit'] && !cp.by['manafe3.long-cleat'], 'post-and-beam: 11 entries', cp.by);
   const q8 = ca.l.find((p) => p.code === 'manafe3.cap-weld-fit').text;
   ok(/Cleat GL6250 \/ WL1-CAP 4\.31 mm, Cleat GL6250 \/ WL3-CAP 4\.31 mm \(< 5 mm; shortest distance from a cleat corner to the cap plate\), see item 24/.test(q8), 'Q8: the value measured at build time and the method', q8);
-  ok(/: 15 built-up assembly marks/.test(c1.l.find((p) => p.code === 'manafe3.not-drawn').text) && /: 17 built-up/.test(cp.l.find((p) => p.code === 'manafe3.not-drawn').text), 'NOT DRAWN: 15 / 17 marks');
-  ok(c1.l.filter((p) => p.code === 'manafe3.item13').every((p) => /\(assembly B7\)/.test(p.text)), 'item 13: building1 B7 on all 8 rafters');
+  // N6 (2026-12-23): the frames with their clips: building1 15 -> 19 built-up marks (C1-C9, B1-B10); post-and-beam 17 (no change)
+  ok(/: 19 built-up assembly marks/.test(c1.l.find((p) => p.code === 'manafe3.not-drawn').text) && /: 17 built-up/.test(cp.l.find((p) => p.code === 'manafe3.not-drawn').text), 'NOT DRAWN: 19 / 17 marks');
+  // N6: the end rafters carry clips on one side only, so the 8 rafters are 3 marks: F1-RA = F5-RB (B7, turned 180), F1-RB = F5-RA (B10), F2 / F4 (B8)
+  const r13b = c1.l.filter((p) => p.code === 'manafe3.item13').map((p) => p.text.split(' ')[0] + ' ' + p.text.match(/assembly (B\d+)/)[1]).sort();
+  ok(JSON.stringify(r13b) === '["F1-RA B7","F1-RB B10","F2-RA B8","F2-RB B8","F4-RA B8","F4-RB B8","F5-RA B10","F5-RB B7"]', 'item 13: building1 on all 8 rafters (B7, B8, B10)', r13b);
   const r13 = cp.l.filter((p) => p.code === 'manafe3.item13').map((p) => p.text.split(' ')[0] + ' ' + p.text.match(/assembly (B\d+)/)[1]).sort();
   ok(JSON.stringify(r13) === '["EFRA B3","EFRB B3","ELRA B3","ELRB B3","F2-RA B5","F2-RB B5","F4-RA B5","F4-RB B5"]', 'post-and-beam item 13: the end rafters on B3, F2 / F4 on B5', r13);
   ok(/at 6 wind-column tops/.test(c1.l.find((p) => p.code === 'manafe3.not-modelled').text) && /at 10 wind-column tops/.test(cp.l.find((p) => p.code === 'manafe3.not-modelled').text), 'missing clips: 6 / 10');
@@ -158,13 +165,13 @@ for (const name of Object.keys(M)) {
   const m = load(RES.building1), host = m.state.members.find((x) => x.name === 'F2-RA');
   m.change('delete', (tx) => tx.removeMembers([host.id]));
   const b = build(m.state), k = markParts(b), l = F.f1Problems(m.state, b, k);
-  ok(b.problems.length === 0 && l.filter((p) => p.code === 'manafe3.weld-link').length === 10, 'host deleted: 10 link entries in the Manafe3 source, built.problems 0', [b.problems.length, l.filter((p) => p.code === 'manafe3.weld-link').length]);
+  ok(b.problems.length === 0 && l.filter((p) => p.code === 'manafe3.weld-link').length === 18, 'host deleted: 18 link entries (10 cleats + 8 clips) in the Manafe3 source, built.problems 0', [b.problems.length, l.filter((p) => p.code === 'manafe3.weld-link').length]);
 }
 
 // ---- 7. IFC NOT DESIGNED --------------------------------------------------------------------------------------------------------
 {
   const { m, b, k } = M.building1, txt = writeIfc(m.state, b, Object.assign(k, { footingMark: new Map() }), Rb.bendingSchedule([]), { now: new Date('2026-11-05T00:00:00Z') });
-  ok((txt.match(/'Design',\$,IFCLABEL\('NOT DESIGNED'\)/g) || []).length === 10, 'IFC: NOT DESIGNED on 10 plates (4 long cleats + 6 cap plates)', (txt.match(/'Design',\$,IFCLABEL\('NOT DESIGNED'\)/g) || []).length);
+  ok((txt.match(/'Design',\$,IFCLABEL\('NOT DESIGNED'\)/g) || []).length === 138, 'IFC: NOT DESIGNED on 138 plates (4 long cleats + 6 cap plates + 128 clips)', (txt.match(/'Design',\$,IFCLABEL\('NOT DESIGNED'\)/g) || []).length);
 }
 
 console.log(`test-manafe3-f1-outputs: ${pass} passed, ${fail} failed`);

@@ -60,7 +60,7 @@ function vals(m, { clashes = false } = {}) {
   const b = build(m.state), k = markParts(b), bom = bomTables(k, b.bolts);
   const att = (x) => k.asmOf.get(x.id) !== x.id;
   const v = { partMarks: k.parts.length, asmMarks: k.assemblies.length, assemblies: k.assemblies.reduce((s, a) => s + a.count, 0), kg: +bom.totalWeight.toFixed(3),
-    attached: plates(m, 'cleat').filter(att).length, loose: plates(m, 'cleat').filter((x) => !att(x)).length, caps: plates(m, 'cap_plate').filter(att).length, problems: b.problems.length + weldOf(b).length };
+    attached: plates(m, 'cleat').filter(att).length, loose: plates(m, 'cleat').filter((x) => !att(x)).length, caps: plates(m, 'cap_plate').filter(att).length, clips: plates(m, 'brace_clip').filter(att).length, problems: b.problems.length + weldOf(b).length };
   if (clashes) { const cl = clashCheck(m.state, b, { tol: 1 }).clashes; v.clashes = cl.length; v.shown = CG.groupClashes(m.state, cl, { hideGenerated: true }).shown; }
   return { v, b, k };
 }
@@ -76,11 +76,13 @@ function weldOf(b) { return b.parts.filter((p) => p.weldProblem).map((p) => ({ r
 const m1 = load(RES);
 {
   const { v } = vals(m1, { clashes: true });
-  ok(v.partMarks === 77 && v.asmMarks === 74 && v.assemblies === 460 && v.kg === 21439.538, 'building1: 77 part marks (s4 53 + the NOT ATTACHED split + items 20 / 18), 74 assembly marks, 460 assemblies, 21 439.538 kg', v);
-  ok(v.clashes === 378 && v.shown === 0, 'building1: 378 clashes, 0 shown (items 20 / 18: was 404, 4)', v);
+  // N6 (2026-12-23): + 128 frame-end clips (3 part marks: 100 on frames, 2 x 14 on wind columns), the braces cut back to them
+  // (new brace lengths: + 6 part marks), the hosts' assemblies with their clips (+ 10 assembly marks, assemblies unchanged)
+  ok(v.partMarks === 86 && v.asmMarks === 84 && v.assemblies === 460 && v.kg === 21461.056 && v.clips === 128, 'building1: 86 part marks (77 + N6), 84 assembly marks (74 + N6), 460 assemblies, 21 461.056 kg, 128 clips welded in', v);
+  ok(v.clashes === 72 && v.shown === 0, 'building1: 72 clashes, 0 shown (N6: was 378, 0 - every brace x frame and brace x brace clash gone)', v);
   ok(v.attached === 170 && v.loose === 26 && v.caps === 6 && v.problems === 0, 'building1: 170 cleats attached, 26 loose, 6 cap plates attached, no problem', v);
   const a = vals(load(APX), { clashes: true }).v;
-  ok(a.partMarks === 75 && a.asmMarks === 68 && a.assemblies === 478 && a.kg === 16983.987 && a.clashes === 446 && a.shown === 6, 'apex: 75 / 68, 478 assemblies, 16 983.987 kg, 446 clashes (6 shown) (items 20 / 18: was 51 / 44, 16 969.804, 524 (14))', a);
+  ok(a.partMarks === 85 && a.asmMarks === 81 && a.assemblies === 478 && a.kg === 17012.184 && a.clashes === 82 && a.shown === 6, 'apex: 85 / 81, 478 assemblies, 17 012.184 kg, 82 clashes (6 shown) (N6: was 75 / 68, 16 983.987, 446 (6))', a);
   ok(a.attached === 170 && a.loose === 26 && a.caps === 6 && a.problems === 0, 'apex: 170 / 26 cleats, 6 cap plates, no problem', a);
 }
 
@@ -120,7 +122,8 @@ for (const [name, res] of [['building1', RES], ['apex', APX]]) {
   const pl12 = cl.filter((x) => x.profile === 'PL12x100'), w = pl12.map((x) => b.byId.get(x.id));
   ok(pl12.length === 24 && w.every((p) => Math.abs(p.length - 180) < 0.01), '24 PL12x100 cleats, each 180 long', [pl12.length, w.map((p) => p.length).slice(0, 3)]);
   // items 20 / 18: + the flange braces' 3 101.9 mm more L50x5 (engine fixture lengths, 103 423.4 -> 106 525.3) at 3.72875 kg/m
-  ok(Math.abs(21414.407 + 24 * 4 * 100 * 180 * 7.85e-6 + 3.1019 * 3.72875 - vals(m1).v.kg) < 0.002, 'weight: 21 414.407 + 24 × 0.5652 + 3.1019 m × 3.72875 kg = 21 439.537 ≈ 21 439.538', vals(m1).v.kg);
+  // N6 (2026-12-23): + 128 clips 8 x 60 x 100 (0.3768 kg each) - the 7 163.91 mm cut off the braces (engine fixture lengths) at 3.72875 kg/m
+  ok(Math.abs(21414.407 + 24 * 4 * 100 * 180 * 7.85e-6 + 3.1019 * 3.72875 + 128 * 8 * 60 * 100 * 7.85e-6 - 7.16391 * 3.72875 - vals(m1).v.kg) < 0.002, 'weight: 21 439.537 + 128 × 0.3768 - 7.16391 m × 3.72875 kg = 21 461.055 ≈ 21 461.056', vals(m1).v.kg);
 }
 
 // ---- 4. save and open; an old file ---------------------------------------------------------------------------------------------
@@ -128,25 +131,27 @@ for (const [name, res] of [['building1', RES], ['apex', APX]]) {
   const text = m1.toJSON(), m2 = new Model(emptyState('t'));
   m2.load(text);
   const links = (m) => m.state.members.filter((x) => x.m3weldTo).map((x) => x.id + '>' + x.m3weldTo).join(',');
-  ok(links(m2) === links(m1) && links(m1).split(',').length === 176, 'save and open: the same 176 links (170 cleats + 6 cap plates)', links(m2).split(',').length);
+  ok(links(m2) === links(m1) && links(m1).split(',').length === 304, 'save and open: the same 304 links (170 cleats + 6 cap plates + 128 N6 clips)', links(m2).split(',').length);
   ok(JSON.stringify(vals(m2).v) === JSON.stringify(vals(m1).v), 'save and open: the same values', vals(m2).v);
   const old = JSON.parse(text);
   for (const x of old.members) delete x.m3weldTo;
   const m3 = new Model(emptyState('t'));
   m3.load(JSON.stringify(old));
   const v = vals(m3).v;
-  ok(v.attached === 0 && v.caps === 0 && v.loose === 196 && v.problems === 0, 'an old file (no links): every plate loose, no problem, as before F1', v);
+  ok(v.attached === 0 && v.caps === 0 && v.clips === 0 && v.loose === 196 && v.problems === 0, 'an old file (no links): every plate loose, no problem, as before F1', v);
 }
 
 // ---- 5. the host deleted, undone, moved ---------------------------------------------------------------------------------------
 {
-  const m = load(RES), cache = {}, host = byName(m, 'F2-RA'), mine = m.state.members.filter((x) => x.m3weldTo === host.id);
+  const m = load(RES), cache = {}, host = byName(m, 'F2-RA'), mine = m.state.members.filter((x) => x.m3weldTo === host.id && x.m3role === 'cleat');
+  const clipsOf = m.state.members.filter((x) => x.m3weldTo === host.id && x.m3role === 'brace_clip');   // N6: its 8 flange-brace clips too
   const before = vals(m), cached = () => build(m.state, { cache });
   ok(sig(cached()) === sig(build(m.state)), 'cache: a first build = no cache');
   m.change('delete', (tx) => tx.removeMembers([host.id]));
   let b = cached(), v = vals(m).v;
   ok(b.problems.length === 0, 'host deleted: built.problems stays empty (step 6)', b.problems.length);
-  const gone = weldOf(b).filter((p) => /is not in the model - the plate is loose/.test(p.text));
+  const gone = weldOf(b).filter((p) => /is not in the model - the plate is loose/.test(p.text) && mine.some((x) => x.id === p.ref));
+  ok(clipsOf.length === 8 && clipsOf.every((x) => b.byId.get(x.id).attachTo === null), 'host F2-RA deleted: its 8 clips loose too', clipsOf.length);
   const fromEngine = RES.cleats.filter((c) => c.host_id === 'F2-RA').length;
   ok(mine.length === fromEngine && mine.length === 10 && gone.length === 10 && mine.every((x) => b.byId.get(x.id).attachTo === null), 'host F2-RA deleted: each of its 10 cleats (the engine\'s host_id F2-RA) loose, with a problem', [mine.length, fromEngine, gone.length]);
   ok(sig(b) === sig(build(m.state)), 'host deleted: cached build = uncached');
@@ -164,7 +169,7 @@ for (const [name, res] of [['building1', RES], ['apex', APX]]) {
   cached();
   up(500);
   b = cached();
-  const off = weldOf(b).filter((p) => /its foot is not on the member it is welded to \(F2-RA\)/.test(p.text));
+  const off = weldOf(b).filter((p) => /its foot is not on the member it is welded to \(F2-RA\)/.test(p.text) && mine.some((x) => x.id === p.ref));
   ok(off.length === mine.length && mine.every((x) => b.byId.get(x.id).attachTo === null), 'host moved 500 up: its cleats loose, each with a problem', off.length);
   ok(sig(b) === sig(build(m.state)), 'host moved: cached build = uncached (the host\'s version is in the cleat\'s key)');
   up(-500);
@@ -194,16 +199,16 @@ for (const [name, res] of [['building1', RES], ['apex', APX]]) {
   const m = load(RES);
   m.change('rotate', (tx) => transformRefs(tx, m.state, all(m), rotateXf([0, 0], 90)));
   let v = vals(m).v;
-  ok(v.attached === 170 && v.caps === 6 && v.problems === 0 && v.asmMarks === 74, 'the whole building rotated 90°: every plate still attached, 74 assembly marks', v);
+  ok(v.attached === 170 && v.caps === 6 && v.clips === 128 && v.problems === 0 && v.asmMarks === 84, 'the whole building rotated 90°: every plate still attached, 84 assembly marks', v);
   m.change('mirror', (tx) => transformRefs(tx, m.state, all(m), mirrorXf([0, 0], [1, 0])));
   v = vals(m).v;
-  ok(v.attached === 170 && v.caps === 6 && v.problems === 0 && v.asmMarks === 74, 'then mirrored about X: every plate still attached, 74 assembly marks', v);
+  ok(v.attached === 170 && v.caps === 6 && v.clips === 128 && v.problems === 0 && v.asmMarks === 84, 'then mirrored about X: every plate still attached, 84 assembly marks', v);
   // a skew mirror and a 30° turn: the plates stay attached (the marks are not compared: a skew mirror splits 3 gable-girt part
   // marks by rounding with or without the links, which is not this step's)
   m.change('mirror', (tx) => transformRefs(tx, m.state, all(m), mirrorXf([0, 0], [1, 0.3])));
   m.change('rotate', (tx) => transformRefs(tx, m.state, all(m), rotateXf([5000, 2000], 30)));
   v = vals(m).v;
-  ok(v.attached === 170 && v.caps === 6 && v.problems === 0, 'then a skew mirror and a 30° turn: every plate still attached, no problem', v);
+  ok(v.attached === 170 && v.caps === 6 && v.clips === 128 && v.problems === 0, 'then a skew mirror and a 30° turn: every plate still attached, no problem', v);
   const m2 = load(RES), host = byName(m2, 'F2-RA'), mine = m2.state.members.filter((x) => x.m3weldTo === host.id);
   m2.change('rotate', (tx) => transformRefs(tx, m2.state, [{ kind: 'member', id: host.id }], rotateXf([6000, 0], 30)));
   const b = build(m2.state);
@@ -215,7 +220,7 @@ for (const [name, res] of [['building1', RES], ['apex', APX]]) {
   const m = load(RES), before = vals(m).v, oldIds = new Set(m.state.members.map((x) => x.id));
   const r = m.change('PEB building', (tx) => B.applyBuilding(tx, RES, { ...B.BUILDING_DEFAULTS }, { id: 'B1' }));
   const linked = m.state.members.filter((x) => x.m3weldTo);
-  ok(r.replaced === 626 && linked.length === 176 && linked.every((x) => !oldIds.has(x.id) && !oldIds.has(x.m3weldTo) && m.state.members.some((y) => y.id === x.m3weldTo)), 'Edit building: 176 new plates welded to the new members', [r.replaced, linked.length]);
+  ok(r.replaced === 754 && linked.length === 304 && linked.every((x) => !oldIds.has(x.id) && !oldIds.has(x.m3weldTo) && m.state.members.some((y) => y.id === x.m3weldTo)), 'Edit building: 304 new plates (176 + 128 N6 clips) welded to the new members', [r.replaced, linked.length]);
   ok(JSON.stringify(vals(m).v) === JSON.stringify(before), 'Edit building: the same values', vals(m).v);
 }
 

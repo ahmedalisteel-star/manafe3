@@ -207,9 +207,9 @@ export function writeIfc(state, built, marks, schedule, { name = state.name || '
     const rec = part.member && memberRec.get(part.member);   // FX.852
     if (rec?.weld > 0 && part.attachTo) psets[psets.length - 1][1].push(['WeldSize', 'IFCLENGTHMEASURE', rec.weld]);
     if (rec?.role) psets[psets.length - 1][1].push(['BuiltUp', 'IFCTEXT', JSON.stringify({ role: rec.role, ...(rec.builtup || {}) })]);
-    // Manafe3 (F1 steps 5, 6): every generated cleat / cap plate carries Manafe3_Plate { Role [, Design NOT DESIGNED] }: what it is, never
+    // Manafe3 (F1 steps 5, 6; N6 2026-12-23: + the flange-brace clip): every generated cleat / cap plate carries Manafe3_Plate { Role [, Design NOT DESIGNED] }: what it is, never
     // what it is welded to (that is the IfcRelAggregates of its host's assembly). IFC4 has no standard plate type for it (Q7, item 30).
-    { const pm = part.member && memOf.get(part.member); if (pm && (pm.m3role === 'cleat' || pm.m3role === 'cap_plate')) psets.push([id, [['Role', 'IFCLABEL', pm.m3role], ...(part.m3nd ? [['Design', 'IFCLABEL', 'NOT DESIGNED']] : [])], 'Manafe3_Plate']); }
+    { const pm = part.member && memOf.get(part.member); if (pm && (pm.m3role === 'cleat' || pm.m3role === 'cap_plate' || pm.m3role === 'brace_clip')) psets.push([id, [['Role', 'IFCLABEL', pm.m3role], ...(part.m3nd ? [['Design', 'IFCLABEL', 'NOT DESIGNED']] : [])], 'Manafe3_Plate']); }
     // holes
     const p = part.profile;
     part.holes.forEach((h, i) => {

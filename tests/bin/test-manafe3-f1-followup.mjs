@@ -50,10 +50,16 @@ section('1. NOT ATTACHED / NOT DESIGNED on assembly sheets');
 // fixtures with today's code and the F1 flags cleared (A-P1 / A-P2) — on the OLD fixtures today's code still gave the dfb23efd values
 // (d7943795b0c3e805 / 74d6d0582eeb / 395fcf7a0df1; 39d7f2cecb23d33b / af5cd5f5e042 / ec3352f07194; 0f86a6af3e21093f / 9462530ad531 /
 // b52660e3f5ec), checked 2026-12-16 before this change; so the flag note is still the only F1 change.
+// 2026-12-23: the flange-brace M12 bolts are in the model now (bolt_length in the fixtures): re-measured again; with the fixtures'
+// bolt_length taken out the 2026-12-16 values below still hold (checked 2026-12-23), so the bolts are the only change. Was:
+// 57c48c04b71f58e5 / 76a040ffcd36; 5e73b76cf19d0860 / 2988be25c6f1; 86ec7f2fb06c43a4 / 7d67d9959de5.
+// N6 (2026-12-23): the flange-brace clips (3 new part marks first, so the loose cleats' marks move p2 / p4 -> p5 / p7 and
+// p1 / p3 -> p4 / p6; 6 to 7 more sheets): re-measured. Was [66, 5f4f87f0712eb643] / 03a9cee2bac6; [64, 0a2fbb397f00baf8] /
+// a45e442ad6ea; [66, 975c3824f3c58dd4] / a2d567cad2eb (the fixtures of the bolts step: those values hold on them).
 const OLD = {
-  'building1.json': { rest: [66, '57c48c04b71f58e5'], P1: '76a040ffcd36', P2: 'a9a6d54e376c', marks: ['p2', 'p4'] },
-  'building1-apex-result.json': { rest: [64, '5e73b76cf19d0860'], P1: '2988be25c6f1', P2: '6555598eb1f2', marks: ['p1', 'p3'] },
-  'building1-post-beam.json': { rest: [66, '86ec7f2fb06c43a4'], P1: '7d67d9959de5', P2: 'eb43399d7779', marks: ['p1', 'p3'] },
+  'building1.json': { rest: [72, 'ea823e435707da0e'], P1: 'a080ab38310b', P2: 'a9a6d54e376c', marks: ['p5', 'p7'] },
+  'building1-apex-result.json': { rest: [71, '99be2bcb0770bb96'], P1: '4315b67107fb', P2: '6555598eb1f2', marks: ['p4', 'p6'] },
+  'building1-post-beam.json': { rest: [72, '8294e3948f9d5b80'], P1: '349ae91cba4b', P2: 'eb43399d7779', marks: ['p4', 'p6'] },
 };
 const NA = 'NOT ATTACHED - needs detail (item 28)';
 for (const [name, o] of Object.entries(OLD)) {
@@ -123,13 +129,14 @@ section('3. Select assembly');
   const mark = SA.assemblyMark(b, k, col.id), row = k.assemblies.find((a) => a.mark === mark);
   // the BOM row: its parts' members — the column (its web and flanges) and one member per cleat
   const bomCleats = row.members.filter((pm) => s.members.some((x) => x.m3role === 'cleat' && k.partMark.get(x.id) === pm)).length;
-  ok(mark === 'C7' && JSON.stringify(row.members) === JSON.stringify(['c3', 'p3', 'p3', 'p3', 'p3', 'p13', 'p12']) && bomCleats === 4, 'F2-CA: assembly C7, BOM row c3 + p3 × 4 + p13 + p12 (4 cleats)', [mark, row.members, bomCleats]);
+  // N6 (2026-12-23): + its 4 flange-brace clips (p1); the cleat mark p3 -> p6, flanges p13 / p12 -> p16 / p15
+  ok(mark === 'C7' && JSON.stringify(row.members) === JSON.stringify(['c3', 'p6', 'p6', 'p6', 'p6', 'p1', 'p1', 'p1', 'p1', 'p16', 'p15']) && bomCleats === 4, 'F2-CA: assembly C7, BOM row c3 + p6 × 4 + p1 × 4 (clips) + p16 + p15 (4 cleats)', [mark, row.members, bomCleats]);
   const roles = ids.map((id) => mem.get(id).m3role).sort();
-  ok(ids.length === 1 + bomCleats && ids.includes(col.id) && JSON.stringify(roles) === JSON.stringify(['cleat', 'cleat', 'cleat', 'cleat', 'column']), 'Select assembly on F2-CA: itself + its 4 attached cleats = 5 members', roles);
+  ok(ids.length === 1 + bomCleats + 4 && ids.includes(col.id) && JSON.stringify(roles) === JSON.stringify(['brace_clip', 'brace_clip', 'brace_clip', 'brace_clip', 'cleat', 'cleat', 'cleat', 'cleat', 'column']), 'Select assembly on F2-CA: itself + its 4 attached cleats + 4 clips = 9 members', roles);
   ok(ids.every((id) => mem.get(id).m3role === 'column' || mem.get(id).m3weldTo === col.id), 'every cleat taken is welded to F2-CA (m3weldTo)');
   const cur = [{ kind: 'member', id: 'x1' }];
   const r1 = SA.assemblyRefs(b, k, cur, { kind: 'member', id: col.id }, false), r2 = SA.assemblyRefs(b, k, cur, { kind: 'member', id: col.id }, true);
-  ok(r1.length === 5 && r1[0].id === col.id && r2.length === 6 && r2[0].id === 'x1', 'the selection: the assembly (5), or with Shift the current selection + the assembly (6)', [r1.length, r2.length]);
+  ok(r1.length === 9 && r1[0].id === col.id && r2.length === 10 && r2[0].id === 'x1', 'the selection: the assembly (9), or with Shift the current selection + the assembly (10)', [r1.length, r2.length]);
   // negative controls
   const loose = s.members.find((x) => x.m3role === 'cleat' && b.byId.get(x.id)?.m3na);
   ok(JSON.stringify(SA.assemblyMembers(b, k, loose.id)) === JSON.stringify([loose.id]), `negative control: a loose cleat (${loose.name}, ${SA.assemblyMark(b, k, loose.id)}) selects only itself`);

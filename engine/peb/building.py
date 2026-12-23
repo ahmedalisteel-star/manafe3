@@ -13,10 +13,10 @@ import math
 import string
 from dataclasses import dataclass, field
 
-from .bracing import (BRACE_BOLT, BracingInput, angle_leg, brace_hole_point, flange_braces, frame, sag_rods, seat_delta,
+from .bracing import (BRACE_BOLT, CLIP_T, CLIP_W, CLIP_WELD, BracingInput, angle_leg, brace_hole_point, flange_braces, frame, frame_clip, host_face, sag_rods, seat_delta,
                       x_bracing)
 from .builtup_frame import BuiltUpSizes, builtup_frame_members, default_sizes
-from .endwall import check_section, end_wall, endwall_braces, wind_column_braces
+from .endwall import check_section, end_wall, endwall_braces, wind_column_braces, wind_column_section
 from .openings import apply_openings
 from .secondary import HOLE, RoofSide, SecondaryInput, Sections, Wall, cf_dims, gauge, plate_t, secondary_lines, secondary_members
 
@@ -125,6 +125,52 @@ def _r(v: float) -> float:
     return round(v + 0.0, 3)
 
 
+def brace_clips(members: list[dict], z: BuiltUpSizes, wc: dict) -> tuple[list[dict], list[dict]]:
+    """N6 (user 2026-11-30): a clip PL8x60x100 at each flange brace's frame end, welded to its host's inner flange (the
+    rafter, the column or the wind column the brace's `host` names), and the brace cut back to it (bracing.frame_clip).
+    The bolt (clip + leg) gets its N10 length on the brace's frame-end hole. Returns (clips, welds); NOT DESIGNED."""
+    from ..connections.parts import bolt_length
+    by_id = {m["id"]: m for m in members}
+    frames = [m for m in members if m["role"] in ("rafter", "column")]
+    clips, welds = [], []
+    for br in [m for m in members if m["role"] == "flange_brace" and m.get("holes")]:
+        kind, _, tag = br["host"].rpartition(" ")
+        if kind == "wind column":
+            host, e_w, tf, bf = by_id.get(tag), [0.0, 1.0, 0.0], wc["tf"], wc["bf"]
+        else:
+            role = kind.split()[-1] if kind else br["host"].split()[0]
+            host = next((m for m in frames if m["role"] == role and m.get("side") == tag and abs(m["start"][0] - br["start"][0]) < 1.0), None)
+            if host is None and role == "column":
+                host = next((m for m in frames if m["role"] == "column" and m["id"].endswith("-C" + tag) and abs(m["start"][0] - br["start"][0]) < 1.0), None)
+            e_w, tf, bf = [1.0, 0.0, 0.0], z.tf, z.bf
+        S, E = br["start"], br["end"]
+        dd = [E[i] - S[i] for i in range(3)]
+        dw = sum(dd[i] * e_w[i] for i in range(3))
+        f = [dd[i] - dw * e_w[i] for i in range(3)]
+        f = [q / math.sqrt(sum(q * q for q in f)) for q in f]
+        # the flange face as the app builds the member (a tapered flange's line follows the end cuts: up to ~7 mm off the
+        # engine's own depth at the work point - the work point stays, the clip sits on the face)
+        _, ub, _ = frame(S, E, br.get("rotation", 0.0))
+        b2 = angle_leg(br["profile"])[0] / 2 + CLIP_T / 2       # the clip's mid-plane, off the brace's line
+        Sc = [S[i] - b2 * ub[i] for i in range(3)]
+        c = frame_clip(br, e_w, tf, bf, host_face(host, Sc, f) if host else None)
+        cid = f"{br['id']}-CL"
+        b_leg, t_leg = angle_leg(br["profile"])
+        h = br["holes"][-1]
+        x, u, v = frame(br["start"], br["end"], br.get("rotation", 0.0))
+        P = [br["piece_start"][i] + h["x"] * x[i] + h["y"] * v[i] - b_leg / 2 * u[i] for i in range(3)]
+        grip = CLIP_T + t_leg
+        h.update(grip=_r(grip), bolt_length=bolt_length(grip, float(h["bolt"][1:])),
+                 head=[_r(P[i] + t_leg * u[i]) for i in range(3)], axis=[round(-c_, 6) + 0.0 for c_ in u])
+        clips.append({"id": cid, "role": "brace_clip", "for": br["id"], "host_id": host["id"] if host else None,
+                      "type": "plate", "position": "middle", "rotation": 0.0, "material": "S355", "designed": False,
+                      "status": "NOT DESIGNED", "verified": False, "gen": "peb", **c})
+        welds.append({"id": f"{cid}-W", "kind": "weld", "between": [cid, host["id"] if host else None], "type": "double fillet",
+                      "leg": CLIP_WELD, "length": _r(2 * CLIP_W), "site": False, "status": "NOT DESIGNED",
+                      "note": f"N6 clip to the inner flange, {CLIP_WELD:g} fillet both sides ({CLIP_W:g} each), VERIFIED False"})
+    return clips, welds
+
+
 def peb_building(b: BuildingInput) -> dict:
     b.check()
     typed = b
@@ -212,6 +258,10 @@ def peb_building(b: BuildingInput) -> dict:
     final = SeatFinder(seats.leg)                 # the pieces as built (after the openings split the girts)
     final.add(members)
     n_fb_bolts = final.web_holes([m for m in members if m["role"] == "flange_brace"])
+    clips, clip_welds = brace_clips(members, z, wind_column_section(b.wind_column))
+    for c in clips:                              # N6: the frame-end bolt (the clip + the angle's leg)
+        h = next(m for m in members if m["id"] == c["for"])["holes"][-1]
+        n_fb_bolts[h["bolt_length"]] = n_fb_bolts.get(h["bolt_length"], 0) + 1
 
     set_cleat_hosts(cleats, members, len(frames), b.span)
     lengthen_gable_cleats(cleats, members, len(frames), b.span)
@@ -231,9 +281,9 @@ def peb_building(b: BuildingInput) -> dict:
         "y_shift": _r(y0),
         "grids": {"x": [{"label": str(i + 1), "at": _r(x)} for i, x in enumerate(frames)], "y": [{"label": labels[0], "at": 0.0}, {"label": labels[1], "at": _r(typed.span)}]},
         "levels": [{"name": "Ground", "z": 0.0}, {"name": "Eave", "z": _r(b.eave_height)}],
-        "members": members, "cleats": cleats, "bolt": b.bolt,
-        "fasteners": rods["fasteners"] + ([{"item": f"bolt {BRACE_BOLT} 8.8 with nut and washer (flange brace to purlin / girt web; "
-                                            "length BLANK: N10 has no M12 washer / nut sizes)", "count": n_fb_bolts}] if n_fb_bolts else []),
+        "members": members, "cleats": cleats, "bolt": b.bolt, "brace_clips": clips, "welds": clip_welds,
+        "fasteners": rods["fasteners"] + [{"item": f"bolt {BRACE_BOLT} x {L:g} 8.8, ISO 4032 nut, 1 ISO 7089 washer (flange brace to "
+                                           f"purlin / girt web and to its frame-end clip; N10, VERIFIED False)", "count": c} for L, c in sorted(n_fb_bolts.items())],
         "braced_bays": [j + 1 for j in braced], "end_walls": end_walls, "apex_height": _r(b.eave_height + b.roof_slope * b.span / 2),
         "notes": ["Geometry only: NOT designed (Phase 4). Splices, knee, ridge and brace connections are points only (Phase 5).",
                   "Cold-formed design properties come from the supplier's catalogue (needed before Phase 4)."],
@@ -279,9 +329,11 @@ class SeatFinder:
         _, u, _ = frame(p["start"], p["end"], p.get("rotation", 0.0))
         return [sg * c for c in u], dl
 
-    def web_holes(self, braces: list[dict]) -> int:
-        """Add each seated brace's bolt hole to the web of every piece it passes (two at a lap); returns the bolt count."""
-        n = 0
+    def web_holes(self, braces: list[dict]) -> dict:
+        """Add each seated brace's bolt hole to the web of every piece it passes (two at a lap); set the bolt's grip (the
+        angle's leg + each web) and its N10 length on the brace hole; returns {length: count} (None = no N10 length)."""
+        from ..connections.parts import bolt_length
+        n: dict = {}
         for br in braces:
             if not br.get("holes"):
                 continue
@@ -294,7 +346,15 @@ class SeatFinder:
                 y = sum((P[i] - p["start"][i]) * v[i] for i in range(3)) - voff
                 p.setdefault("holes", []).append({"face": "web", "x": _r(t), "y": _r(y), "d": br["holes"][0]["d"],
                                                   "bolt": br["holes"][0]["bolt"], "for": br["id"]})
-            n += 1 if on else 0
+            if on:
+                grip = angle_leg(br["profile"])[1] + sum(cf_dims(p["profile"])["t"] for p, _ in on)
+                L = bolt_length(grip, float(br["holes"][0]["bolt"][1:]))
+                # the bolt: head on the angle's outer leg face, its axis through the leg into the web (-u of the brace)
+                _, ub, _ = frame(br["start"], br["end"], br.get("rotation", 0.0))
+                lt = angle_leg(br["profile"])[1]
+                br["holes"][0].update(grip=_r(grip), bolt_length=L, head=[_r(P[i] + lt * ub[i]) for i in range(3)],
+                                      axis=[round(-c, 6) + 0.0 for c in ub])
+                n[L] = n.get(L, 0) + 1
         return n
 
 

@@ -177,7 +177,10 @@ def column_parts(out: dict, bases_result: dict, welds_result: dict | None = None
 
 # ---- knee column parts (F2 step 1, user 2026-12-06: K1 (a) stepped top, K2 (b) tilted end plate 655, option A) --------
 #: N10 (user 2026-12-03, APPROVED lengths, VERIFIED False until the catalogue): ISO 7089 washer t, ISO 4032 nut m, pitch
-N10 = {24.0: {"washer_t": 4.0, "nut_m": 21.5, "pitch": 3.0}}
+N10 = {24.0: {"washer_t": 4.0, "nut_m": 21.5, "pitch": 3.0},
+       # M12 (coordinator's pick for the user, 2026-12-23: the flange-brace bolts by the N10 rule): ISO 7089 h 2.5, ISO 4032
+       # m 10.8, coarse pitch 1.75 (standard tables, VERIFIED False until the catalogue)
+       12.0: {"washer_t": 2.5, "nut_m": 10.8, "pitch": 1.75}}
 STEP_Q = 100.0           # user 2026-12-06: the column top steps at q = 100 from the outer flange face (eave strut clear)
 INNER_CAP_T = 12.0       # user 2026-12-06: inner cap PL12, NOT DESIGNED
 CAP_WELD = 5.0           # user 2026-12-06: cap welds 5 mm fillet all round

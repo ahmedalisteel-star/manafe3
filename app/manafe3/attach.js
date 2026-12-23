@@ -21,9 +21,11 @@ export const NOT_ATTACHED = 'NOT ATTACHED - needs detail (item 28)';
 export const NOT_DESIGNED = 'NOT DESIGNED';
 export const ITEM13_NOTE = 'roof rod position open (item 13) - holes may move';
 export const longCleatNote = (profile, length) => `Long cleat ${profile} x ${Math.round(length)}: flexible, NOT DESIGNED; check NOT EVALUATED (item 22)`;
-export const PLATE_ROLES = new Set(['cleat', 'cap_plate', 'knee_cap', 'knee_stiffener', 'knee_diagonal', 'end_plate']);   // F2 batch 1: + the knee plates
+export const PLATE_ROLES = new Set(['cleat', 'cap_plate', 'knee_cap', 'knee_stiffener', 'knee_diagonal', 'end_plate', 'brace_clip']);   // F2 batch 1: + the knee plates; N6 (2026-12-23): + the flange-brace clip
 /** F2 batch 1: plates welded edge-on to their host (knee stiffeners and diagonals: weldTarget role 'edge') */
 export const EDGE_ROLES = new Set(['knee_stiffener', 'knee_diagonal']);
+/** Plates whose foot is their start end (welded on that edge): a cleat, and the flange-brace clip (N6, 2026-12-23). */
+export const FOOT_ROLES = new Set(['cleat', 'brace_clip']);
 const RAFTER_ROLES = new Set(['rafter', 'end_rafter']);
 const ROD_REACH = 600;   // mm: a roof-rod end this close to a rafter's line is on that rafter
 

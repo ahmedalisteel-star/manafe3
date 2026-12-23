@@ -32,7 +32,7 @@ import { t } from './i18n.js';
 import { builtUpParts, builtUpEndSection } from './manafe3/builtup-parts.js';   // Manafe3 (changed file, MANAFE3-CHANGES.md): built-up members → plates
 import { isConcrete, CONCRETE_NOTE } from './manafe3/materials.js';   // Manafe3: concrete members weigh nothing as steel
 import { CRANE_WARNING } from './manafe3/crane-note.js';   // Manafe3 (field fix 13): crane members are geometry only
-import { weldTarget, weldProblem, f1Flags, EDGE_ROLES } from './manafe3/attach.js';
+import { weldTarget, weldProblem, f1Flags, EDGE_ROLES, FOOT_ROLES } from './manafe3/attach.js';
 import { shapedPlatePart } from './manafe3/shaped-plate.js';   // Manafe3 (F2 #6): knee stiffeners / diagonals with shaped ends and clips
 import { engineBase } from './manafe3/engine-base.js';   // Manafe3 (F2 batch 1): a base plate made by "Connection parts…"   // Manafe3 (F1 steps 4, 6): plates welded to their host member; output flags
 import { outlineArea } from './plate.js';   // FX.852: plates with any outline
@@ -231,7 +231,7 @@ export function build(state, opts = {}) {
     if (fresh.has(part)) {
       if (!partsOf) { partsOf = new Map(); for (const q of parts) if (q.member) { const l = partsOf.get(q.member); if (l) l.push(q); else partsOf.set(q.member, [q]); } }
       const hp = partsOf.get(m.m3weldTo) || [];
-      const w = hp.length ? weldTarget(part, hp, byId, m.m3role === 'cleat' ? 'cleat' : EDGE_ROLES.has(m.m3role) ? 'edge' : 'face') : { problem: 'gone' };   // Manafe3 (F2 batch 1): 'edge'
+      const w = hp.length ? weldTarget(part, hp, byId, FOOT_ROLES.has(m.m3role) ? 'cleat' : EDGE_ROLES.has(m.m3role) ? 'edge' : 'face') : { problem: 'gone' };   // Manafe3 (F2 batch 1): 'edge'; N6 (2026-12-23): FOOT_ROLES (+ the brace clip)
       part.attachTo = w.attachTo || null;
       part.weldProblem = w.problem ? (w.problem === 'gone' ? weldProblem.gone(m.name || m.id, m.m3weldTo) : weldProblem.off(m.name || m.id, state.members.find((x) => x.id === m.m3weldTo)?.name || m.m3weldTo)) : undefined;
     }

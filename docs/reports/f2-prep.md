@@ -1209,3 +1209,51 @@ comes from the fixtures):
 
 Not closed: the N6 frame-end clip and its hole (the brace's low end); M12 bolt length; lap nesting (the two lapped pieces
 still overlap each other); the wind-column top is no longer braced at RA5 (your card accepted it; flagged in the output).
+
+## 14. Flange-brace bolts and the N6 frame-end clip (2026-12-23, cloud session)
+
+**M12 bolt length (N10 rule, the coordinator's pick for the user 2026-12-23).** N10 now holds M12: ISO 7089 washer 2.5,
+ISO 4032 nut m 10.8, coarse pitch 1.75 (standard tables, VERIFIED False until the catalogue). L = grip + 2.5 + 10.8 +
+2 x 1.75, up to the next 5. The grip is measured per bolt: the angle's leg 5 + each web it passes (Z200x2.0 t 2):
+- one web: 7 + 16.8 = 23.8 -> **M12 x 25**;
+- a lap (two webs): 9 + 16.8 = 25.8 -> **M12 x 30** (25 would be 0.8 short, so 30, as the rule says);
+- the frame-end clip (N6): 8 + 5 = 13 + 16.8 = 29.8 -> **M12 x 30**.
+Every bolt is now a bolt in the model (`state.m3fbolts`, regenerated and removed with its building): head on the angle's
+outer leg face, axis through the leg into the web / clip.
+
+**N6 clip (user 2026-11-30: PL8x60x100 S355, 5 mm fillet both sides, 1 hole 14, NOT DESIGNED, VERIFIED False).**
+Set-out (Claude, a detailing choice): the clip stands on the host flange's inner face in the angle's bearing plane, on the
+web side of the leg (its face = the leg's face); its hole at mid-height (50) on the brace's gauge line, mid-width; the
+angle stops 25 past that hole (its end distance). Where that hole would be less than 25 from the flange tip (the wind
+column's 150 flange) the hole moves down the gauge line to 25 from the tip and the clip sits flush with the tip (hole
+5 off its mid-width, 41.8 up). The clip's foot is on the flange face **as the app builds the member** (a tapered
+flange's line follows the end cuts; up to 8 mm off the engine's own depth at the work point, which stays as it is: the
+analysis, the stability checks and the brace weights in the engine are unchanged). Each clip is welded into its host's
+assembly (rafter, column, wind column), with a weld row (double fillet 5, 2 x 60, NOT DESIGNED).
+Checks (3D, `test-manafe3-flange-braces.mjs`): every frame-end hole on its clip's hole axis and every clip face on its leg face
+within 0.05 mm; no clash of angle or clip with the frame; no gap at any clip's foot (1.5 mm further is a clash, all 128);
+negative control: an angle not cut back clashes with the rafter flange. Engine: the wind-column clip by hand
+(`test_building.py`).
+
+### 14.1 Old -> new
+| Value | Old | New |
+|---|---|---|
+| flange-brace bolts (building1) | "bolt M12 8.8 ... length BLANK", 128 | M12 x 25: 76, M12 x 30: 180 (256: one at each end of 128 braces) |
+| building1-sized bolts | (none in the model) | 272 (36 x 25, 236 x 30) |
+| a brace's holes | 1 (secondary end) | 2 (+ the frame end, 25 from the piece start); hole x now from the piece start |
+| brace piece (app) | from the work point on the flange | from `piece_start` (the work point stays `start`); building1: 7 163.9 mm less L50x5 |
+| building1 / apex / post-and-beam kg | 21 439.538 / 16 983.987 / 20 253.360 | 21 461.056 / 17 012.184 / 20 272.079 (+ 0.3768 kg a clip - the cut x 3.72875) |
+| building1 part / assembly marks | 77 / 74 | 86 / 84 (3 clip marks; the frames with their clips) |
+| apex / post-and-beam marks | 75 / 68; 85 / 76 | 85 / 81; 94 / 82 |
+| loose-cleat marks building1 | p2 / p4 (long cleat p1) | p5 / p7 (long cleat p4): the clip marks sort first |
+| building1 clashes | 378 (0 shown) | **72 (0 shown)**: brace x rafter 136 -> 0, brace x brace 50 -> 0 |
+| apex clashes | 446 (6 shown) | 82 (6 shown) |
+| Manafe3_Plate IFC sets building1 | 202 (10 NOT DESIGNED) | 330 (138 NOT DESIGNED; + 128 brace_clip) |
+| welded plates (links) building1 | 176 | 304 |
+| members of building1 | 626 | 754 |
+| hashes of sheets / IFC import locks | measured | re-measured; today's code on the previous fixtures still gives the previous values |
+
+Upstream files changed: `app/model.js` (keeps `m3fbolts`), `app/build.js` (`FOOT_ROLES`: the clip is welded by its foot
+like a cleat), `app/ifc.js` (the clip carries `Manafe3_Plate`). Not closed: the clip and its weld are NOT DESIGNED; the
+clip size and the M12 washer / nut sizes VERIFIED False; clash.js does not check a welded plate against its own assembly
+(upstream FX.852), so the clip-to-flange fit is checked by the test above, not by the Clashes panel.

@@ -54,10 +54,18 @@ def test_building_1_composition():
     for m in out["members"]:
         if "section" in m:
             BuiltUpMember.from_dicts(m["section"]["segments"])
-    # item 20 (2026-12-16): one M12 bolt per flange brace at its purlin / girt end (128 braces); its length BLANK (no N10 M12 sizes)
-    assert out["fasteners"] == [{"item": "nut M12", "count": 336}, {"item": "washer M12", "count": 336},
-                                {"item": "bolt M12 8.8 with nut and washer (flange brace to purlin / girt web; length BLANK: N10 has no "
-                                         "M12 washer / nut sizes)", "count": 128}]
+    # item 20 (2026-12-16): one M12 bolt per flange brace at its purlin / girt end (128 braces). Its length (2026-12-23, N10 rule,
+    # coordinator's pick): grip = the angle's leg 5 + each web 2 (two at a lap) -> 7 + 2.5 washer + 10.8 nut + 2 x 1.75 = 23.8 -> 25;
+    # at a lap 9 -> 25.8 -> 30 (by hand, below; was "length BLANK")
+    # N6 (2026-12-23): + one M12 per brace at its frame-end clip, grip 8 + 5 = 13 -> 29.8 -> 30: 128 + 128 bolts (76 x 25, 180 x 30)
+    fb_bolts = [f for f in out["fasteners"] if f["item"].startswith("bolt M12 x ")]
+    assert out["fasteners"][:2] == [{"item": "nut M12", "count": 336}, {"item": "washer M12", "count": 336}]
+    assert [f["item"][:15] for f in fb_bolts] == ["bolt M12 x 25 8", "bolt M12 x 30 8"] and sum(f["count"] for f in fb_bolts) == 256
+    fbh = [h for m in out["members"] if m["role"] == "flange_brace" for h in m["holes"]]
+    assert all((h["grip"], h["bolt_length"]) == (13.0, 30.0) for h in fbh if h["end"] == "frame") and 13 + 16.8 == 29.8
+    assert all((h["grip"], h["bolt_length"]) in ((7.0, 25.0), (9.0, 30.0)) for h in fbh if h["end"] == "secondary")
+    assert [sum(h["bolt_length"] == L for h in fbh) for L in (25.0, 30.0)] == [f["count"] for f in fb_bolts]
+    assert 7 + 2.5 + 10.8 + 2 * 1.75 == 23.8 and 9 + 2.5 + 10.8 + 3.5 == 25.8   # longhand, rounded up to 5
 
 
 def test_spot_positions_through_the_whole_call():
@@ -122,8 +130,25 @@ def test_wind_column_flange_braces():
     assert b["start"] == [187, 6000, 2474] and b["work_end"] == [-175, 5638, 2474]
     assert b["end"] == [pytest.approx(-175 - e, abs=1e-3), pytest.approx(5638 - e, abs=1e-3), 2474]
     assert b["length"] == pytest.approx(362 * 2 ** 0.5 + 25, abs=1e-3)
-    assert b["width_dir"] == [0.0, 0.0, -1.0] and b["holes"] == [{"face": "web", "x": pytest.approx(362 * 2 ** 0.5, abs=1e-3), "y": 3.0,
-                                                                   "d": 14.0, "bolt": "M12", "end": "secondary"}]
+    # N6 (2026-12-23) by hand: the clip on the inner flange's face x 187 - 4 = 183, in the leg's bearing plane (z 2474 + 25), on
+    # the web side. Its hole on the gauge line (3 off the leg's centre, v = (1, -1, 0)/sqrt2 here): at mid-height (50 off the
+    # face) it would be X = 54 + 3 sqrt2 = 58.243 from the web's centre, more than 150/2 - 25 = 50 (the WF flange's tip less 25),
+    # so it moves down the gauge line to X = 50: a/sqrt2 = 50 - 3/sqrt2 = 47.879 (a along the brace from the work point),
+    # n = 47.879 - 2.121 - 4 = 41.757. The angle starts 25 before it: a0 = 47.879 sqrt2 - 25 = 42.711 -> piece start
+    # (187 - 30.201, 6000 - 30.201); its hole to the girt moves to 362 sqrt2 - 42.711 = 469.234 on the piece
+    a0 = 47.879 * 2 ** 0.5 - 25
+    assert b["piece_start"] == [pytest.approx(187 - a0 / 2 ** 0.5, abs=2e-3), pytest.approx(6000 - a0 / 2 ** 0.5, abs=2e-3), 2474.0]
+    assert b["piece_length"] == pytest.approx(362 * 2 ** 0.5 + 25 - a0, abs=2e-3)
+    assert b["width_dir"] == [0.0, 0.0, -1.0] and b["holes"][0]["x"] == pytest.approx(362 * 2 ** 0.5 - a0, abs=2e-3)
+    assert {k: b["holes"][0][k] for k in ("face", "y", "d", "bolt", "end", "grip", "bolt_length")} == {
+        "face": "web", "y": 3.0, "d": 14.0, "bolt": "M12", "end": "secondary", "grip": 9.0, "bolt_length": 30.0}   # a gable-girt lap: 5 + 2 + 2
+    assert {k: b["holes"][1][k] for k in ("x", "y", "end", "grip", "bolt_length")} == {"x": 25.0, "y": 3.0, "end": "frame", "grip": 13.0, "bolt_length": 30.0}
+    c = next(x for x in out["brace_clips"] if x["for"] == b["id"])
+    assert c["host_id"] == "WF1" and c["profile"] == "PL8x60" and c["length"] == 100.0 and c["designed"] is False
+    assert c["start"] == [183.0, 6000 - 45.0, 2474 + 25 + 4] and c["end"] == [83.0, 5955.0, 2503.0]   # flush with the tip: mid-width 75 - 30
+    assert c["n_hole"] == pytest.approx(41.757, abs=2e-3) and c["X_hole"] == 50.0 and c["holes"] == [{"face": "plate", "x": 41.757, "y": 5.0, "d": 14.0}]
+    w = next(x for x in out["welds"] if x["between"][0] == c["id"])
+    assert (w["between"][1], w["type"], w["leg"], w["length"], w["status"]) == ("WF1", "double fillet", 5.0, 120.0, "NOT DESIGNED")
     assert b["profile"] == "L50x5" and b["type"] == "brace"
     off = peb_building(BuildingInput(**B1, wc_braces_first=0))
     fb0 = [m for m in off["members"] if m["role"] == "flange_brace" and m["host"].startswith("wind column")]
@@ -145,7 +170,23 @@ def test_flange_brace_seats_items_20_and_18():
     from engine.peb.building import resolve
     out = peb_building(BuildingInput(**B1))
     fb = [m for m in out["members"] if m["role"] == "flange_brace"]
-    assert len(fb) == 128 and all(len(m["holes"]) == 1 and m["holes"][0]["d"] == 14.0 for m in fb)
+    assert len(fb) == 128 and all(len(m["holes"]) == 2 and {h["d"] for h in m["holes"]} == {14.0} for m in fb)   # + N6's frame-end hole
+    # N6 (2026-12-23): one clip per brace, on its host's inner flange (inside the tip, clear of the web: tw <= 8 here), the
+    # angle's end corners clear of the flange face and the web (set-out numbers from the clip's own frame)
+    clips = {c["for"]: c for c in out["brace_clips"]}
+    assert set(clips) == {m["id"] for m in fb} and all(c["host_id"] for c in clips.values())
+    for c in clips.values():
+        half = 75.0 if c["host_id"].startswith("W") else 125.0
+        assert 4.0 < c["X_inner"] and c["X_outer"] <= half + 1e-6 and c["corner_n_min"] > 5 and c["corner_X_min"] > 4.0 + 5
+        assert 25 - 1e-6 <= c["n_hole"] <= 50 + 1e-6 and c["X_outer"] - c["X_hole"] >= 25 - 1e-6
+    # NEGATIVE CONTROL: the angle NOT cut back (ending at its work point, the flange's mid-thickness) has corners in the flange
+    m0 = next(m for m in fb if m["host"] == "rafter A")
+    x, u, v = frame(m0["start"], m0["end"], m0["rotation"])
+    d = [m0["end"][k] - m0["start"][k] for k in range(3)]
+    f = [0.0, d[1], d[2]]
+    f = [q / math.hypot(*f) for q in f]
+    n0 = min(sum((cv * v[k] + cu * u[k]) * f[k] for k in range(3)) - 6.0 for cv, cu in ((-25, -25), (25, -25), (-25, 25)))
+    assert n0 < -6.0 and clips[m0["id"]]["corner_n_min"] > 5
     for m in fb:                                   # the brace runs in a plane parallel to the web: its axis ⊥ w
         x, _, _ = frame(m["start"], m["end"])
         assert abs(sum(x[i] * m["width_dir"][i] for i in range(3))) < 1e-4      # (coordinates to 0.001 mm)

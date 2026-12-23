@@ -107,6 +107,12 @@ Record: `docs/reports/test-speedup.md`, `docs/reports/f2-prep.md`.
   centre plane for Z200x2), M12 hole 25 from its end + the web hole, bolt length BLANK; item 18 = the wind-column-top brace
   at the NEXT purlin clear of the cap (user's card; N7's slide gave FAILS), WF1/WF3 now FLAGGED "no flange brace at the
   wind-column top" (U 0.4786, DESIGNED). Still open: N6 frame-end clip, M12 bolt length, lap nesting, item 19 rules.
+  **2026-12-23 (cloud, same branch):** fast-track moved to 9f63dcc5 (user's yes). Flange-brace bolts DONE: N10 has M12
+  (washer 2.5, nut 10.8, pitch 1.75, VERIFIED False): M12 x 25 on one web, x 30 at a lap and at the clip; real bolts in
+  the model (`state.m3fbolts`). **N6 DONE** (f2-prep section 14, old -> new): a PL8x60x100 clip at every brace's frame
+  end, on the flange face as the app builds it, welded into the host assembly, NOT DESIGNED; building1 clashes 378 -> 72
+  (0 shown). Next: DetailCraft 0.16.0 (22 Dec) review and merge on the branch, then D5/D7 wind-column top clip, weld rows,
+  item 19, marks, F3.
 - **F3 note (#12, user 2026-12-08):** the built-up assembly sheet must draw the tapered web and the stepped column top.
 - **Proved detailing-only:** the Design result (`check_building`, building1-sized) with the K1 / K2 detail on the generator
   output equals the plain run byte for byte (`test_design_result_identical_with_knee_detail`, negative control included).

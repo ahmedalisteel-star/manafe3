@@ -44,7 +44,9 @@ const braces = parts.filter((p) => roleOf.get(p.member) === 'flange_brace');
 const SEC = new Set(['purlin', 'ridge_purlin', 'eave_strut', 'girt', 'gable_girt']);
 const secs = parts.filter((p) => SEC.has(roleOf.get(p.member)));
 const engine = new Map(res.members.map((x) => [x.id, x]));
-ok(braces.length === 128 && braces.every((p) => p.holes.length === 1), '128 flange braces, one bolt hole each', [braces.length]);
+// N6 (2026-12-23): + the frame-end hole (25 from the piece's start, at its clip): two holes each (was one)
+ok(braces.length === 128 && braces.every((p) => p.holes.length === 2), '128 flange braces, two bolt holes each (purlin / girt end + frame-end clip)', [braces.length]);
+const secHole = (p) => p.holes.reduce((a, h) => (h.x > a.x ? h : a)), frameHole = (p) => p.holes.reduce((a, h) => (h.x < a.x ? h : a));
 
 const world = (p, u, v, x) => add(add(add(p.frame.o, mul(p.frame.x, x)), mul(p.frame.u, u)), mul(p.frame.v, v + p.voff));
 /** A web hole's centre and axis, as view3d.js draws it. */
@@ -59,9 +61,10 @@ const freeFace = (pr) => (pr.kind === 'CFZ' ? [pr.t / 2, 1] : [-pr.B / 2, -1]);
 let worstFace = 0, worstAxis = 0;
 const wcOff = [];
 const pairOf = new Map();
+const boltRows = [];   // 2026-12-23: each brace's bolt, checked below
 for (const br of braces) {
   const e = engine.get(nameOf.get(br.member)) || {};
-  const H = holeAt(br, br.holes[0]);
+  const H = holeAt(br, secHole(br));
   // the secondary piece(s) whose web hole is on this bolt's axis
   const on = [];
   for (const s of secs) for (const h of s.holes) {
@@ -72,6 +75,7 @@ for (const br of braces) {
   ok(on.length >= 1, 'the brace hole meets a web hole', [nameOf.get(br.member)]);
   if (!on.length) continue;
   pairOf.set(br.id, on.map((o) => o.s.id));
+  boltRows.push({ br, H, grip: br.profile.t + on.reduce((a, o) => a + o.s.profile.t, 0) });
   const { s } = on[0], [fu, sg] = freeFace(s.profile);
   // the leg's outer face corners at the end and 50 back, heel and toe, measured from the web face along the secondary's u
   const b2 = br.profile.b / 2, L = br.length;
@@ -90,6 +94,24 @@ for (const br of braces) {
 ok(worstFace < 0.05, 'every leg face on its web face (end and 50 back, heel and toe) within 0.05 mm', worstFace);
 ok(worstAxis < 0.05, 'brace hole and web hole on one bolt axis within 0.05 mm', worstAxis);
 ok(wcOff.length === 4 && Math.max(...wcOff) < 0.05, 'the 4 wind-column-top braces (item 18) flat on their purlin web too', wcOff);
+// 2026-12-23: the M12 bolt of each brace. Measured from the 3D parts (not the engine's numbers): its axis is the hole's axis,
+// its head on the leg's outer face, its length the N10 rule on the grip the parts give (leg + each web on the axis):
+// grip + 2.5 washer + 10.8 nut + 2 x 1.75 thread, up to the next 5 (7 -> 25, a lap's 9 -> 30)
+const bolts = state.bolts || [], up5 = (v) => Math.ceil(v / 5 - 1e-9) * 5;
+let bWorst = 0, bBad = [];
+for (const { br, H, grip } of boltRows) {
+  const t2 = br.profile.t / 2, want = add(H.c, mul(H.ax, t2));
+  const k = bolts.find((x) => len(sub(x.head, want)) < 1);
+  if (!k) { bBad.push([nameOf.get(br.member), 'no bolt']); continue; }
+  bWorst = Math.max(bWorst, len(sub(k.head, want)), len(add(k.axis, H.ax)));
+  if (k.length !== up5(grip + 2.5 + 10.8 + 3.5) || k.d !== 12) bBad.push([nameOf.get(br.member), grip, k.length]);
+}
+ok(bolts.length === 256 && !bBad.length, '256 bolts (128 at the purlins / girts checked here), one per brace hole, each M12 with the N10 length of its own grip', [bolts.length, bBad.slice(0, 5)]);
+ok(bWorst < 0.01, 'each bolt: head on the leg outer face on the hole axis, pointing into the web (within 0.01)', bWorst);
+const lens = boltRows.map((r) => up5(r.grip + 16.8));
+ok(lens.filter((v) => v === 25).length + lens.filter((v) => v === 30).length === 128, 'grips 7 (one web) -> 25 and 9 (a lap) -> 30 only', [...new Set(boltRows.map((r) => r.grip))]);
+// NEGATIVE CONTROL: a bolt of the old length rule (without a lap's second web) is short at a lap
+ok(boltRows.some((r) => r.grip === 9 && up5(7 + 16.8) < up5(r.grip + 16.8)), 'negative control: at a lap a 25 bolt is 5 short of the rule');
 // item 18: clear of the cap plate (its width along the slope is its frame u)
 const caps = parts.filter((p) => roleOf.get(p.member) === 'cap_plate');
 const wcBr = braces.filter((p) => engine.get(nameOf.get(p.member))?.wc_top);
@@ -123,5 +145,41 @@ ok(cb.length >= 1, 'negative control: the brace back on the web centre plane cla
 const P0 = world(back, -br0.profile.b / 2, 0, back.length);
 ok(Math.abs(dot(sub(P0, s0.frame.o), s0.frame.u) - s0.profile.t / 2 + seat) < 0.05, 'negative control: its leg face is the seat distance off the web face');
 
+// N6 (2026-12-23): the frame-end clip of each brace, measured on the 3D parts: the brace's frame-end hole on the clip's hole
+// axis; the clip's face on the angle's leg face; its foot on the host flange (no gap: 1.5 mm into the flange is a clash);
+// the bolt there: head on the leg, through leg + clip, grip 13 -> 30. Nothing of the angle or the clip clashes with the frame.
+const clipOf = new Map(parts.filter((p) => roleOf.get(p.member) === 'brace_clip').map((p) => [String(nameOf.get(p.member)).replace(/-CL$/, ''), p]));
+let cAxis = 0, cFace = 0, cBolt = [], cClash = [], cGap = [];
+const hostParts = (cp) => parts.filter((q) => q.member === state.members.find((x) => x.id === cp.member)?.m3weldTo).map((q) => ({ ...q, attachTo: null }));
+for (const br of braces) {
+  const cp0 = clipOf.get(nameOf.get(br.member)), cp = cp0 && { ...cp0, attachTo: null };   // unwelded copy: clash.js skips the parts of one welded assembly (FX.852)
+  if (!cp) { cBolt.push([nameOf.get(br.member), 'no clip']); continue; }
+  const H = holeAt(br, frameHole(br)), ch = cp.holes[0];
+  const C = add(add(cp.frame.o, mul(cp.frame.x, ch.x)), mul(cp.frame.u, ch.y));   // the plate's hole centre (mid-thickness)
+  cAxis = Math.max(cAxis, len(cross(sub(C, H.c), H.ax)));
+  // the leg's bearing face (u = -b/2) and the clip face toward it (mid-plane +/- t/2 along the clip's v)
+  const legFace = dot(sub(H.c, br.frame.o), br.frame.u) - br.profile.t / 2;   // H.c is mid-leg: -b/2 + t/2
+  const cpFaces = [-1, 1].map((sg) => dot(sub(add(cp.frame.o, mul(cp.frame.v, sg * cp.profile.t / 2)), br.frame.o), br.frame.u));
+  cFace = Math.max(cFace, Math.min(...cpFaces.map((f) => Math.abs(f - legFace))));
+  const k = bolts.find((x) => len(sub(x.head, add(H.c, mul(H.ax, br.profile.t / 2)))) < 1);
+  if (!k || k.length !== up5(br.profile.t + cp.profile.t + 16.8)) cBolt.push([nameOf.get(br.member), k?.length]);
+  const hp = hostParts(cp);
+  const cs = run([br, cp, ...hp]).filter((c) => (c.aPart === br.id || c.bPart === br.id || c.aPart === cp.id || c.bPart === cp.id));
+  if (cs.length) cClash.push([nameOf.get(br.member), cs.map((c) => [c.aPart, c.bPart, c.depth])]);
+  const into = { ...cp, frame: { ...cp.frame, o: sub(cp.frame.o, mul(cp.frame.x, 1.5)) } };
+  if (!run([into, ...hp]).some((c) => c.aPart === into.id || c.bPart === into.id)) cGap.push(nameOf.get(br.member));
+}
+ok(clipOf.size === 128 && !cBolt.length, '128 clips, one per brace; each frame-end bolt M12 x 30 (grip 5 + 8)', cBolt.slice(0, 5));
+ok(cAxis < 0.05, 'frame-end hole on the clip hole axis within 0.05 mm', cAxis);
+ok(cFace < 0.05, 'the clip face on the angle leg face within 0.05 mm', cFace);
+ok(!cClash.length, 'no clash: angle, clip and the frame member (tolerance 1 mm)', cClash.slice(0, 3));
+ok(!cGap.length, 'no gap at the clip foot: moved 1.5 mm into the flange it clashes (all 128)', cGap.slice(0, 5));
+// NEGATIVE CONTROL: the angle run on to its old work point (not cut back) clashes with the frame flange
+{
+  const br = braces.find((p) => roleOf.get(state.members.find((x) => x.id === clipOf.get(nameOf.get(p.member))?.member)?.m3weldTo) === 'rafter');
+  const e = engine.get(nameOf.get(br.member)), back = dot(sub(e.piece_start, e.start), br.frame.x);
+  const long = { ...br, length: br.length + back, frame: { ...br.frame, o: sub(br.frame.o, mul(br.frame.x, back)) } };
+  ok(run([long, ...hostParts(clipOf.get(nameOf.get(br.member)))]).some((c) => c.aPart === long.id || c.bPart === long.id), 'negative control: the angle not cut back clashes with the rafter flange', back);
+}
 console.log(`flange braces (items 18 / 20): ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

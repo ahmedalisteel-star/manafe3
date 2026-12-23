@@ -21,7 +21,7 @@
  */
 import { ENGINE_URL, buOf, sizesOf, SIZE_FIELDS } from './peb-frame.js';
 import { rotationFor } from './builtup-parts.js';
-import { transformMember, applyPt } from '../transform.js';
+import { transformMember, applyPt, applyDir } from '../transform.js';
 import { starterState } from '../model.js';   // F1 follow-up (user 2026-12-03): the File > New starter, recognised
 
 export const BUILDING_DEFAULTS = {
@@ -179,8 +179,8 @@ export function filterLineProfiles(lineProfiles, members) {
 export function memberFromEngine(m, gen = 'peb') {
   const out = {
     type: m.type || 'beam', material: m.material || 'S355', name: String(m.id || '').slice(0, 40), gen, m3role: m.role || '',
-    start: m.start.map(Number), end: m.end.map(Number), rotation: Number(m.rotation || 0), position: m.position || 'middle',
-  };
+    start: (m.piece_start || m.start).map(Number), end: m.end.map(Number), rotation: Number(m.rotation || 0), position: m.position || 'middle',
+  };   // N6 (2026-12-23): a flange brace cut back to its frame-end clip starts at piece_start (start stays the work point)
   if (m.section) { out.bu = buOf(m.section); out.position = 'middle'; } else out.profile = m.profile;
   if (m.width_dir) out.rotation = rotationFor(out.start, out.end, m.width_dir);   // a plate (cap plate): its width this way
   return out;
@@ -328,7 +328,8 @@ export function applyBuilding(tx, result, spec, opts = {}) {
   const name = String(form.name || '').trim() || (list.find((b) => b.id === id)?.name) || 'Building ' + id.slice(1);
   if (starter) tx.setLevels([tx.s.levels[0]]);   // F1 follow-up: the starter's top level (4 000) goes
   if (Array.isArray(result.levels) && result.levels.length) tx.setLevels(mergeLevels(tx.s.levels, result.levels.map((l) => ({ name: l.name, z: l.z + xf.t[2] })), name));
-  let members = 0, holes = 0, cleats = 0;
+  let members = 0, holes = 0, cleats = 0, clips = 0;
+  const fb = [];   // the flange-brace bolts made here (state.m3fbolts[id]; a re-run or Remove takes them out)
   // F1 step 4: the engine's host_id (a member's id there) → m3weldTo (that member's id here); no host_id → no link (loose, item 28)
   const idOf = new Map(), later = [];
   const add = (obj, host) => {
@@ -340,14 +341,25 @@ export function applyBuilding(tx, result, spec, opts = {}) {
     const mid = add(place(memberFromEngine(m, gen), xf), m.host_id);
     if (m.id != null) idOf.set(m.id, mid);
     members++;
-    for (const h of m.holes || []) { tx.addHole(mid, { face: h.face || 'web', x: h.x, y: h.y, d: h.d }); holes++; }
+    for (const h of m.holes || []) {
+      tx.addHole(mid, { face: h.face || 'web', x: h.x, y: h.y, d: h.d }); holes++;
+      // 2026-12-23: a flange brace's M12 to its purlin / girt (its N10 length from the engine; none → no bolt, as conn-parts)
+      if (h.bolt_length && Array.isArray(h.head) && Array.isArray(h.axis)) fb.push(h);   // added after every member (their ids stay as before)
+    }
   }
   for (const c of result.cleats || []) {
     const mid = add(place(cleatMember(c, gen), xf), c.host_id);
     cleats++;
     for (const h of c.holes || []) { tx.addHole(mid, { face: 'plate', x: h.up, y: h.along, d: h.d }); holes++; }
   }
+  // N6 (2026-12-23): each flange brace's frame-end clip PL8x60x100, welded to its rafter / column / wind column (NOT DESIGNED)
+  for (const c of result.brace_clips || []) {
+    const mid = add(place({ ...memberFromEngine(c, gen), type: 'plate', m3nd: true }, xf), c.host_id);
+    clips++;
+    for (const h of c.holes || []) { tx.addHole(mid, { face: 'plate', x: h.x, y: h.y, d: h.d }); holes++; }
+  }
   for (const [mid, host] of later) if (idOf.has(host)) tx.updateMember(mid, { m3weldTo: idOf.get(host) });   // a host listed after its plate; a host_id not in the result: no link
+  if (fb.length) tx.s.m3fbolts = { ...(tx.s.m3fbolts || {}), [id]: fb.map((h) => tx.addBolt({ d: Number(String(h.bolt).slice(1)) || 12, length: h.bolt_length, grade: '8.8', head: applyPt(xf, h.head), axis: applyDir(xf, h.axis), kind: 'BOLT', phase: 1 })) };
   // a model written before field fix 8: its single building's generated members are B1's ('peb' → 'peb:B1')
   for (const m of tx.s.members) if (m.gen === 'peb') m.gen = genOf('B1');
   const entry = { id, name, spec: JSON.parse(JSON.stringify({ ...form, name, grids_mode: undefined })) };
@@ -355,11 +367,17 @@ export function applyBuilding(tx, result, spec, opts = {}) {
   if (i >= 0) list[i] = entry; else list.push(entry);
   tx.s.m3buildings = list;
   delete tx.s.m3building;
-  return { id, name, members, cleats, holes, replaced: old.length, gridsAdded, gridsSkipped, grids: mode, starter, origin: xf.origin, rotation: xf.deg };
+  return { id, name, members, cleats, clips, holes, replaced: old.length, gridsAdded, gridsSkipped, grids: mode, starter, origin: xf.origin, rotation: xf.deg };
 }
 
 /** F2 batch 1: a building's connection parts (conn-parts.js) are forgotten with its members: its loose bolts removed. */
 function forgetConnectionParts(tx, id) {
+  const fb = tx.s.m3fbolts?.[id];   // 2026-12-23: the building's flange-brace bolts
+  if (fb) {
+    if (fb.length) tx.removeBolts(fb);
+    const rest = { ...tx.s.m3fbolts }; delete rest[id];
+    if (Object.keys(rest).length) tx.s.m3fbolts = rest; else delete tx.s.m3fbolts;
+  }
   const mc = tx.s.m3conn?.[id];
   if (!mc) return;
   if ((mc.bolts || []).length) tx.removeBolts(mc.bolts);

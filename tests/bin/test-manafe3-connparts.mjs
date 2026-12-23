@@ -325,9 +325,16 @@ ok(!built.problems.some((p) => p.hard), 'no hard build problem', built.problems.
   const after = JSON.stringify({ m: model.state.members, c: model.state.connections, b: model.state.bolts || [] });
   ok(after === before && !model.state.m3conn, 'removeConnectionParts leaves the model as it was (members, connections, bolts, bu)', [after.length, before.length]);
   model.undo();
-  ok((model.state.bolts || []).length === 200, 'undo brings them back (one step)');
+  // 2026-12-23: + the building's 272 flange-brace M12 bolts: 136 at the purlins / girts (36 x 25, 100 x 30 at laps) and 136 at
+  // the frame-end clips (N6: 8 + 5 grip -> 30); was 200 before them
+  ok((model.state.bolts || []).length === 200 + 272, 'undo brings them back (one step)', (model.state.bolts || []).length);
   model.change('again', (tx) => Bld.applyBuilding(tx, RES, { ...Bld.BUILDING_DEFAULTS, name: 'B1' }, { id: 'B1' }));
-  ok(!(model.state.bolts || []).length && !model.state.m3conn && !model.state.connections.length, 'regenerating the building takes the bolts, base plates and m3conn out', [(model.state.bolts || []).length, model.state.connections.length]);
+  const fbIds = model.state.m3fbolts?.B1 || [], bl = model.state.bolts || [];
+  ok(bl.length === 272 && fbIds.length === 272 && bl.every((b) => fbIds.includes(b.id)) && !model.state.m3conn && !model.state.connections.length,
+    'regenerating the building takes the connection bolts, base plates and m3conn out; only its 272 new flange-brace bolts are left (no doubles)', [bl.length, fbIds.length, model.state.connections.length]);
+  ok(bl.filter((b) => b.length === 25).length === 36 && bl.filter((b) => b.length === 30).length === 100 + 136 && bl.every((b) => b.d === 12 && b.grade === '8.8'), 'flange-brace bolts: M12 8.8, 36 x 25 and 236 x 30 (the engine\'s N10 lengths)');
+  model.change('rm', (tx) => Bld.removeBuilding(tx, 'B1'));
+  ok(!(model.state.bolts || []).length && !model.state.m3fbolts, 'removing the building takes its flange-brace bolts out too', (model.state.bolts || []).length);
 }
 
 console.log(`${pass} passed, ${fail} failed`);

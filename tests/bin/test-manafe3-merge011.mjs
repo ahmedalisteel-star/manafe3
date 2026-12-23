@@ -256,12 +256,20 @@ const bpId = model.state.connections.find((c) => c.type === 'baseplate').id;
   const braces = model.state.members.filter((m) => m.m3role === 'flange_brace');
   const kinkB = braces.filter((m) => /^P\d+$/.test(m.name) && RES.members.find((x) => x.id === m.name)?.line?.match(/^R[AB]8$/));
   ok(braces.length === 152 && kinkB.length === 16, '152 flange braces, 16 of them at the kink purlins RA8 / RB8', [braces.length, kinkB.length]);
-  ok(kinkB.every((m) => b.byId.get(m.id)?.profileName === 'L50x5' && near(b.byId.get(m.id).length, 541.188, 0.01)), 'each kink brace is built: L50x5, 541.188 long (items 20 / 18: 516.188 + the 25 end distance)', kinkB.map((m) => b.byId.get(m.id)?.length));
+  // N6 (2026-12-23): each angle cut back to its frame-end clip, 25 before the clip hole; the hole 50 off the flange face (tf 10:
+  // 5 + 50 from the work point along the flange normal, 45 deg), on the gauge line 3 off the centre (+/- 3 along the brace):
+  // 541.188 - (sqrt2 x 55 -/+ 3 - 25) = 491.406 / 485.406 (was 541.188)
+  const cutL = [541.188 - (Math.SQRT2 * 55 - 3 - 25), 541.188 - (Math.SQRT2 * 55 + 3 - 25)];
+  ok(kinkB.every((m) => b.byId.get(m.id)?.profileName === 'L50x5' && cutL.some((L) => near(b.byId.get(m.id).length, L, 0.01))) && kinkB.filter((m) => near(b.byId.get(m.id).length, cutL[0], 0.01)).length === 8, 'each kink brace is built: L50x5, 491.406 or 485.406 long (8 each; N6: 541.188 cut back to its clip)', kinkB.map((m) => b.byId.get(m.id)?.length));
   // rafter F3-RA: the brace's flange end vs the kink on the app's bottom-flange plates (971.97 by hand)
   const raf = apex.find((m) => m.name === 'F3-RA'), kp = b.byId.get(raf.id + '.s3.bot'), fl = b.byId.get(raf.id + '.s2.bot');
-  const br = kinkB.find((m) => Math.abs(m.start[0] - raf.start[0]) < 1 && m.start[1] < 12000);
-  const d = br && Math.hypot(...[0, 1, 2].map((i) => kp.start[i] - br.start[i]));
-  ok(br && near(d, 971.97 - 26, 0.01), 'kink → the kink brace 945.97 mm (971.97 by hand − 26: item 20 moved the brace up the slope) on the app plates', { d, kink: kp?.start, brace: br?.start });
+  const br = kinkB.find((m) => { const e = RES.members.find((x) => x.id === m.name); return Math.abs(e.start[0] - raf.start[0]) < 1 && e.start[1] < 12000; });   // N6: by the engine's work point
+  // N6: the work point = the app member's start (the cut-back piece) moved back along the brace by the engine's cut
+  const em = br && RES.members.find((x) => x.id === br.name), cut = em && em.length - em.piece_length;
+  const dir = br && (() => { const v = [0, 1, 2].map((i) => br.end[i] - br.start[i]), n = Math.hypot(...v); return v.map((c) => c / n); })();
+  const wp = br && br.start.map((c, i) => c - cut * dir[i]);
+  const d = br && Math.hypot(...[0, 1, 2].map((i) => kp.start[i] - wp[i]));
+  ok(br && near(d, 971.97 - 26, 0.01), 'kink → the kink brace\'s work point 945.97 mm (971.97 by hand − 26: item 20 moved the brace up the slope) on the app plates', { d, kink: kp?.start, brace: wp });
 }
 
 // ---- 7. large ids ------------------------------------------------------------------------------------------------------
