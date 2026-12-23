@@ -133,7 +133,7 @@ def brace_clips(members: list[dict], z: BuiltUpSizes, wc: dict) -> tuple[list[di
     The bolt (clip + leg) gets its N10 length on the brace's frame-end hole. Returns (clips, welds); NOT DESIGNED."""
     from ..connections.parts import bolt_length
     by_id = {m["id"]: m for m in members}
-    frames = [m for m in members if m["role"] in ("rafter", "column")]
+    frames = [m for m in members if m["role"] in ("rafter", "column", "end_rafter")]
     clips, welds = [], []
     for br in [m for m in members if m["role"] == "flange_brace" and m.get("holes")]:
         kind, _, tag = br["host"].rpartition(" ")
@@ -141,10 +141,13 @@ def brace_clips(members: list[dict], z: BuiltUpSizes, wc: dict) -> tuple[list[di
             host, e_w, tf, bf = by_id.get(tag), [0.0, 1.0, 0.0], wc["tf"], wc["bf"]
         else:
             role = kind.split()[-1] if kind else br["host"].split()[0]
-            host = next((m for m in frames if m["role"] == role and m.get("side") == tag and abs(m["start"][0] - br["start"][0]) < 1.0), None)
+            host = next((m for m in frames if m["role"] in ((role, "end_rafter") if role == "rafter" else (role,)) and m.get("side") == tag and abs(m["start"][0] - br["start"][0]) < 1.0), None)
             if host is None and role == "column":
                 host = next((m for m in frames if m["role"] == "column" and m["id"].endswith("-C" + tag) and abs(m["start"][0] - br["start"][0]) < 1.0), None)
             e_w, tf, bf = [1.0, 0.0, 0.0], z.tf, z.bf
+            if host is not None and host["role"] == "end_rafter":
+                g = host["section"]["segments"][0]
+                tf, bf = float(g["tf_bot"]), float(g["bf_bot"])
         S, E = br["start"], br["end"]
         dd = [E[i] - S[i] for i in range(3)]
         dw = sum(dd[i] * e_w[i] for i in range(3))
@@ -222,7 +225,7 @@ def peb_building(b: BuildingInput) -> dict:
         for m in endwall_braces(end, w["x_face"], b.span, b.eave_height, w["supports"], tops, tuple(eb), prof, wc=b.wind_column):
             members.append({**m, "type": "brace", "position": "middle", "rotation": 0.0})
         end_walls.append({"end": end, "kind": kind, "x_frame": _r(x), "x_face": w["x_face"], "supports": w["supports"]})
-        if kind == "frame" and b.wc_top_flange_braces:
+        if b.wc_top_flange_braces:
             wc_ys[x] = sorted(m["start"][1] for m in w["members"] if m["role"] == "wind_column")
     # flange braces (after the end walls: the end frames' rafters are braced at their wind-column tops too — step 5d);
     # item 20: each one seated on its purlin / girt web's free face (the pieces are found by line and position)
@@ -237,6 +240,14 @@ def peb_building(b: BuildingInput) -> dict:
             wc_caps.setdefault(x, []).append((m["start"][1], m["start"][2]))
     fb = [m for m in flange_braces(lines, dataclasses.replace(bi, wc_top_ys=wc_ys, seat=seats, wc_cap_half=cap_half, wc_caps=wc_caps))
           if m["start"][0] not in rafter_ends]
+    # item 14 (2026-12-23): an end rafter on wind columns gets a flange brace at each of their tops: the column pushes its bottom
+    # flange along the building there (the corner columns too), and nothing else holds that flange
+    if rafter_ends and b.wc_top_flange_braces:
+        e = b.end_rafter or {}
+        hw = float(e.get("hw", z.hw_rafter))
+        zr = dataclasses.replace(z, hw_knee=hw, hw_rafter=hw, haunch_length=0.0, bf=float(e.get("bf", z.bf)), tf=float(e.get("tf", z.tf)), apex_haunch_length=0.0, hw_apex=None)
+        fb += [m for m in flange_braces(lines, dataclasses.replace(bi, sizes=zr, posts_only=True, wc_top_ys=wc_ys, seat=seats, wc_cap_half=cap_half, wc_caps=wc_caps))
+               if m["start"][0] in rafter_ends]
 
     op = apply_openings(girts, list(b.openings), b.eave_height, jamb=b.sections.eave_strut, bolt=b.bolt)
     # wind-column flange braces from the gable girts (after the openings: only where a girt piece runs)
@@ -246,7 +257,7 @@ def peb_building(b: BuildingInput) -> dict:
         gg = [g for g in op["girts"] if g.get("role") == "gable_girt" and g["id"].startswith("G" + ew["end"][0].upper())]
         every = b.wc_braces_first if ew["end"] == "first" else b.wc_braces_last
         seats.add(gg)
-        for m in wind_column_braces(ew["end"], ew["x_face"], cols, gg, every, wc=b.wind_column, seat=seats):
+        for m in wind_column_braces(ew["end"], ew["x_face"], cols, gg, every, wc=b.wind_column, seat=seats, under_rafter=ew["kind"] == "rafter"):
             members.append({**m, "type": "brace", "position": "middle", "rotation": m.get("rotation", 0.0)})
     cleats = sec["cleats"] + [c for end, sup in gable_sets for c in gable_cleats(op["girts"], end, sup, b.bolt)]
     for m in others + op["girts"] + op["members"]:
@@ -339,24 +350,23 @@ class SeatFinder:
         for br in braces:
             if not br.get("holes"):
                 continue
-            P = brace_hole_point(br)
-            on = self._on(br["line"], P)
-            for p, t in on:
-                _, _, v = frame(p["start"], p["end"], p.get("rotation", 0.0))
-                H = cf_dims(p["profile"])["H"]
-                voff = H / 2 if p.get("position") == "bottom" else -H / 2 if p.get("position") == "top" else 0.0
-                y = sum((P[i] - p["start"][i]) * v[i] for i in range(3)) - voff
-                p.setdefault("holes", []).append({"face": "web", "x": _r(t), "y": _r(y), "d": br["holes"][0]["d"],
-                                                  "bolt": br["holes"][0]["bolt"], "for": br["id"]})
-            if on:
-                grip = angle_leg(br["profile"])[1] + sum(cf_dims(p["profile"])["t"] for p, _ in on)
-                L = bolt_length(grip, float(br["holes"][0]["bolt"][1:]))
-                # the bolt: head on the angle's outer leg face, its axis through the leg into the web (-u of the brace)
-                _, ub, _ = frame(br["start"], br["end"], br.get("rotation", 0.0))
-                lt = angle_leg(br["profile"])[1]
-                br["holes"][0].update(grip=_r(grip), bolt_length=L, head=[_r(P[i] + lt * ub[i]) for i in range(3)],
-                                      axis=[round(-c, 6) + 0.0 for c in ub])
-                n[L] = n.get(L, 0) + 1
+            _, ub, _ = frame(br["start"], br["end"], br.get("rotation", 0.0))
+            lt = angle_leg(br["profile"])[1]
+            for k, h in enumerate([h for h in br["holes"] if h["end"] == "secondary"]):
+                P = brace_hole_point(br, k)
+                on = self._on(br["line"], P)
+                for p, t in on:
+                    _, _, v = frame(p["start"], p["end"], p.get("rotation", 0.0))
+                    H = cf_dims(p["profile"])["H"]
+                    voff = H / 2 if p.get("position") == "bottom" else -H / 2 if p.get("position") == "top" else 0.0
+                    y = sum((P[i] - p["start"][i]) * v[i] for i in range(3)) - voff
+                    p.setdefault("holes", []).append({"face": "web", "x": _r(t), "y": _r(y), "d": h["d"], "bolt": h["bolt"], "for": br["id"]})
+                if on:
+                    grip = lt + sum(cf_dims(p["profile"])["t"] for p, _ in on)
+                    L = bolt_length(grip, float(h["bolt"][1:]))
+                    # the bolt: head on the angle's outer leg face, its axis through the leg into the web (-u of the brace)
+                    h.update(grip=_r(grip), bolt_length=L, head=[_r(P[i] + lt * ub[i]) for i in range(3)], axis=[round(-c, 6) + 0.0 for c in ub])
+                    n[L] = n.get(L, 0) + 1
         return n
 
 

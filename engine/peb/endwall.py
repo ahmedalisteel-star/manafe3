@@ -13,7 +13,8 @@ Claude's set-out (flagged to the user, editable):
     * a wind column's top stops under the rafter's bottom flange at the column's centre line, cut square (the roof slope
       across its flange width, ≤ slope × bf, is not cut)
     * end rafter: constant built-up (the rafter section), from the eave point (y = 0) to the apex, cut plumb at both ends,
-      split at 12 m for transport like the main rafters
+      split at 12 m for transport like the main rafters; a splice that lands on a wind column moves a quarter of the bay toward
+      the ridge (item 14, 2026-12-23: its end plates would stand on the column's bolted top)
     * gable girts: lapped Z over the wind columns (laps 10 % of each side's spacing), out to the side-wall girt lines;
       rows as the side walls (first 1 250, every 1 250); above the eave a row runs where it stays 300 mm under the roof
 """
@@ -24,7 +25,7 @@ import dataclasses
 import math
 
 from .bracing import WALL_BRACE_TOP, BracingInput, rafter_depth
-from .builtup_frame import BuiltUpSizes, _split, mark
+from .builtup_frame import MAX_SEGMENT, BuiltUpSizes, _split, mark
 from .secondary import HOLE, Wall, gauge, girt_heights, z_pieces
 
 MAX_WIND_SPACING = 6000.0
@@ -50,6 +51,8 @@ def check_section(name: str, over: dict | None) -> None:
 # its top follows the rafter slope under a cap plate (user); PL10, 20 mm past the column all round (CONFIRMED by the user)
 CAP_T = 10.0
 CAP_EDGE = 20.0
+TOP_BRACE_CLEAR = 100.0     # a girt-row brace to a wind column this far below its bolted top, at least (item 14, Claude's choice)
+SPLICE_CLEAR = 500.0        # an end-rafter splice at least this far from a wind column (Claude's choice, VERIFIED False)
 # Item 24 / D7 (2026-12-23): room above a wind column whose top slides under the rafter. 35 = the 28.7 mm service movement of
 # building1-sized's side columns + a margin (a detailing choice, VERIFIED False). The joint itself: connections/wc_top.py.
 WC_SLIDE_GAP = 35.0
@@ -86,7 +89,7 @@ def end_wall(kind: str, end: str, span: float, eave: float, slope: float, x_fram
     out_dir = -1.0 if end == "first" else 1.0          # outward along X
     x_face = x_frame + out_dir * z.bf / 2               # the end-wall plane (outer flange faces)
     c = math.sqrt(1 + slope * slope)
-    raf_d = z.hw_rafter + 2 * z.tf
+    raf_d = z.hw_rafter + 2 * z.tf if not er else float(er.get("hw", z.hw_rafter)) + 2 * float(er.get("tf", z.tf))   # item 14: a sized end rafter's own depth
     members = []
     ys = wind_column_ys(span, z.bf, kind)
     bi = BracingInput(span=span, eave_height=eave, roof_slope=slope, frames=[x_frame], sizes=z)
@@ -103,7 +106,8 @@ def end_wall(kind: str, end: str, span: float, eave: float, slope: float, x_fram
                             section=dict(segments=[seg], cut_start=0.0, cut_end=0.0, cut_end_u=_r(u_sign * rise))))
         # cap plate: PL10, the column + 20 mm all round, lying on the roof slope over the column, its mid-plane 5 mm above the top
         ny, nz = -rise / c, 1.0 / c                      # roof normal (y, z)
-        xa, xb = x_face + out_dir * CAP_EDGE, x_face - out_dir * (wd + CAP_EDGE)
+        # (under an end rafter the plate stays and the top girt row runs past it: flush with the outer flange there, item 14)
+        xa, xb = x_face + (out_dir * CAP_EDGE if kind == "frame" else 0.0), x_face - out_dir * (wd + CAP_EDGE)
         members.append(dict(id=f"W{end[0].upper()}{k + 1}-CAP", role="cap_plate", host_id=f"W{end[0].upper()}{k + 1}", profile=f"PL{CAP_T:g}x{WC['bf'] + 2 * CAP_EDGE:g}",
                             start=[_r(xa), _r(y + ny * CAP_T / 2), _r(top + nz * CAP_T / 2)], end=[_r(xb), _r(y + ny * CAP_T / 2), _r(top + nz * CAP_T / 2)],
                             width_dir=[0.0, _r(1.0 / c), _r(rise / c)], rotation=0.0, position="middle", material=WC["grade"], designed=False))
@@ -111,8 +115,8 @@ def end_wall(kind: str, end: str, span: float, eave: float, slope: float, x_fram
         apex = [_r(x_frame), _r(span / 2), _r(eave + slope * span / 2)]
         for side, y0 in (("A", 0.0), ("B", span)):
             L = math.hypot(span / 2, slope * span / 2)
-            members.append(dict(id=f"E{end[0].upper()}R{side}", role="end_rafter", start=[_r(x_frame), _r(y0), _r(eave)], end=apex, rotation=0.0,
-                                section=dict(segments=_er_segments(L, z, er), cut_start=_r(slope), cut_end=_r(slope))))
+            members.append(dict(id=f"E{end[0].upper()}R{side}", role="end_rafter", side=side, start=[_r(x_frame), _r(y0), _r(eave)], end=apex, rotation=0.0,
+                                section=dict(segments=_er_segments(L, z, er, [y * c for y in ys if y <= span / 2]), cut_start=_r(slope), cut_end=_r(slope))))
     for m in members:
         if "section" in m:
             m.update(material=m["section"]["segments"][0]["grade"], designed=False, profile=mark(m["section"]["segments"]))
@@ -124,11 +128,24 @@ def end_wall(kind: str, end: str, span: float, eave: float, slope: float, x_fram
             "x_face": _r(x_face), "supports": [_r(s) for s in supports]}
 
 
-def _er_segments(L: float, z: BuiltUpSizes, er: dict | None) -> list[dict]:
+def _er_segments(L: float, z: BuiltUpSizes, er: dict | None, posts: list[float] = ()) -> list[dict]:
+    """The end rafter's shipping pieces. posts: the wind columns under it, along the rafter from the eave (ascending)."""
     if not er:
-        return _split(L, z.hw_rafter, z)
-    ze = dataclasses.replace(z, bf=float(er.get("bf", z.bf)), tf=float(er.get("tf", z.tf)), grade=er.get("grade", z.grade))
-    return _split(L, float(er.get("hw", z.hw_rafter)), ze, er.get("tw"))
+        segs = _split(L, z.hw_rafter, z)
+    else:
+        ze = dataclasses.replace(z, bf=float(er.get("bf", z.bf)), tf=float(er.get("tf", z.tf)), grade=er.get("grade", z.grade))
+        segs = _split(L, float(er.get("hw", z.hw_rafter)), ze, er.get("tw"))
+    at = [sum(g["length"] for g in segs[:k]) for k in range(1, len(segs))]
+    for i, s in enumerate(at):
+        for k, p in enumerate(posts):
+            if abs(s - p) < SPLICE_CLEAR:
+                at[i] = p + ((posts[k + 1] if k + 1 < len(posts) else L) - p) / 4
+                break
+    ends = [0.0, *at, L]
+    pieces = [b - a for a, b in zip(ends, ends[1:])]
+    if min(pieces) <= 0 or max(pieces) > MAX_SEGMENT + 1e-6:
+        raise ValueError("the end rafter's splices cannot be moved off the wind columns within the 12 m pieces")
+    return [{**g, "length": _r(q)} for g, q in zip(segs, pieces)]
 
 
 def roof_s(y: float, span: float, slope: float) -> float:
@@ -188,14 +205,15 @@ WC_BRACE_PROFILE = "L50x5"
 
 
 def wind_column_braces(end: str, x_face: float, columns: list[dict], girts: list[dict], every: int = WC_BRACE_EVERY,
-                       profile: str = WC_BRACE_PROFILE, wc: dict | None = None, seat=None) -> list[dict]:
+                       profile: str = WC_BRACE_PROFILE, wc: dict | None = None, seat=None, under_rafter: bool = False) -> list[dict]:
     """Flange braces from the gable girts to each wind column's INNER flange (user decision 2026-11-09), like the main
     columns' (bracing.py): a pair at 45°, horizontal in plan, from the inner flange's mid-thickness to 50 mm into the girt
     on the outer face. Rows: the girt rows a column carries (below its top), the TOP one and then every `every`-th row
     downward (Claude's default count from the top: the upper part of the column, where suction moments are largest,
     is braced first; editable per wall, 0 = none). A brace is made only where a girt piece actually runs past its end
     (openings, wall ends). seat: item 20, as bracing.flange_braces (the gable girt's web is horizontal: the brace moves
-    up or down onto its free face)."""
+    up or down onto its free face). under_rafter (item 14): the columns carry an end rafter: a row less than TOP_BRACE_CLEAR below
+    a column's top gets none (the brace would run into the rafter and the cap plate, and the bolted top holds the column there)."""
     if not every:
         return []
     from .bracing import INTO_SECONDARY, finish_brace
@@ -208,7 +226,7 @@ def wind_column_braces(end: str, x_face: float, columns: list[dict], girts: list
     out = []
     for c in columns:
         y, top = c["start"][1], c["end"][2]
-        rows = sorted({g["z"] for g in girts if g["z"] < top - 1.0}, reverse=True)[::every]
+        rows = sorted({g["z"] for g in girts if g["z"] < top - (TOP_BRACE_CLEAR if under_rafter else 1.0)}, reverse=True)[::every]
         for zr in sorted(rows):
             for sy in (-1.0, 1.0):
                 yb = y + sy * run

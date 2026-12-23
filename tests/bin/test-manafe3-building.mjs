@@ -35,7 +35,7 @@ const RES = JSON.parse(fs.readFileSync(path.join(REPO, 'fixtures/manafe3/buildin
   const f = Object.fromEntries(Object.entries(B.BUILDING_DEFAULTS).map(([k, v]) => [k, String(v)]));
   const body = B.buildingRequest({ ...f, braced_bays: '1, 4', lap: '500', openings: 'A 7000 4000 0 4000\nfirst 9000 6000 0 4500' });
   ok(body.span === 24000 && body.n_bays === 4 && body.roof_a.spacing === 1250 && body.roof_b.apex_gap === 200 && body.wall_a.first === 1250, 'numbers', body);
-  ok(JSON.stringify(body.braced_bays) === '[1,4]' && body.fixed_lap === 500 && body.bolt === 'M12' && body.end_first === 'frame', 'bays, lap, bolt, end walls');
+  ok(JSON.stringify(body.braced_bays) === '[1,4]' && body.fixed_lap === 500 && body.bolt === 'M12' && body.end_first === 'rafter' && body.end_last === 'rafter' && B.buildingRequest({ ...f, end_last: 'frame' }).end_last === 'frame', 'bays, lap, bolt, end walls (item 14: not expandable by default)');
   ok(body.openings.length === 2 && body.openings[1].wall === 'first' && body.openings[0].height === 4000, 'openings parsed', body.openings);
   ok(B.buildingRequest(f).braced_bays === null && B.buildingRequest(f).fixed_lap === null && !('sizes' in B.buildingRequest(f)), 'empty fields → the engine\'s defaults');
   ok(throwsMsg(() => B.parseOpenings('C 1 2 3 4'), /Opening line 1/) === true && throwsMsg(() => B.parseBays('1, x'), /Braced bays/) === true, 'bad text refused');
@@ -78,7 +78,7 @@ ok(b.parts.length === 708 + 128 + 1 && m.state.members.filter((x) => x.m3role ==
   const r2 = m.change('PEB building', (tx) => B.applyBuilding(tx, RES, spec, { id: r.id }));   // field fix 8: regenerate THIS building
   ok(r2.replaced === 430 + 196 + 128 && r2.clips === 128 && m.state.members.length === 430 + 196 + 128 + 1 && m.state.members.some((x) => x.id === mine), 'regenerating replaces the generated members, mine stays', r2);
   const back = readModel(m.toJSON());
-  ok(back.warnings.length === 0 && back.state.members.length === 755 && back.state.members.filter((x) => x.gen === 'peb:B1').length === 754 && back.state.m3fbolts?.B1?.length === 256, 'save / open keep the members and their gen tag', back.warnings);
+  ok(back.warnings.length === 0 && back.state.members.length === 755 && back.state.members.filter((x) => x.gen === 'peb:B1').length === 754 && back.state.m3fbolts?.B1?.length === 264, 'save / open keep the members and their gen tag', back.warnings);
   ok(back.state.m3buildings?.length === 1 && back.state.m3buildings[0].id === 'B1' && back.state.m3buildings[0].spec.openings === 'A 7000 4000 0 4000', 'the building inputs are kept for "Edit building" (m3buildings, field fix 8)');
   m.undo();
   ok(m.state.members.length === 755, 'one undo step per building edit');

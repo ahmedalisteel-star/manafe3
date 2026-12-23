@@ -18,7 +18,7 @@
  *     of the assembly's parts: NOT ATTACHED (item 28), a long cleat NOT DESIGNED (item 22), a cap plate NOT DESIGNED;
  *     none for an assembly without such a part
  */
-import { WC_TOP_NOTE, NOT_ATTACHED, NOT_DESIGNED, ITEM13_NOTE, PLATE_ROLES, distToPart } from './attach.js';
+import { WC_TOP_NOTE, ER_RIDGE_NOTE, NOT_ATTACHED, NOT_DESIGNED, ITEM13_NOTE, PLATE_ROLES, distToPart } from './attach.js';
 import { buildingOfMember, buildingsOf } from './peb-building.js';
 import { FIELD_WELD } from './engine-base.js';
 
@@ -105,6 +105,7 @@ export function f1AsmNotes(parts, partMark) {
     if (p.m3long) lines.set(mark + '|2', `${mark}: long cleat, ${NOT_DESIGNED}; check NOT EVALUATED (item 22)`);
     else if (p.m3nd) lines.set(mark + '|2', `${mark}: ${p.m3what || 'cap plate'}, ${NOT_DESIGNED}`);
     if (p.m3wct) lines.set(mark + '|4', `${mark}: ${WC_TOP_NOTE}`);   // D7
+    if (p.m3err) lines.set(mark + '|5', `${mark}: ${ER_RIDGE_NOTE}`);   // item 14
     if (p.m3fw) lines.set(mark + '|3', `${mark}: ${FIELD_WELD}`);   // F2 #3
   }
   return [...lines].sort((a, b) => a[0].localeCompare(b[0], 'en', { numeric: true })).map(([, s]) => s);

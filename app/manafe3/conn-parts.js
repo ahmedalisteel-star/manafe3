@@ -67,8 +67,8 @@ export function designView(state, buildingId) {
   for (const [mid, hid] of mc?.holes || []) { const l = holes.get(mid); if (l) l.add(hid); else holes.set(mid, new Set([hid])); }
   const members = membersOfBuilding(state, buildingId).filter((m) => !ROLES.has(m.m3role)).map((m) => {
     const p = plain(m.bu), hs = holes.get(m.id);
-    if (!p && !hs && !m.m3off) return m;
-    const { m3off, ...rest } = m;   // D7: a cap plate the wind-column top joint replaces
+    if (!p && !hs && !m.m3off && !m.m3pt) return m;
+    const { m3off, m3pt, ...rest } = m;   // D7: a cap plate the wind-column top joint replaces
     return { ...rest, ...(p ? { bu: p } : {}), ...(hs ? { holes: m.holes.filter((h) => !hs.has(h.id)) } : {}) };
   });
   const bases = new Set(mc?.bases || []);
@@ -90,7 +90,7 @@ export function removeConnectionParts(tx, buildingId) {
     if ((mc.bolts || []).length) tx.removeBolts(mc.bolts);
     for (const [mid, hid] of mc.holes || []) if (tx.s.members.some((m) => m.id === mid)) tx.removeHole(mid, hid);
   }
-  for (const m of membersOfBuilding(tx.s, buildingId)) { const p = plain(m.bu); if (p || m.m3off) tx.updateMember(m.id, { ...(p ? { bu: p } : {}), ...(m.m3off ? { m3off: null } : {}) }); }   // D7: the cap plates come back
+  for (const m of membersOfBuilding(tx.s, buildingId)) { const p = plain(m.bu); if (p || m.m3off || m.m3pt) tx.updateMember(m.id, { ...(p ? { bu: p } : {}), ...(m.m3off ? { m3off: null } : {}), ...(m.m3pt ? { m3pt: null } : {}) }); }   // D7: the cap plates come back
   keepWelds(tx, buildingId, 'conn', null);
   if (tx.s.m3conn && buildingId in tx.s.m3conn) { const next = { ...tx.s.m3conn }; delete next[buildingId]; tx.s.m3conn = Object.keys(next).length ? next : undefined; if (!tx.s.m3conn) delete tx.s.m3conn; }
   return { removed: old.length };
@@ -200,7 +200,7 @@ export function applyConnections(tx, result, buildingId = null) {
       tx.addHole(mid, { face: 'plate', x: r3(dot(P, F.x)), y: r3(dot(P, F.u)), d: h.d }); out.holes++;
     }
   }
-  for (const bt of (result.bolts || []).filter((x) => x.length && /(-S[AB]\d+|-R|-T)$/.test(x.joint))) {
+  for (const bt of (result.bolts || []).filter((x) => x.length && /(-S[AB]?\d+|-R|-T)$/.test(x.joint))) {
     const ax = unit(bt.axis), raf = byName.get(String(bt.joint).split('-')[0] + '-RA') || byName.get(String(bt.joint).split('-')[0]);
     mc.bolts.push(tx.addBolt({ d: bt.d, length: bt.length, grade: bt.grade, head: applyPt(xf, bt.at), axis: applyDir(xf, ax), kind: 'BOLT', phase: raf?.phase || 1 }));
     out.bolts++;
@@ -217,6 +217,20 @@ export function applyConnections(tx, result, buildingId = null) {
       mc.holes.push([col.id, tx.addHole(col.id, { face: 'web', x: r3(dot(P, F.x)), y: r3(dot(P, F.v)), d: h.d })]); out.holes++;
     }
     mc.tops = [...(mc.tops || []), col.id]; out.tops = (out.tops || 0) + 1;
+  }
+  // item 14 (2026-12-23), the column tops under an end rafter: the cap plate is designed (m3pt), its 4 holes and the 4 in the rafter's bottom flange
+  for (const t of result.wc_tops?.posts || []) {
+    const cap = byName.get(t.cap_id), raf = byName.get(t.rafter);
+    if (!cap || !raf) { out.missing.push(cap ? t.rafter : t.cap_id); continue; }
+    tx.updateMember(cap.id, { m3pt: true });
+    for (const [host, kind, face] of [[cap, 'post_cap_hole', 'plate'], [raf, 'post_flange_hole', 'bottom']]) {
+      const m = tx.s.members.find((x) => x.id === host.id), F = frame(m.start, m.end, m.rotation);
+      for (const h of (result.holes || []).filter((x) => x.kind === kind && x.joint === t.joint)) {
+        const P = sub(applyPt(xf, h.at), F.o);
+        mc.holes.push([host.id, tx.addHole(host.id, { face, x: r3(dot(P, F.x)), y: r3(dot(P, F.u)), d: h.d })]); out.holes++;
+      }
+    }
+    out.posts = (out.posts || 0) + 1;
   }
   // knee plates (caps, stiffeners, diagonals), welded to their column; the wind-column clips, stiffeners and slot washers
   for (const p of result.parts) {

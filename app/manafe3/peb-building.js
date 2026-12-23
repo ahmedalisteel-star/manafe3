@@ -30,9 +30,10 @@ export const BUILDING_DEFAULTS = {
   span_ref: 'outside', grid_inset: 0, origin_x: 0, origin_y: 0, origin_z: 0, plan_rotation: 0,
   roof_spacing_a: 1250, roof_spacing_b: 1250, roof_first_a: 0, roof_first_b: 0, apex_gap: 200,
   girt_spacing_a: 1250, girt_spacing_b: 1250, girt_first: 1250, gable_spacing: 1250,
-  end_first: 'frame', end_last: 'frame', braced_bays: '', end_braced_bays: '', brace_type: 'rod', ridge_tie: 'rod', bolt: 'M12', lap: '',
+  end_first: 'rafter', end_last: 'rafter', braced_bays: '', end_braced_bays: '', brace_type: 'rod', ridge_tie: 'rod', bolt: 'M12', lap: '',
   purlin: 'Z200x65x20x2.0', eave_strut: 'C200x65x20x2.0', girt: 'Z200x65x20x2.0', openings: '',
   grids_mode: 'merge', footings: 'none',
+  // end_first / end_last (item 14, user 2026-11-26): "expandable", default NO = 'rafter' (end rafter on wind columns); YES = 'frame' (rigid end frame)
   wc_braces_first: 2, wc_braces_last: 2,   // wind-column flange braces at every n-th gable girt, per end wall; 0 = none (2026-11-09)
   roof_type: '',                           // open item 15 (2026-11-18): through_fastened / standing_seam / blank (= not given)
 };

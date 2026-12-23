@@ -41,6 +41,7 @@ INTO_SECONDARY = 50.0        # flange brace end into the purlin / girt (the bolt
 BRACE_END_DISTANCE = 25.0
 BRACE_GAUGE = 28.0           # from the heel, in the connected leg
 BRACE_BOLT = "M12"
+BRACE_PITCH = 36.0           # 3 d: the second bolt through the purlin web, past the first (item 14, 2026-12-23: a brace that takes a wind column's push)
 # item 18 (N7, user 2026-11-30): a wind-column-top brace's low end moves along the rafter until its end (the angle plus the
 # N6 frame-end clip PL8 on its bearing side, NOT built yet) is 25 mm clear of the column's cap plate and its 5 mm weld
 WC_CAP_CLEAR = 25.0
@@ -72,6 +73,7 @@ class BracingInput:
                                             # toward the free face, and how far the brace line moves that way; None = as before
     wc_cap_half: float = 0.0                # item 18: half the wind-column cap plate along the slope (0 = no move)
     wc_caps: dict = field(default_factory=dict)     # item 18: frame x → the (y, z) of each wind-column cap's centre
+    posts_only: bool = False                # item 14: an end rafter on wind columns: only the braces at their tops (wc_top_ys)
     wc_top_rule: str = "next_purlin"        # item 18: "next_purlin" (the nearest purlin whose seated brace clears the cap,
                                             # Claude's proposal 2026-12-16, TO CONFIRM) or "slide" (N7: the low end slides
                                             # along the rafter; the brace leaves the purlin web plane)
@@ -142,27 +144,28 @@ def seat_delta(section: str, leg: float) -> tuple[float, float]:
     return (1.0, dm["t"] / 2 + leg / 2) if dm["kind"] == "Z" else (-1.0, dm["B"] / 2 + leg / 2)
 
 
-def finish_brace(br: dict, w) -> dict:
+def finish_brace(br: dict, w, bolts: int = 1) -> dict:
     """Item 20: the brace's roll (its connected leg's outer face toward -w, onto the web), its run past the bolt (the end
-    distance) and the bolt hole in its leg. `end` comes in as the work point in the secondary; `work_end` keeps it."""
+    distance) and the bolt hole(s) in its leg (the first at the work point, the others BRACE_PITCH further on). `end` comes in as the work point in the secondary; `work_end` keeps it."""
     b, t = angle_leg(br["profile"])
     a, wp = br["start"], br["end"]
     L0 = math.dist(a, wp)
     x = [(wp[i] - a[i]) / L0 for i in range(3)]
-    e = [wp[i] + BRACE_END_DISTANCE * x[i] for i in range(3)]
+    past = BRACE_END_DISTANCE + BRACE_PITCH * (bolts - 1)
+    e = [wp[i] + past * x[i] for i in range(3)]
     L = math.dist(a, e)
     br.update(end=[_r(c) for c in e], work_end=wp, length=_r(L), width_dir=[round(c, 9) for c in w],
               rotation=rotation_for(a, e, w),
-              holes=[{"face": "web", "x": _r(L - BRACE_END_DISTANCE), "y": _r(BRACE_GAUGE - b / 2), "d": HOLE[BRACE_BOLT],
-                      "bolt": BRACE_BOLT, "end": "secondary"}])
+              holes=[{"face": "web", "x": _r(L - past + BRACE_PITCH * k), "y": _r(BRACE_GAUGE - b / 2), "d": HOLE[BRACE_BOLT],
+                      "bolt": BRACE_BOLT, "end": "secondary"} for k in range(bolts)])
     return br
 
 
-def brace_hole_point(br: dict) -> list[float]:
-    """World centre of the brace's bolt hole on its leg's gauge line (on the leg's outer face plane, -b/2 along u)."""
+def brace_hole_point(br: dict, k: int = 0) -> list[float]:
+    """World centre of the brace's bolt hole k on its leg's gauge line (on the leg's outer face plane, -b/2 along u)."""
     b, _ = angle_leg(br["profile"])
     x, u, v = frame(br["start"], br["end"], br.get("rotation", 0.0))
-    h = br["holes"][0]
+    h = br["holes"][k]
     return [br["start"][i] + h["x"] * x[i] + h["y"] * v[i] - b / 2 * u[i] for i in range(3)]
 
 
@@ -460,6 +463,9 @@ def flange_braces(lines: dict, inp: BracingInput) -> list[dict]:
         if getattr(z, "apex", False) and inp.kink_flange_braces:
             s_k = span / 2.0 * math.sqrt(1 + slope ** 2) - z.apex_haunch_length
             kink = [m for m in purl if m["s"] <= s_k + 1e-6 and m not in zone + nxt + ridge][-1:]
+        if inp.posts_only:
+            zone, nxt, kink = [], [], []
+            ridge = [m for m in purl if m["role"] == "ridge_purlin"][:1]
         for xf in inp.frames:                                # every frame line (end frames: user, 2026-11-08)
             # an end frame with wind columns: the purlin nearest each column top on this side (not at the ridge)
             wc = []
@@ -501,8 +507,12 @@ def flange_braces(lines: dict, inp: BracingInput) -> list[dict]:
                         br["wc_top"] = True
                     if w is not None:
                         br["length"] = _r(math.dist(br["start"], br["end"]))
-                        finish_brace(br, w)
+                        # the braces beside a wind column's top (the ridge one's: the ridge pair) carry its push: 2 bolts in the purlin web
+                        push = m in wc or (m in ridge and any(abs(y - span / 2) < 1.0 for y in inp.wc_top_ys.get(xf, [])))
+                        finish_brace(br, w, 2 if push else 1)
                     out.append(br)
+    if inp.posts_only:
+        return out
     # columns: the top two girts of every column, horizontal in plan
     for side, sgn, y0 in (("A", 1, 0.0), ("B", -1, span)):
         gs = sorted([g for g in lines["walls"] if g["side"] == side], key=lambda g: g["z"])[-2:]

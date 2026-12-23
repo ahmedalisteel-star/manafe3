@@ -45,11 +45,13 @@ def test_end_rafter_and_wind_columns():
     assert (s["hw_start"], s["hw_end"], s["tw"], s["bf_top"], s["tf_top"], s["grade"]) == (300, 300, 6, 150, 8, "S355")
     assert [c["section"]["cut_end_u"] for c in cols] == [0.1, 0.1, 0, -0.1, -0.1]
     cap = [m for m in w["members"] if m["id"] == "WF2-CAP"][0]
-    assert cap["profile"] == "PL10x190" and cap["start"] == [-145, pytest.approx(5999.502, abs=1e-3), pytest.approx(6168.810, abs=1e-3)]
+    assert cap["profile"] == "PL10x190" and cap["start"] == [-125, pytest.approx(5999.502, abs=1e-3), pytest.approx(6168.810, abs=1e-3)]
     assert cap["end"][0] == 211 and len([m for m in w["members"] if m["role"] == "cap_plate"]) == 5
+    # (item 14, 2026-12-23: the plate is flush with the outer flange, -145 -> -125: the top girt runs past it)
     raf = [m for m in w["members"] if m["role"] == "end_rafter"]
     assert len(raf) == 2 and raf[0]["start"] == [0, 0, 6000] and raf[0]["end"] == [0, 12000, 7200]
-    assert [x["length"] for x in raf[0]["section"]["segments"]] == [pytest.approx(6029.925, abs=1e-3)] * 2
+    assert [x["length"] for x in raf[0]["section"]["segments"]] == [pytest.approx(7537.407, abs=1e-3), pytest.approx(4522.444, abs=1e-3)]
+    # item 14: 12 059.85 / 2 = 6029.9 is on the wind column at y 6000, so the splice moves a quarter bay up: + 1500 x 1.004988 = 7537.4
     assert raf[0]["section"]["cut_start"] == 0.1 and raf[0]["section"]["cut_end"] == 0.1
     for m in w["members"]:
         if "section" in m:

@@ -121,4 +121,8 @@ def test_restraints_from_the_model():
     assert r1_off["rafter A"]["bottom"] == r["rafter A"]["bottom"]                  # NEGATIVE CONTROL: the old equality
     # negative control: a building with an end-RAFTER wall at line 1 has no main frame there, so no frame braces either
     o2 = peb_building(BuildingInput(**B1, end_first="rafter"))
-    assert not any(m["role"] == "flange_brace" and abs(m["start"][0]) < 1 for m in o2["members"])
+    # (none until 2026-12-23) item 14: only the end rafter's own braces at its 5 column tops, one per corner, WF2, WF4 and the ridge pair,
+    # all on the rafter: no haunch or column brace of a main frame
+    e2 = [m for m in o2["members"] if m["role"] == "flange_brace" and abs(m["start"][0]) < 1]
+    assert len(e2) == 6 and all(m["host"] in ("rafter A", "rafter B") for m in e2)
+    assert sorted(m["line"] for m in e2) == ["RA1", "RA10", "RA6", "RB1", "RB10", "RB6"]

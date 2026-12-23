@@ -126,6 +126,8 @@ def wind_column_tops(out: dict, eave_result: dict, parts: list[dict], settings=N
     c = math.sqrt(1.0 + slope * slope)
     res = {"plates": [], "holes": [], "bolts": [], "welds": [], "columns": [], "joints": [], "not_modelled": []}
     for rec in eave_result.get("wind_column_tops", []):
+        if (mem.get(rec.get("rafter")) or {}).get("role") == "end_rafter":      # item 14: bolted, post_top.py
+            continue
         try:
             one = _joint(out, mem, rec, parts, st, slope, c)
         except ValueError as e:

@@ -664,11 +664,34 @@ def _evaluate(j, sides, cfg, db, gb, pg, rs, cos, col, Vu, dem, lever, st, fixed
 
 # ------------------------------------------------------------------------------------------------------- the building
 
+def _end_rafter_section(m: dict, at: float) -> dict:
+    """The shallower of the two segments' ends at an end rafter's splice (mm along it)."""
+    acc, best = 0.0, None
+    for s in m["section"]["segments"]:
+        for x, hw in ((acc, float(s["hw_start"])), (acc + float(s["length"]), float(s["hw_end"]))):
+            if abs(x - at) < 1.0 and (best is None or hw < best["hw"]):
+                best = {"hw": hw, **{k: float(s[k]) for k in ("tw", "bf_top", "tf_top", "bf_bot", "tf_bot")}}
+        acc += float(s["length"])
+    return {**best, "d": best["hw"] + best["tf_top"] + best["tf_bot"]}
+
+
+def end_rafter_joint(j: dict) -> dict:
+    """Item 14 (2026-12-23): an end-rafter splice as a frame splice: its largest |M|, |V| and |P| (any combination) taken together, the
+    moment with both signs and P as tension. Analysis forces only: no 50 % rule (it is for the main frames; Claude's rule, TO CONFIRM)."""
+    F, D = j.get("forces"), j.get("design")
+    if j.get("status") != "EVALUATED" or not F or not D:
+        return j
+    c = "envelope (LRFD)"
+    M, P = float(F["M_abs"]), float(F["P_abs"])
+    return {**j, "forces": {**F, "M_neg": {"M": -M, "P": -P, "combo": c}, "M_pos": {"M": M, "P": -P, "combo": c}, "P_tens": {"M": M, "value": P, "combo": c}},
+            "design": {**D, "Mu_neg": {"capacity_based": None}, "Mu_pos": {"capacity_based": None}}}
+
+
 def _args(j: dict, mem: dict, cos_slope: float):
     raf = next((m for m in j["members"] if m["role"] == "rafter"), j["members"][0])
-    sec = raf["section"]
+    sec = raf.get("section") or _end_rafter_section(mem[raf["id"]], float(j["s"]))
     rs = {k: sec[k] for k in ("d", "tw", "bf_top", "tf_top", "bf_bot", "tf_bot")}
-    cos = 1.0 if j["type"] == "rafter_splice" else cos_slope
+    cos = 1.0 if j["type"] in ("rafter_splice", "end_rafter_splice") else cos_slope
     col = None
     if j["type"] == "knee":
         c = next(m for m in j["members"] if m["role"] == "column")
@@ -682,14 +705,15 @@ def _args(j: dict, mem: dict, cos_slope: float):
 
 def building_endplates(joints_result: dict, out: dict, settings: EndPlateSettings | None = None,
                        weld_settings: WeldSettings | None = None) -> dict:
-    """Every knee / ridge / rafter-splice joint of a building_joints() result. One bolt size and grade, one plate
+    """Every knee / ridge / rafter-splice / end-rafter-splice joint of a building_joints() result. One bolt size and grade, one plate
     thickness and one weld size per joint type (user decisions): each joint designed, then the per-type maxima imposed
     on every joint of the type and re-checked until they stop changing."""
     st = (settings or EndPlateSettings()).check()
     mem = {m["id"]: m for m in out["members"] if m.get("id")}
     slope = float(out["input"]["roof_slope"])
     cos_slope = 1.0 / math.sqrt(1.0 + slope * slope)
-    js = [j for j in joints_result["joints"] if j["type"] in ("knee", "ridge", "rafter_splice")]
+    js = [j if j["type"] != "end_rafter_splice" else end_rafter_joint(j) for j in joints_result["joints"]
+          if j["type"] in ("knee", "ridge", "rafter_splice", "end_rafter_splice")]
     def run(j, fixed=None):
         rs, cos, grade, col = _args(j, mem, cos_slope)
         return design_joint(j, rs, cos, grade, st, col, fixed, weld_settings)

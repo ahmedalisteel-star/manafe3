@@ -65,8 +65,10 @@ const m = load();
   // x:2 [278, 331354afa4d8cb6a], x:3 [271, 6a6d6187e9276840], x:4 [269, cd6ef5f2b52dd48f], x:5 [330, 8a81d76efbfbecbd]
   // item 19 (2026-12-23): the girts and the door framing trimmed in the fixture; today's code on the fixture before it still gives y:A [422,
   // 5ad2d9ea011cfb58], y:B 5d9550485b5d1d31, x:1 [461, d5756490e2616ef2], x:2 [368, 23c2ef52634e04c4], x:3 5220f653d4f3f24d, x:5 [436, ab469a044abb305c] (checked)
-  const OLD = { 'y:A': [440, 'c158c36b5a8f6b69'], 'y:B': [391, '837632a4b13bba3a'], 'x:1': [459, '833d86a436d62c99'], 'x:2': [376, 'fa9f2822acc719e9'],
-    'x:3': [361, 'f0218e72a23db71d'], 'x:4': [357, '3ca88dbaf2d939d2'], 'x:5': [440, '8c5c8f5178b96a0e'] };
+  // item 14 (2026-12-23): the second purlin bolt at the wind columns in the fixture (item counts unchanged); today's code on the fixture before it still gives
+  // c158c36b5a8f6b69, 837632a4b13bba3a, 833d86a436d62c99, fa9f2822acc719e9, f0218e72a23db71d, 3ca88dbaf2d939d2, 8c5c8f5178b96a0e (checked)
+  const OLD = { 'y:A': [440, '3731e52235a4c1de'], 'y:B': [391, 'db2e9f2dac598e08'], 'x:1': [459, 'b5eb44ac5aa674a9'], 'x:2': [376, 'b1dbdeabb2ea5eb9'],
+    'x:3': [361, '229eb08d5b734371'], 'x:4': [357, 'd6227906800671b5'], 'x:5': [440, '901d4661d349ab98'] };
   const now = Object.fromEntries(Object.keys(OLD).map((k) => { const [a, l] = k.split(':'); const r = sheet(m.state, a, l); return [k, [r.items, r.hash]]; }));
   ok(JSON.stringify(now) === JSON.stringify(OLD), 'no depth set: the 7 elevation sheets are byte for byte those before the merge', now);
 
@@ -74,7 +76,7 @@ const m = load();
   const s = d.state;
   const x2 = sheet(s, 'x', '2'), x3 = sheet(s, 'x', '3'), yA = sheet(s, 'y', 'A'), yB = sheet(s, 'y', 'B');
   ok(x2.items === 1006, 'numbered grid 2 at 6 500 mm: 376 → 1 006 items (1 009 before item 19; frames 1 and 3 show; 811 before the 0.16.0 leaders, 791 before N6)', x2.items);
-  ok(yA.items === 1642, 'lettered grid A at 24 500 mm: 440 → 1 642 items (1 626 before item 19; 1 318 before the 0.16.0 leaders; unchanged by N6)', yA.items);
+  ok(yA.items === 1644, 'lettered grid A at 24 500 mm: 440 → 1 644 items (1 642 before item 14, 1 626 before item 19; 1 318 before the 0.16.0 leaders; unchanged by N6)', yA.items);
   ok(x3.hash === OLD['x:3'][1] && yB.hash === OLD['y:B'][1], 'grids 3 and B (no depth of their own) are unchanged', [x3, yB]);
   ok(elevDepthOf(s, s.grids.x.find((g) => g.label === '2')) === 6500 && elevDepthOf(s, s.grids.x.find((g) => g.label === '3')) === 1000, 'elevDepthOf: grid 2 6 500, grid 3 1 000');
 
@@ -150,7 +152,7 @@ section('3. IFC: default IFC4; an IFC 4.3 round trip of building1');
     return { members: s.members.length, attached: pl.filter((x) => kk.asmOf.get(x.id) !== x.id).length, nd: pl.filter((x) => x.m3nd).length, parts: kk.parts.length, asm: kk.assemblies.length };
   };
   const a4 = await sum(t4), a43 = await sum(r.text);
-  ok(JSON.stringify(a43) === JSON.stringify(a4) && a4.attached === 176 && a4.nd === 10 && a4.parts === 86 && a4.asm === 84, 'the 4.3 import = the IFC4 import: 176 attached, 10 NOT DESIGNED cleats / caps, 86 / 84 marks (77 / 74 before N6)', [a4, a43]);
+  ok(JSON.stringify(a43) === JSON.stringify(a4) && a4.attached === 176 && a4.nd === 10 && a4.parts === 90 && a4.asm === 88, 'the 4.3 import = the IFC4 import: 176 attached, 10 NOT DESIGNED cleats / caps, 90 / 88 marks (86 / 84 before item 14)', [a4, a43]);
   // negative control: the plates out of the assemblies' relation in the 4.3 text
   const plateIds = new Set();
   for (const ln of r.text.split(/\r?\n/)) { const mm = /^#(\d+)=IFCPLATE\(/.exec(ln); if (mm) plateIds.add(mm[1]); }

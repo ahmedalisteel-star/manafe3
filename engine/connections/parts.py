@@ -183,7 +183,9 @@ N10 = {24.0: {"washer_t": 4.0, "nut_m": 21.5, "pitch": 3.0},
        # m 10.8, coarse pitch 1.75 (standard tables, VERIFIED False until the catalogue)
        12.0: {"washer_t": 2.5, "nut_m": 10.8, "pitch": 1.75},
        # M16 (2026-12-23, the wind-column tops, the same rule): ISO 7089 h 3, ISO 4032 m 14.8, pitch 2 (VERIFIED False)
-       16.0: {"washer_t": 3.0, "nut_m": 14.8, "pitch": 2.0}}
+       16.0: {"washer_t": 3.0, "nut_m": 14.8, "pitch": 2.0},
+       # M20 (2026-12-23, the end-rafter splice, the same rule): ISO 7089 h 3, ISO 4032 m 18, pitch 2.5 (VERIFIED False)
+       20.0: {"washer_t": 3.0, "nut_m": 18.0, "pitch": 2.5}}
 STEP_Q = 100.0           # user 2026-12-06: the column top steps at q = 100 from the outer flange face (eave strut clear)
 INNER_CAP_T = 12.0       # user 2026-12-06: inner cap PL12, NOT DESIGNED
 CAP_WELD = 5.0           # user 2026-12-06: cap welds 5 mm fillet all round
@@ -636,7 +638,7 @@ def member_weld_rows(out: dict, welds_result: dict) -> list[dict]:
                          "type": w.get("type", "fillet"), "leg": w["leg"] if ok else None, "sides": 2 if two else 1,
                          "length": _r(float(seg["length"]) * 2 * (2 if two else 1)), "site": False,
                          "status": "DESIGNED" if ok else "NOT DESIGNED", "what": "flange_web",
-                         "note": f"web to both flanges, {w.get('sides', 'size BLANK')}"})
+                         "note": f"web to both flanges, {w.get('sides') or 'size BLANK'}"})
             if two:                                        # the whole weld already runs on both sides
                 continue
             for k, z in enumerate(r.get("end_zones", []) if sg["segment"] == 1 else []):
@@ -696,11 +698,12 @@ def complete_parts(lst: dict, out: dict, bases_result: dict, welds_result: dict,
     """The rest of the answer, on column_parts' list: the wind-column tops (wc_top.py), the base connections for the app and the
     weld rows of the built-up members and the cleats."""
     from engine.connections.wc_top import wind_column_tops
-    wt = wind_column_tops(out, eave_result, lst["parts"])
+    from engine.connections.post_top import post_tops
+    wt, pt = wind_column_tops(out, eave_result, lst["parts"]), post_tops(out, eave_result)
     lst["parts"] = lst["parts"] + wt["plates"]
     for k in ("welds", "holes", "bolts", "not_modelled"):
-        lst[k] = lst[k] + wt[k]
-    lst["wc_tops"] = {"columns": wt["columns"], "joints": wt["joints"]}
+        lst[k] = lst[k] + wt[k] + pt[k]
+    lst["wc_tops"] = {"columns": wt["columns"], "joints": wt["joints"], **({"posts": pt["posts"]} if pt["posts"] else {})}   # posts: item 14, end-rafter walls
     for p in wt["plates"]:
         lst["counts"][p["kind"]] = lst["counts"].get(p["kind"], 0) + 1
     lst["counts"].update(bolt=len(lst["bolts"]), weld=len(lst["welds"]), wc_top_hole=sum(1 for h in wt["holes"] if h["kind"] == "wc_top_hole"))
@@ -846,7 +849,7 @@ def rafter_joint_parts(out: dict, endplates_result: dict) -> dict:
     mem = {m["id"]: m for m in out["members"] if m.get("id")}
     res = {"plates": [], "holes": [], "bolts": [], "welds": [], "trims": [], "not_modelled": []}
     for j in endplates_result.get("joints", []):
-        if j.get("type") not in ("ridge", "rafter_splice"):
+        if j.get("type") not in ("ridge", "rafter_splice", "end_rafter_splice"):
             continue
         jid = j["joint"]
         if j.get("status") != "DESIGNED" or "sides" not in j:
@@ -855,6 +858,10 @@ def rafter_joint_parts(out: dict, endplates_result: dict) -> dict:
         fl = jid.split("-")[0][1:]
         if j["type"] == "ridge":
             calls = [(mem.get(f"F{fl}-RA"), None, True), (mem.get(f"F{fl}-RB"), None, False)]
+        elif j["type"] == "end_rafter_splice":              # item 14: 'EFRA-S1' -> the 1st splice of EFRA
+            rid, n = jid.rsplit("-S", 1)
+            xs = _field_splices(mem[rid]) if rid in mem else []
+            calls = [(mem.get(rid), xs[int(n) - 1] if int(n) <= len(xs) else None, True)]
         else:
             tag = jid.split("-")[1]                         # 'SA1' -> side A, the 1st field splice
             raf = mem.get(f"F{fl}-R{tag[1]}")
@@ -862,11 +869,13 @@ def rafter_joint_parts(out: dict, endplates_result: dict) -> dict:
             n = int(tag[2:]) - 1
             calls = [(raf, xs[n] if 0 <= n < len(xs) else None, True)]
         for raf, xs, with_bolts in calls:
-            if raf is None or (j["type"] == "rafter_splice" and xs is None):
+            if raf is None or (j["type"] != "ridge" and xs is None):
                 res["not_modelled"].append({"what": f"{j['type']} end plates", "joint": jid, "why": "its rafter or splice point is not in the generator output"})
                 continue
             r = rafter_end_parts(raf, j, j["type"], xs, with_bolts)
             for k in ("plates", "holes", "bolts", "welds"):
                 res[k] += r[k]
             res["trims"].append(r["trim"])
+            if with_bolts and any(q["length"] is None for q in r["bolts"]):
+                res["not_modelled"].append({"what": f"{j['type']} bolts", "joint": jid, "why": f"no N10 length for M{j['bolt']['d']:g}: the bolts are not drawn"})
     return res

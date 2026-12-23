@@ -156,6 +156,11 @@ def longitudinal_feed(out: dict, li) -> dict:
             "walls": walls, "directions": directions, "governing": gov, "F_eave": directions[gov]["F_eave"], "F_base": directions[gov]["F_base"]}
 
 
+def _end(M_, name: str, what: str, combo: str) -> float:
+    m = M_.members[name]
+    return m.axial(m.L(), combo) if what == "axial" else m.shear("Fy", m.L(), combo)
+
+
 def end_rafter_splice_ys(out: dict, tag: str) -> list[float]:
     """Plan y of every splice of the end rafters of one wall (tag "F" / "L") — a node of the end-rafter frame, so the
     connection step (Phase 5 step 1) finds a station there. Rounded to 0.001 mm (the joints read the same value)."""
@@ -408,6 +413,11 @@ def end_rafter_frame(out: dict, end: str, li, roof_secondary_kpa: float = 0.0, w
             "rafter_M": round(max(max(abs(M_.members[e_].max_moment("Mz", combo)), abs(M_.members[e_].min_moment("Mz", combo)))
                                   for key, _, _ in raf_ for e_ in el_[key]) / 1e6, 3),
             "column_P": {cid: round(max(M_.members[e_].max_axial(combo) for e_ in el_[cid]) / 1000, 3) for _, cid in cols},
+            # item 14: what the rafter and the column's top hand each other — tension, and the force in the wall's plane (the column's
+            # own end shear + the braces that end at this top, which the real detail holds just under it)
+            "column_top": {cid: {"T": round(max(0.0, -_end(M_, el_[cid][-1], "axial", combo)) / 1000, 3),
+                                 "H": round(abs(_end(M_, el_[cid][-1], "shear", combo)) / 1000
+                                            + sum(braces_out[b_["id"]] * brace_cos[b_["id"]] for b_ in braces if abs(b_["end"][1] - y) < 1.0), 3)} for y, cid in cols},
         }
     lrfd_n = [c for c in sets if sets[c] == "LRFD"]
     asd = [c for c in sets if sets[c] == "ASD"]

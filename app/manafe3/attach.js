@@ -20,6 +20,7 @@ const FOOT_TOL = 1;   // mm
 export const NOT_ATTACHED = 'NOT ATTACHED - needs detail (item 28)';
 export const NOT_DESIGNED = 'NOT DESIGNED';
 export const WC_TOP_NOTE = 'sliding wind-column top: bolts FINGER TIGHT with LOCKED nuts, long slots under a plate washer; checked by hand only, NOT VERIFIED (rafter flange and web included)';
+export const ER_RIDGE_NOTE = 'end-rafter ridge joint (over the ridge column): NOT DESIGNED, not drawn';   // item 14
 export const ITEM13_NOTE = 'roof rod position open (item 13) - holes may move';
 export const longCleatNote = (profile, length) => `Long cleat ${profile} x ${Math.round(length)}: flexible, NOT DESIGNED; check NOT EVALUATED (item 22)`;
 export const PLATE_ROLES = new Set(['cleat', 'cap_plate', 'knee_cap', 'knee_stiffener', 'knee_diagonal', 'end_plate', 'brace_clip', 'wc_clip', 'wc_stiffener']);   // F2 batch 1: + the knee plates; N6 (2026-12-23): + the flange-brace clip
@@ -54,7 +55,7 @@ export function f1Flags(state, byId) {
       if (!part) continue;
       setFlag(part, 'm3na', !part.attachTo);
       part.m3what = ROLE_WORDS[m.m3role];
-      setFlag(part, 'm3nd', m.m3role === 'cap_plate' || !!m.m3nd);
+      setFlag(part, 'm3nd', (m.m3role === 'cap_plate' && !m.m3pt) || !!m.m3nd);
       setFlag(part, 'm3wct', m.m3role === 'wc_clip');   // D7: the sliding wind-column top
       setFlag(part, 'm3long', m.m3role === 'cleat' && !!m.m3nd);
     } else if (RAFTER_ROLES.has(m.m3role)) rafters.push(m);
@@ -68,6 +69,7 @@ export function f1Flags(state, byId) {
     if (best) hit.add(best.id);
   }
   for (const m of rafters) { const part = byId.get(m.id + '.s1.web') || byId.get(m.id); if (part) setFlag(part, 'm3item13', hit.has(m.id)); }
+  for (const m of rafters) { const part = m.m3role === 'end_rafter' && byId.get(`${m.id}.s${m.bu?.segments?.length}.web`); if (part) setFlag(part, 'm3err', !m.bu.trimEnd); }   // item 14: the segment at the ridge
 }
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];

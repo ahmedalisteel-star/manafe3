@@ -76,10 +76,10 @@ async function roundTrip(m, txt) {
 
 // ---- 1. round trips ---------------------------------------------------------------------------------------------------------
 // N6 (2026-12-23): + the flange-brace clips, each welded to its frame / wind column (128, 152, 108)
-const CASES = [['building1', 'building1.json', 304, 26], ['apex', 'building1-apex-result.json', 328, 26], ['post-and-beam', 'building1-post-beam.json', 284, 30]];
+const CASES = [['building1', 'building1.json', 304, 26], ['apex', 'building1-apex-result.json', 328, 26], ['post-and-beam', 'building1-post-beam.json', 296, 30]];   // item 14 (2026-12-23): post-and-beam + 12 clips (the end rafters' braces at the posts), was 284
 // F1 step 6 (user 2026-12-02, answer 2, approved old -> new): Manafe3_Plate sets [all, cleat, cap_plate, Design NOT DESIGNED]
 // N6 (2026-12-23): + one set per clip (Role brace_clip, Design NOT DESIGNED): was [202, 196, 6, 10] / [202, 196, 6, 6] / [206, 196, 10, 10]
-const MARKERS = { building1: [330, 196, 6, 138, 128], apex: [354, 196, 6, 158, 152], 'post-and-beam': [314, 196, 10, 118, 108] };
+const MARKERS = { building1: [330, 196, 6, 138, 128], apex: [354, 196, 6, 158, 152], 'post-and-beam': [326, 196, 10, 130, 120] };
 const M = new Map();
 for (const [name, file, nAtt, nLoose] of CASES) {
   const m = model(fx(file)), txt = exportOf(m.state);
@@ -165,7 +165,9 @@ const same = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].s
 // item 24 (2026-12-23): apex re-measured (was a013d5eacefa1fde): its top gable row is 50 mm lower in the fixture; the other two unchanged
 // item 19 (2026-12-23): the girts and the door framing trimmed in the fixtures; today's code on the fixtures before it still gives
 // 2ab8fea86b4e7170 / 02b515c628dcd29d / cd69689a31447a92 (checked)
-const OLD_IMPORT = { 'building1.json': 'a28acbbe18344590', 'building1-apex-result.json': '3cbf316281880416', 'building1-post-beam.json': 'bf0f95a1db82ddb3' };
+// item 14 (2026-12-23): the second purlin bolt at the wind columns (and the end rafters' braces and splice) in the fixtures; today's code on the fixtures
+// before it still gives a28acbbe18344590 / 3cbf316281880416 / bf0f95a1db82ddb3 (checked)
+const OLD_IMPORT = { 'building1.json': 'addb5804fa8c3ec1', 'building1-apex-result.json': 'e8d671fcf25a9a28', 'building1-post-beam.json': 'ef6b199c9782743c' };
 for (const [name, file] of CASES) {
   const old = exportOf(model(fx(file), { preF1: true }).state);
   ok(!/Manafe3_(Plate|AttachedPlate)/.test(old), `${name}: the pre-F1 file has no marker`);

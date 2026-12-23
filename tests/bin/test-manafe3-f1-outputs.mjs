@@ -65,7 +65,9 @@ const M = {};
 // Was 77 / 74, 21 439.538; 75 / 68, 16 983.987; 85 / 76, 20 253.36.
 // item 19 (2026-12-23): girts, jambs and header stop clear of each other: - 3.97 m (apex, no door: - 3.36 m) of 200x65x20x2 at 5.60254 kg/m by
 // hand = - 22.242 / - 18.825. Was 21 461.056; 17 023.389; 20 272.079.
-for (const [name, want] of [['building1', [86, 84, 'p5 x6 NA, p6 x142, p7 x20 NA', 21438.814]], ['apex', [85, 81, 'p4 x6 NA, p5 x146, p6 x20 NA', 17004.565]], ['post-and-beam', [94, 82, 'p4 x6 NA, p5 x142, p6 x24 NA', 20249.837]]]) {
+// item 14 (2026-12-23): 8 braces are 36 longer for a second purlin bolt: + 8 x 0.036 x 3.72875 = + 1.074 kg, + 4 marks; was 86 / 84, 21 438.814; 85 / 81, 17 004.565. post-and-beam: + 12 end-rafter
+// braces at the posts with their clips and the longer ones = + 34.441, the 10 cap plates 20 shorter = - 2.983: + 31.458; the splice off the post makes the two end rafters 2 marks; was 94 / 82, 20 249.837
+for (const [name, want] of [['building1', [90, 88, 'p5 x6 NA, p6 x142, p7 x20 NA', 21439.888]], ['apex', [89, 85, 'p4 x6 NA, p5 x146, p6 x20 NA', 17005.639]], ['post-and-beam', [100, 90, 'p4 x6 NA, p5 x142, p6 x24 NA', 20281.295]]]) {
   const m = load(RES[name]), r = all(m);
   M[name] = { m, ...r };
   ok(r.k.parts.length === want[0] && r.k.assemblies.length === want[1], `${name}: ${want[0]} part marks, ${want[1]} assembly marks`, [r.k.parts.length, r.k.assemblies.length]);
@@ -113,7 +115,7 @@ for (const name of Object.keys(M)) {
   const csv = sectionsCsv([['Parts', bom.parts], ['Assemblies', bom.assemblies], ['Bolts', bom.bolts], ['Notes', bom.notes]]), rows = parseCsv(csv);
   ok(rows.some((r) => r[0] === 'p7' && r[1] === 'plate - ' + NOT_ATTACHED) && rows.some((r) => r[0] === 'B7' && r[1] === ITEM13_NOTE), 'CSV: the flagged row and the notes section', rows.filter((r) => r[0] === 'p7'));
   const pb = M['post-and-beam'].bom;
-  ok(JSON.stringify(pb.notes.slice(1).map((r) => r[0])) === '["p4","p6","B3","B5"]', 'post-and-beam notes: p4, p6, B3, B5', pb.notes);
+  ok(JSON.stringify(pb.notes.slice(1).map((r) => r[0])) === '["p4","p6","B3","B4","B7"]', 'post-and-beam notes: p4, p6, B3, B4, B7 (item 14: the two end rafters are not alike)', pb.notes);
   // NEGATIVE CONTROL: the same marks with the flags taken off → the check finds the 2 marks
   const bare = M.building1.b.parts.filter((p) => p.m3na);
   for (const p of bare) delete p.m3na;
@@ -121,7 +123,7 @@ for (const name of Object.keys(M)) {
   for (const p of bare) p.m3na = true;
   const k3 = markParts(M.building1.b);
   ok(missingFlags(M.building1.b, k3, bom2).length === 2, 'negative control: a BOM made without the flags → the check names p5 and p7', missingFlags(M.building1.b, k3, bom2));
-  ok(k2.parts.length === 85, '… and without the split there are 85 part marks (76 before N6; 53 before items 20 / 18)', k2.parts.length);
+  ok(k2.parts.length === 89, '… and without the split there are 89 part marks (85 before item 14; 76 before N6; 53 before items 20 / 18)', k2.parts.length);
 }
 
 // ---- 4. NC ------------------------------------------------------------------------------------------------------------------------
@@ -156,12 +158,12 @@ for (const name of Object.keys(M)) {
   ok(cp.n === 11 && !cp.by['manafe3.cap-weld-fit'] && !cp.by['manafe3.long-cleat'], 'post-and-beam: 11 entries', cp.by);
   // the Q8 wording is checked on the old row (engine input gable_top_row_clear false gives the old apex file back, checked 2026-12-23): not in this fixture
   // N6 (2026-12-23): the frames with their clips: building1 15 -> 19 built-up marks (C1-C9, B1-B10); post-and-beam 17 (no change)
-  ok(/: 19 built-up assembly marks/.test(c1.l.find((p) => p.code === 'manafe3.not-drawn').text) && /: 17 built-up/.test(cp.l.find((p) => p.code === 'manafe3.not-drawn').text), 'NOT DRAWN: 19 / 17 marks');
+  ok(/: 19 built-up assembly marks/.test(c1.l.find((p) => p.code === 'manafe3.not-drawn').text) && /: 19 built-up/.test(cp.l.find((p) => p.code === 'manafe3.not-drawn').text), 'NOT DRAWN: 19 / 19 marks (post-and-beam 17 before item 14)');
   // N6: the end rafters carry clips on one side only, so the 8 rafters are 3 marks: F1-RA = F5-RB (B7, turned 180), F1-RB = F5-RA (B10), F2 / F4 (B8)
   const r13b = c1.l.filter((p) => p.code === 'manafe3.item13').map((p) => p.text.split(' ')[0] + ' ' + p.text.match(/assembly (B\d+)/)[1]).sort();
   ok(JSON.stringify(r13b) === '["F1-RA B7","F1-RB B10","F2-RA B8","F2-RB B8","F4-RA B8","F4-RB B8","F5-RA B10","F5-RB B7"]', 'item 13: building1 on all 8 rafters (B7, B8, B10)', r13b);
   const r13 = cp.l.filter((p) => p.code === 'manafe3.item13').map((p) => p.text.split(' ')[0] + ' ' + p.text.match(/assembly (B\d+)/)[1]).sort();
-  ok(JSON.stringify(r13) === '["EFRA B3","EFRB B3","ELRA B3","ELRB B3","F2-RA B5","F2-RB B5","F4-RA B5","F4-RB B5"]', 'post-and-beam item 13: the end rafters on B3, F2 / F4 on B5', r13);
+  ok(JSON.stringify(r13) === '["EFRA B3","EFRB B4","ELRA B4","ELRB B3","F2-RA B7","F2-RB B7","F4-RA B7","F4-RB B7"]', 'post-and-beam item 13: the end rafters on B3 / B4, F2 / F4 on B7', r13);
   ok(/at 6 wind-column tops/.test(c1.l.find((p) => p.code === 'manafe3.not-modelled').text) && /at 10 wind-column tops/.test(cp.l.find((p) => p.code === 'manafe3.not-modelled').text), 'missing clips: 6 / 10');
   // a deleted host: its link problems in the Manafe3 source, not in built.problems
   const m = load(RES.building1), host = m.state.members.find((x) => x.name === 'F2-RA');

@@ -1329,3 +1329,46 @@ The weights are checked by hand (3.97 m, apex 3.36 m, of 200x65x20x2 at 5.6025 k
 **Not closed:** the corner clip between a gable girt and the side girts, and the clips of the jambs, header and sill, are still not modelled
 (item 28 for the corner). The clashes left are rods crossing each other (20), rods through webs (48, item 13), rod ends at the knee and base
 plate (12, only with connection parts), and one 5.0 mm flange brace on the rafter's flange tip at the lowered top gable row (not resolved).
+
+## 17. Item 14: the end wall that is not expandable (2026-12-23, cloud session)
+
+User decision 2026-11-26: each end wall is asked "expandable?", default NO. **NO** = the end rafter bolted on its wind columns; **YES** =
+the rigid end frame with the sliding wind-column tops (section 15). The Building form asks it per wall; a building saved before with no answer
+stays a rigid frame. The engine's own default (a request without the field) is still the rigid frame.
+
+**What was built** (detailing choices by Claude, TO CONFIRM by the user):
+- **Column top** (`engine/connections/post_top.py`): the PL10 cap plate, shop welded, 4 x M16 8.8 x 45 to the rafter's bottom flange, 100 across
+  the web, 90 along it. Checks: bolts, prying, bearing, cap welds, rafter web yielding and crippling, the flange pushed sideways.
+- **Flange braces at every column top** on the end rafter: they carry the wind columns' push to the purlins.
+- **The end rafter's splice** moved off the column (a quarter of the half span toward the ridge) with end plates by the main splices' method:
+  PL15x250x390, 6 x M20 8.8 x 60, analysis forces (no 50 % rule).
+- **Eave nodes** of the end rafters: the roof bracing's force along the rafter to the wall bracing, as the main frames' rule.
+- **End columns:** the end rafter stands 58 mm (33 at default sizes) off the column's axis; that moment is now in the column's check.
+
+**Two faults it found:**
+- The push of the wind columns had no check on its way out of the flange. With one M12 at the purlin the purlin web fails (U up to 1.86), also
+  at the main end frames, so those braces now have two.
+- The end rafter's web weld read a column's reaction as a line load and FAILED (U 2.85). The reaction now goes in as a point load: U 0.48.
+
+| | old | new |
+|---|---|---|
+| new building's end walls | rigid frame | end rafter on wind columns |
+| purlin bolts of the 8 braces at the wind columns (all buildings with rigid end frames) | 1 x M12, 541 long | 2 x M12, 36 apart, brace 36 longer |
+| weight building1 / apex | 21 438.814 / 17 004.565 kg | 21 439.888 / 17 005.639 kg (+ 8 x 0.036 m x 3.72875) |
+| weight post-and-beam | 20 249.837 kg | 20 281.295 kg (12 braces with clips + 34.44, cap plates 20 shorter - 2.98) |
+| marks building1 / apex / post-and-beam (part, assembly) | 86, 84 / 85, 81 / 94, 82 | 90, 88 / 89, 85 / 100, 90 |
+| flange-brace bolts building1 | 256 | 264 |
+| end-rafter segments, 24 m span | 6 029.9 / 6 029.9 | 7 537.4 / 4 522.4 |
+| cap plate on an end-rafter wall | 20 past the outer flange | flush with it (the top girt passes there) |
+| end-wall column tops / end-rafter eaves | NOT EVALUATED | 8 DESIGNED, 2 ridge tops PARTIAL / 4 DESIGNED |
+
+Highest ratios, building1-sized with both walls not expandable: brace compression 0.90, purlin web 0.76, end-rafter top flange 0.55, flange
+sideways 0.51, column-top bolts under 0.14.
+
+Tests: `engine/tests/test_post_top.py`, `tests/bin/test-manafe3-post-top.mjs` (hand values, negative controls). On the fixtures before
+it, today's code still gives the old sheets and imports.
+
+**Not closed:** everything here is longhand only, VERIFIED False. The **end rafter's ridge joint over the ridge column** is neither designed
+nor drawn (an extended end plate would hit the column's cap): its sheet says so, and that column's bolts are not drawn. The purlins' own
+check does not include the push. A ridge slot beyond AISC J3 (YES walls) stays flagged. The M20 bolt length follows the N10 rule with ISO
+washer and nut sizes, not checked against a catalogue.

@@ -60,7 +60,9 @@ def test_building_1_composition():
     # N6 (2026-12-23): + one M12 per brace at its frame-end clip, grip 8 + 5 = 13 -> 29.8 -> 30: 128 + 128 bolts (76 x 25, 180 x 30)
     fb_bolts = [f for f in out["fasteners"] if f["item"].startswith("bolt M12 x ")]
     assert out["fasteners"][:2] == [{"item": "nut M12", "count": 336}, {"item": "washer M12", "count": 336}]
-    assert [f["item"][:15] for f in fb_bolts] == ["bolt M12 x 25 8", "bolt M12 x 30 8"] and sum(f["count"] for f in fb_bolts) == 256
+    assert [f["item"][:15] for f in fb_bolts] == ["bolt M12 x 25 8", "bolt M12 x 30 8"] and sum(f["count"] for f in fb_bolts) == 256 + 8
+    # item 14 (2026-12-23): a second M12 at the purlin for the braces that take a wind column's push: 4 beside the quarter-span
+    # columns and the ridge pair at both end frames (2 x 2) = 8; 1 bolt failed there (post_top.brace_rows)
     fbh = [h for m in out["members"] if m["role"] == "flange_brace" for h in m["holes"]]
     assert all((h["grip"], h["bolt_length"]) == (13.0, 30.0) for h in fbh if h["end"] == "frame") and 13 + 16.8 == 29.8
     assert all((h["grip"], h["bolt_length"]) in ((7.0, 25.0), (9.0, 30.0)) for h in fbh if h["end"] == "secondary")
@@ -95,7 +97,7 @@ def test_end_rafter_variant_openings_and_options():
     # + 14 ridge-purlin braces (open item 11): 3 interior frames × 2 sides × a pair + the last end frame's 2 inward
     assert len(peb_building(BuildingInput(**B1, end_first="rafter", ridge_flange_braces=False, wc_top_flange_braces=False))["members"]) == 370 + 32
     # + 2 wind-column-top braces at the last end frame only (the end-rafter wall at line 1 has no main frame; step 5d)
-    assert len(base["members"]) == 370 + 32 + 14 + 2   # 362 + the end-wall X (2) + the last end frame's 6 inward rafter flange braces;
+    assert len(base["members"]) == 370 + 32 + 14 + 2 + 6   # + 6 at the end rafter's post tops (item 14: 2 corners, WF2, WF4, the ridge pair); 362 + the end-wall X (2) + the last end frame's 6 inward rafter flange braces;
     # + wind-column flange braces: the end-rafter wall 18 (corners 2 + 2, inward only — the girt stops at −200; WF2, WF4 4 each,
     # WF3 6), the main-frame wall 14
     strap = peb_building(BuildingInput(**B1, ridge_tie="strap"))
@@ -170,7 +172,7 @@ def test_flange_brace_seats_items_20_and_18():
     from engine.peb.building import resolve
     out = peb_building(BuildingInput(**B1))
     fb = [m for m in out["members"] if m["role"] == "flange_brace"]
-    assert len(fb) == 128 and all(len(m["holes"]) == 2 and {h["d"] for h in m["holes"]} == {14.0} for m in fb)   # + N6's frame-end hole
+    assert len(fb) == 128 and all({h["d"] for h in m["holes"]} == {14.0} for m in fb) and Counter(len(m["holes"]) for m in fb) == {2: 120, 3: 8}   # + N6's frame-end hole
     # N6 (2026-12-23): one clip per brace, on its host's inner flange (inside the tip, clear of the web: tw <= 8 here), the
     # angle's end corners clear of the flange face and the web (set-out numbers from the clip's own frame)
     clips = {c["for"]: c for c in out["brace_clips"]}
@@ -190,7 +192,7 @@ def test_flange_brace_seats_items_20_and_18():
     for m in fb:                                   # the brace runs in a plane parallel to the web: its axis ⊥ w
         x, _, _ = frame(m["start"], m["end"])
         assert abs(sum(x[i] * m["width_dir"][i] for i in range(3))) < 1e-4      # (coordinates to 0.001 mm)
-        assert m["length"] == pytest.approx(math.dist(m["start"], m["work_end"]) + 25, abs=2e-3)
+        assert m["length"] == pytest.approx(math.dist(m["start"], m["work_end"]) + 25 + 36 * (len(m["holes"]) - 2), abs=2e-3)   # 36 per extra M12 (3 d, item 14)
     # by hand, a column brace: side A girt GA3 at z 3750, Z200 at rotation 90 (u = +Z, the free side): 1 + 25 = 26 up
     z = resolve(BuildingInput(**B1))[0].sizes
     d = z.hw_base + (z.hw_knee - z.hw_base) * 3776 / 6000 + 2 * z.tf

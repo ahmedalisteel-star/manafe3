@@ -559,6 +559,7 @@ class Tx {
     if (m.m3role) mem.m3role = cleanText(m.m3role, 20);   // Manafe3 (field fix 16): the generator's role
     if (weldId(m.m3weldTo)) mem.m3weldTo = weldId(m.m3weldTo);   // Manafe3 (F1 step 4): the member a generated plate is welded to (build.js attaches it)
     if (m.m3off === true) mem.m3off = true;   // Manafe3 (D7): a generated plate a connection detail replaces: kept, not built
+    if (m.m3pt === true) mem.m3pt = true;   // Manafe3 (item 14): a cap plate bolted to its end rafter, designed
     if (m.m3nd === true) mem.m3nd = true;   // Manafe3 (F1 step 6): a generated plate the engine does not design (NOT DESIGNED)
     if (cleanSpl(m.m3spl)) mem.m3spl = cleanSpl(m.m3spl);   // Manafe3 (F2 #6)
     shapeFields(mem, m);   // FX.852
@@ -584,6 +585,7 @@ class Tx {
     if (patch.phase !== undefined) { next.phase = cleanPhase(patch.phase); if (!next.phase) throw new Error(t('phase.err.number', { max: MAX_PHASE })); this.ensurePhase(next.phase); }
     if ('bu' in patch && !patch.bu) delete next.bu;   // Manafe3: back to a catalog profile
     if ('m3off' in patch) { if (patch.m3off === true) next.m3off = true; else delete next.m3off; }   // Manafe3 (D7)
+    if ('m3pt' in patch) { if (patch.m3pt === true) next.m3pt = true; else delete next.m3pt; }   // Manafe3 (item 14)
     if ('m3nd' in patch) { if (patch.m3nd === true) next.m3nd = true; else delete next.m3nd; }   // Manafe3 (F1 step 6)
     if ('m3spl' in patch) { if (cleanSpl(patch.m3spl)) next.m3spl = cleanSpl(patch.m3spl); else delete next.m3spl; }   // Manafe3 (F2 #6)
     if ('m3weldTo' in patch) { if (weldId(patch.m3weldTo)) next.m3weldTo = weldId(patch.m3weldTo); else delete next.m3weldTo; }   // Manafe3 (F1 step 4): null clears the link
@@ -591,6 +593,7 @@ class Tx {
     if (!next.bu) delete m.bu;
     if (!next.m3weldTo) delete m.m3weldTo;   // Manafe3 (F1 step 4)
     if (!next.m3off) delete m.m3off;   // Manafe3 (D7)
+    if (!next.m3pt) delete m.m3pt;   // Manafe3 (item 14)
     if (!next.m3nd) delete m.m3nd;   // Manafe3 (F1 step 6)
     if (!next.m3spl) delete m.m3spl;   // Manafe3 (F2 #6)
     // FX.852: a built-up beam stops following its sizes once one of its plates is reshaped or resized by hand (a move keeps them)
@@ -1173,6 +1176,7 @@ export function readModel(text) {
       if (m.m3role) mem.m3role = cleanText(m.m3role, 20);   // Manafe3 (field fix 16): the generator's role (flange_brace, rafter …)
       if (weldId(m.m3weldTo)) mem.m3weldTo = weldId(m.m3weldTo);   // Manafe3 (F1 step 4): a link to a member not in the file stays (build.js: loose, with a problem)
       if (m.m3off === true) mem.m3off = true;   // Manafe3 (D7)
+      if (m.m3pt === true) mem.m3pt = true;   // Manafe3 (item 14)
       if (m.m3nd === true) mem.m3nd = true;   // Manafe3 (F1 step 6)
       if (cleanSpl(m.m3spl)) mem.m3spl = cleanSpl(m.m3spl);   // Manafe3 (F2 #6)
       shapeFields(mem, m);   // FX.852

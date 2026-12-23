@@ -353,18 +353,21 @@ def flange_web_member(m: dict, stations: list, grade: str, st: WeldSettings, loc
             sec = section_at(segs[i], f)
             qq = flange_web_q(sec, V)
             w = 0.0                                           # |dV/dx| of this combination, kN/mm
+            sup = local.get("supports", [])
             for a, b in ((k - 1, k), (k, k + 1)):
-                if 0 <= a and b < len(rows) and rows[b][0] - rows[a][0] > 1.0:
+                if 0 <= a and b < len(rows) and rows[b][0] - rows[a][0] > 1.0 and not any(
+                        rows[a][0] - 1.0 <= q["at"] <= rows[b][0] + 1.0 for q in sup):   # V jumps by the post's reaction there: not a line load
                     w = max(w, abs(rows[b][1] - rows[a][1]) / (rows[b][0] - rows[a][0]))
             tf = min(sec["tf_top"], sec["tf_bot"])
             lb = spread_length(local["t_cleat"], tf, st)
             P = w * local["spacing"] if local.get("spacing") else 0.0
+            R = max((q["R"][combo] for q in sup if abs(x - q["at"]) <= 1.0), default=0.0)   # item 14: the post's reaction on the bottom flange
             Ffb = st.flange_brace_fraction * abs(M) * 1000.0 / (sec["d"] - tf) if local.get("flange_braces") else 0.0
-            p, fb = local_flow(P, lb), local_flow(Ffb, lb)
+            p, fb = max(local_flow(P, lb), local_flow(R, local["lb_support"]) if R else 0.0), local_flow(Ffb, lb)
             flow = math.sqrt(qq["q"] ** 2 + p ** 2 + fb ** 2)
             if worst[i] is None or flow > worst[i]["flow"]:
                 worst[i] = {"flow": flow, "combo": combo, "x": round(sm, 1), "V": V, "M": M, "q": round(qq["q"], 2),
-                            "P_local": round(P, 3), "p_local": round(p, 2), "F_flange_brace": round(Ffb, 3),
+                            "P_local": round(P, 3), **({"R_post": round(float(R), 3)} if R else {}), "p_local": round(p, 2), "F_flange_brace": round(Ffb, 3),
                             "p_flange_brace": round(fb, 2), "lb": round(lb, 1), "d": round(sec["d"], 1), "sec": sec}
     seg_out = []
     for i, s in enumerate(segs):
@@ -611,14 +614,14 @@ def building_welds(joints_result: dict, out: dict, analysis: dict, bases_result:
     ends = [j for j in joints_result["joints"] if j["type"] in ("knee", "ridge", "rafter_splice")]
     fw_rows = []
 
-    def add_row(m: dict, stations: list, sp, fbs: bool, what: str, rule: str, zones: list) -> None:
+    def add_row(m: dict, stations: list, sp, fbs: bool, what: str, rule: str, zones: list, extra: dict | None = None) -> None:
         """One member's row; local loads with no evaluated cleat on the member → NOT EVALUATED, no U."""
         t = None if m["id"] not in t_on else st.cleat_thickness or t_on[m["id"]]
         if t is None and (sp or fbs):
             row = {"member": m["id"], "role": m["role"], "status": NOT_EVALUATED,
                    "missing": [f"no evaluated cleat on this member: the {what} / flange-brace loads have no bearing length"]}
         else:
-            local = {"t_cleat": t or 0.0, "spacing": sp, "carried_by": what, "flange_braces": bool(fbs), "rule": rule}
+            local = {"t_cleat": t or 0.0, "spacing": sp, "carried_by": what, "flange_braces": bool(fbs), "rule": rule, **(extra or {})}
             row = flange_web_member(m, stations, _plate_grade(m), st, local, zones)
         fw_rows.append(mark_cleat_paths(row, m, ne_paths, out.get("cleats", [])))
     for m in out["members"]:
@@ -675,6 +678,8 @@ def building_welds(joints_result: dict, out: dict, analysis: dict, bases_result:
             stations = [(combo, [(f.station, f.Vy, f.Mz) for f in sts]) for combo, sts in inp.forces.items()]
             add_row(m, stations, _spacing([0.0, *row["girts"]]), bool(row["flange_braces"]), "gable girts",
                     "as the frame members; forces: the wind column's member check (C&C 1.0 W, simple beam)", [])
+    from ..peb.endwall import CAP_T
+    from .post_top import PITCH
     er_joints = [j for j in joints_result["joints"] if j["type"] in ("end_rafter_ridge", "end_rafter_splice")]
     for m in out["members"]:
         if m.get("role") != "end_rafter" or not m.get("section"):
@@ -689,12 +694,14 @@ def building_welds(joints_result: dict, out: dict, analysis: dict, bases_result:
         side = m["id"][-1]
         ys = [o["start"][1] for o in others if o.get("role") in ("purlin", "eave_strut") and o.get("side") == side]
         sp = _spacing(ys)
-        fbs = any(o.get("role") == "flange_brace" and str(o.get("host", "")).startswith("end rafter")
+        fbs = any(o.get("role") == "flange_brace" and o.get("host") == f"rafter {side}"
                   and abs(o["start"][0] - m["start"][0]) < 1.0 for o in others)
         zones = [{"joint": j["id"], "at": _along(m, j["point"])} for j in er_joints
                  if any(jm["id"] == m["id"] for jm in j["members"])]
         add_row(m, stations, sp * k_slope if sp else None, fbs, "purlins",
-                "as the frame rafters; forces: the end-rafter frame (LRFD rafter stations)", zones)
+                "as the frame rafters; forces: the end-rafter frame (LRFD rafter stations); each wind column's reaction, up or down, "
+                "over the lesser of its bolts' pitch and the cap plate's spread (item 14)", zones,
+                {"supports": post_supports(ef, m, others, k_slope), "lb_support": min(PITCH, spread_length(CAP_T, min(m["section"]["segments"][0][k] for k in ("tf_top", "tf_bot")), st))})
     # bases
     base_rows = []
     by_joint = {b["joint"]: b for b in (bases_result or {}).get("bases", [])}
@@ -776,6 +783,13 @@ def end_rafter_stations(ef: dict, m: dict, k_slope: float) -> list:
         rows = sorted((abs(y - y0) * k_slope, V, M) for y, _P, V, M in r["rafter_stations"] if lo - 1.0 <= y <= hi + 1.0)
         out.append((combo, rows))
     return out
+
+
+def post_supports(ef: dict, m: dict, members: list, k_slope: float) -> list[dict]:
+    """The wind columns under one end rafter: [{"at": mm along it, "R": {LRFD combo: |reaction| kN}}]."""
+    y0, y1 = sorted((m["start"][1], m["end"][1]))
+    return [{"at": round(abs(c["start"][1] - m["start"][1]) * k_slope, 2), "R": {q: round(abs(float(r["column_P"][c["id"]])), 3) for q, r in ef["results"].items() if r.get("set") == "LRFD"}}
+            for c in members if c.get("role") == "wind_column" and c["id"][1] == m["id"][1] and y0 - 1.0 <= c["start"][1] <= y1 + 1.0]
 
 
 def _plate_grade(m: dict) -> str:

@@ -341,7 +341,7 @@ def _host_of(fb: dict, mem: dict, out: dict) -> dict | None:
     role, side = h.split(" ")[0], h.split(" ")[-1]
     best = None
     for m in out["members"]:
-        if m.get("role") == role and m.get("side") == side and abs(m["start"][0] - fb["start"][0]) < 1.0:
+        if m.get("role") in ((role, "end_rafter") if role == "rafter" else (role,)) and m.get("side") == side and abs(m["start"][0] - fb["start"][0]) < 1.0:
             best = m
     return best
 
@@ -354,6 +354,14 @@ def _moment_rows(host: dict, analysis: dict, wc_inputs: dict) -> dict | None:
         if inp is None:
             return None
         return {c: sorted((f.station, f.Mz) for f in sts) for c, sts in inp.forces.items()}
+    if host["role"] == "end_rafter":                        # item 14: the end wall's own frame, its rafter stations [y, P, V, M]
+        ef = next((e for e in analysis.get("end_frames", []) if e["end"] == ("first" if host["id"].startswith("EF") else "last")), None)
+        if ef is None:
+            return None
+        y0, y1 = host["start"][1], host["end"][1]
+        c = math.dist(host["start"], host["end"]) / abs(y1 - y0)
+        return {n: sorted((abs(y - y0) * c, M) for y, _P, _V, M in r["rafter_stations"] if min(y0, y1) - 1e-3 <= y <= max(y0, y1) + 1e-3)
+                for n, r in ef["results"].items() if r["set"] == "LRFD"}
     fres, pref = _frame_result(analysis, host["start"][0])
     if fres is None:
         return None
@@ -376,7 +384,7 @@ def _moment_rows(host: dict, analysis: dict, wc_inputs: dict) -> dict | None:
 def _moment_factors(host: dict, analysis: dict) -> dict:
     """{frame combo: load factors} of the host's frame line (LRFD; wind columns: none known → {})."""
     from .welds import _frame_result
-    if host["role"] == "wind_column":
+    if host["role"] in ("wind_column", "end_rafter"):
         return {}
     fres, _ = _frame_result(analysis, host["start"][0])
     if fres is None:
@@ -564,8 +572,8 @@ def building_stability_braces(joints_result: dict, out: dict, analysis: dict, li
         no_support = {p: joint_of[(ck["line"], round(ck["x"]))] for p, (_, ck) in sup.items()
                       if ck is not None and joint_of[(ck["line"], round(ck["x"]))] in cleat_ne}
         brace_s = sorted(s_ for p, s_ in sv.items() if p not in no_support)
-        if host["role"] == "rafter":
-            other = next((m_ for m_ in out["members"] if m_.get("role") == "rafter" and m_.get("side") != host.get("side")
+        if host["role"] in ("rafter", "end_rafter"):
+            other = next((m_ for m_ in out["members"] if m_.get("role") == host["role"] and m_.get("side") != host.get("side")
                           and abs(m_["start"][0] - host["start"][0]) < 1.0), None)
             Lo = math.dist(other["start"], other["end"]) if other else 0.0
             LA, LB = (L, Lo) if host.get("side") == "A" else (Lo, L)

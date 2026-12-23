@@ -45,7 +45,7 @@ const SEC = new Set(['purlin', 'ridge_purlin', 'eave_strut', 'girt', 'gable_girt
 const secs = parts.filter((p) => SEC.has(roleOf.get(p.member)));
 const engine = new Map(res.members.map((x) => [x.id, x]));
 // N6 (2026-12-23): + the frame-end hole (25 from the piece's start, at its clip): two holes each (was one)
-ok(braces.length === 128 && braces.every((p) => p.holes.length === 2), '128 flange braces, two bolt holes each (purlin / girt end + frame-end clip)', [braces.length]);
+ok(braces.length === 128 && braces.filter((p) => p.holes.length === 2).length === 120 && braces.filter((p) => p.holes.length === 3).length === 8, '128 flange braces, two bolt holes each (purlin / girt end + frame-end clip), three on the 8 that take a wind column\'s push (item 14)', [braces.length]);
 const secHole = (p) => p.holes.reduce((a, h) => (h.x > a.x ? h : a)), frameHole = (p) => p.holes.reduce((a, h) => (h.x < a.x ? h : a));
 
 const world = (p, u, v, x) => add(add(add(p.frame.o, mul(p.frame.x, x)), mul(p.frame.u, u)), mul(p.frame.v, v + p.voff));
@@ -106,7 +106,7 @@ for (const { br, H, grip } of boltRows) {
   bWorst = Math.max(bWorst, len(sub(k.head, want)), len(add(k.axis, H.ax)));
   if (k.length !== up5(grip + 2.5 + 10.8 + 3.5) || k.d !== 12) bBad.push([nameOf.get(br.member), grip, k.length]);
 }
-ok(bolts.length === 256 && !bBad.length, '256 bolts (128 at the purlins / girts checked here), one per brace hole, each M12 with the N10 length of its own grip', [bolts.length, bBad.slice(0, 5)]);
+ok(bolts.length === 264 && !bBad.length, '264 bolts (128 + item 14\'s 8; 128 at the purlins / girts checked here), one per brace hole, each M12 with the N10 length of its own grip', [bolts.length, bBad.slice(0, 5)]);
 ok(bWorst < 0.01, 'each bolt: head on the leg outer face on the hole axis, pointing into the web (within 0.01)', bWorst);
 const lens = boltRows.map((r) => up5(r.grip + 16.8));
 ok(lens.filter((v) => v === 25).length + lens.filter((v) => v === 30).length === 128, 'grips 7 (one web) -> 25 and 9 (a lap) -> 30 only', [...new Set(boltRows.map((r) => r.grip))]);

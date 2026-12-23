@@ -78,13 +78,13 @@ const m1 = load(RES);
   const { v } = vals(m1, { clashes: true });
   // N6 (2026-12-23): + 128 frame-end clips (3 part marks: 100 on frames, 2 x 14 on wind columns), the braces cut back to them
   // (new brace lengths: + 6 part marks), the hosts' assemblies with their clips (+ 10 assembly marks, assemblies unchanged)
-  ok(v.partMarks === 86 && v.asmMarks === 84 && v.assemblies === 460 && v.kg === 21438.814 && v.clips === 128, 'building1: 86 part marks (77 + N6), 84 assembly marks (74 + N6), 460 assemblies, 21 438.814 kg, 128 clips welded in', v);
+  ok(v.partMarks === 90 && v.asmMarks === 88 && v.assemblies === 460 && v.kg === 21439.888 && v.clips === 128, 'building1: 90 part marks (77 + N6 + item 14), 88 assembly marks (74 + N6 + item 14), 460 assemblies, 21 439.888 kg, 128 clips welded in', v);
   ok(v.clashes === 72 && v.shown === 0, 'building1: 72 clashes, 0 shown (N6: was 378, 0 - every brace x frame and brace x brace clash gone)', v);
   ok(v.attached === 170 && v.loose === 26 && v.caps === 6 && v.problems === 0, 'building1: 170 cleats attached, 26 loose, 6 cap plates attached, no problem', v);
   const a = vals(load(APX), { clashes: true }).v;
   // item 24 (2026-12-23), old -> new: the top gable row 6250 -> 6200 is 13 -> 14 m long on each end wall: 2 m x 5.6 kg/m = + 11.2 kg
   // (17 012.184 before); 82 clashes (6 shown) -> 71 (2): the row's flange no longer passes through the cap plates
-  ok(a.partMarks === 85 && a.asmMarks === 81 && a.assemblies === 478 && a.kg === 17004.565 && a.clashes === 71 && a.shown === 2, 'apex: 85 / 81, 478 assemblies, 17 004.565 kg, 71 clashes (2 shown)', a);
+  ok(a.partMarks === 89 && a.asmMarks === 85 && a.assemblies === 478 && a.kg === 17005.639 && a.clashes === 71 && a.shown === 2, 'apex: 89 / 85, 478 assemblies, 17 005.639 kg, 71 clashes (2 shown)', a);
   ok(a.attached === 170 && a.loose === 26 && a.caps === 6 && a.problems === 0, 'apex: 170 / 26 cleats, 6 cap plates, no problem', a);
 }
 
@@ -124,10 +124,11 @@ for (const [name, res] of [['building1', RES], ['apex', APX]]) {
   const pl12 = cl.filter((x) => x.profile === 'PL12x100'), w = pl12.map((x) => b.byId.get(x.id));
   ok(pl12.length === 24 && w.every((p) => Math.abs(p.length - 180) < 0.01), '24 PL12x100 cleats, each 180 long', [pl12.length, w.map((p) => p.length).slice(0, 3)]);
   // items 20 / 18: + the flange braces' 3 101.9 mm more L50x5 (engine fixture lengths, 103 423.4 -> 106 525.3) at 3.72875 kg/m
+  // item 14 (2026-12-23): 8 braces are 36 longer for a second purlin bolt: + 8 x 0.036 x 3.72875 = + 1.074 kg, + 4 marks; was 86 / 84 marks, 21 438.814; apex 85 / 81, 17 004.565
   // N6 (2026-12-23): + 128 clips 8 x 60 x 100 (0.3768 kg each) - the 7 163.91 mm cut off the braces (engine fixture lengths) at 3.72875 kg/m
   // item 19 (2026-12-23): the gable girts 16 x 210 mm shorter (corners), at the door 6 girts x 75, 2 jambs x 75 and the header 10 mm: - 3.97 m of
   // 200x65x20x2 at 5.60254 kg/m by hand (centreline 198 + 2 x 63 + 2 x 19 - 4 x 0.4292 x 3 = 356.85 mm, x 2 x 7.85e-3); was 21 461.056
-  ok(Math.abs(21414.407 + 24 * 4 * 100 * 180 * 7.85e-6 + 3.1019 * 3.72875 + 128 * 8 * 60 * 100 * 7.85e-6 - 7.16391 * 3.72875 - 3.97 * 5.60254 - vals(m1).v.kg) < 0.002, 'weight: 21 439.537 + 128 × 0.3768 - 7.16391 m × 3.72875 - 3.97 m × 5.60254 kg = 21 438.813 ≈ 21 438.814', vals(m1).v.kg);
+  ok(Math.abs(21414.407 + 24 * 4 * 100 * 180 * 7.85e-6 + 3.1019 * 3.72875 + 128 * 8 * 60 * 100 * 7.85e-6 - 7.16391 * 3.72875 - 3.97 * 5.60254 + 8 * 0.036 * 3.72875 - vals(m1).v.kg) < 0.002, 'weight: 21 439.537 + 128 × 0.3768 - 7.16391 m × 3.72875 - 3.97 m × 5.60254 kg + 8 × 0.036 × 3.72875 = 21 439.887 ≈ 21 439.888', vals(m1).v.kg);
 }
 
 // ---- 4. save and open; an old file ---------------------------------------------------------------------------------------------
@@ -203,10 +204,10 @@ for (const [name, res] of [['building1', RES], ['apex', APX]]) {
   const m = load(RES);
   m.change('rotate', (tx) => transformRefs(tx, m.state, all(m), rotateXf([0, 0], 90)));
   let v = vals(m).v;
-  ok(v.attached === 170 && v.caps === 6 && v.clips === 128 && v.problems === 0 && v.asmMarks === 84, 'the whole building rotated 90°: every plate still attached, 84 assembly marks', v);
+  ok(v.attached === 170 && v.caps === 6 && v.clips === 128 && v.problems === 0 && v.asmMarks === 88, 'the whole building rotated 90°: every plate still attached, 88 assembly marks', v);
   m.change('mirror', (tx) => transformRefs(tx, m.state, all(m), mirrorXf([0, 0], [1, 0])));
   v = vals(m).v;
-  ok(v.attached === 170 && v.caps === 6 && v.clips === 128 && v.problems === 0 && v.asmMarks === 84, 'then mirrored about X: every plate still attached, 84 assembly marks', v);
+  ok(v.attached === 170 && v.caps === 6 && v.clips === 128 && v.problems === 0 && v.asmMarks === 88, 'then mirrored about X: every plate still attached, 88 assembly marks', v);
   // a skew mirror and a 30° turn: the plates stay attached (the marks are not compared: a skew mirror splits 3 gable-girt part
   // marks by rounding with or without the links, which is not this step's)
   m.change('mirror', (tx) => transformRefs(tx, m.state, all(m), mirrorXf([0, 0], [1, 0.3])));
