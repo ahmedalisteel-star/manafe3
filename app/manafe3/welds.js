@@ -125,7 +125,8 @@ export const weldName = (w) => (w.m3 ? [w.status, w.site ? 'FIELD WELD' : '', w.
 export function weldNotes(welds, partMark) {
   const g = new Map();
   for (const w of welds.filter((x) => x.m3)) {
-    const say = weldWords(w) + (w.status === 'DESIGNED' ? '' : ' - ' + w.status);
+    const at = /^web/.test(w.where || '') ? ', ' + w.where.replace(/,? ?double fillet \d+/, '').replace(', as designed', '') : '';   // an end plate's web welds: which length
+    const say = weldWords(w) + at + (w.status === 'DESIGNED' ? '' : ' - ' + w.status);
     if (!g.has(say)) g.set(say, new Map());
     const mk = partMark.get(w.between[1]) || w.between[1];
     g.get(say).set(mk, (g.get(say).get(mk) || 0) + 1);

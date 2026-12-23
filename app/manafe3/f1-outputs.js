@@ -51,7 +51,9 @@ function facts(state, built, marks) {
       if (d < Q8_GAP) tight.push({ ...c, cap: cp.m, d });
     }
   }
-  const builtUp = marks.assemblies.filter((a) => built.byId.get(a.ids[0])?.builtUp).map((a) => a.mark);
+  // F3: a building with its connection parts has the sheets of its columns and rafters
+  const drawn = (p) => !!state.m3conn?.[buildingOfMember(state.members.find((m) => m.id === p.member))];
+  const builtUp = marks.assemblies.filter((a) => { const p = built.byId.get(a.ids[0]); return p?.builtUp && !drawn(p); }).map((a) => a.mark);
   const rafters = state.members.filter((m) => { const p = built.byId.get(m.id + '.s1.web') || built.byId.get(m.id); return p?.m3item13; })
     .map((m) => ({ m, mark: marks.asmMark.get(marks.asmOf.get((built.byId.get(m.id + '.s1.web') || built.byId.get(m.id)).id)) }));
   const tops = new Set(Object.values(state.m3conn || {}).flatMap((x) => x?.tops || []));   // D7: detailed by Connection parts
@@ -75,7 +77,7 @@ export function f1Problems(state, built, marks) {
     const where = list.map((x) => `${x.m.name} / ${x.cap.name} ${x.d.toFixed(2)} mm`).join(', ');
     out.push({ code: 'manafe3.cap-weld-fit', severity: 'warning', text: `${b}: cap-plate weld may not fit: ${where} (< ${Q8_GAP} mm; shortest distance from a cleat corner to the cap plate), see item 24`, about: about(list) });
   }
-  if (F.builtUp.length) out.push({ code: 'manafe3.not-drawn', severity: 'note', text: `NOT DRAWN: ${F.builtUp.length} built-up assembly marks have no assembly drawing yet (F3): ${F.builtUp.join(', ')}`, about: [] });
+  if (F.builtUp.length) out.push({ code: 'manafe3.not-drawn', severity: 'note', text: `NOT DRAWN: ${F.builtUp.length} built-up assembly marks have no assembly drawing until their building has its connection parts: ${F.builtUp.join(', ')}`, about: [] });
   for (const r of F.rafters) out.push({ code: 'manafe3.item13', severity: 'warning', text: `${r.m.name} (assembly ${r.mark}): ${ITEM13_NOTE}`, about: about([r]) });
   if (F.clips.length) out.push({ code: 'manafe3.not-modelled', severity: 'warning', text: `NOT MODELLED: ${CLIP_NOTE} at ${F.clips.length} wind-column tops (F2)`, about: about(F.clips.map((m) => ({ m }))) });
   return out;
@@ -89,7 +91,7 @@ export function f1SheetNotes(state, built, marks) {
   if (long.length) out.push(`Long cleats ${F.markList(long)}: flexible, NOT DESIGNED; check NOT EVALUATED (item 22)`);
   const m13 = [...new Set(F.rafters.map((r) => r.mark))].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
   if (m13.length) out.push(`${m13.join(', ')}: ${ITEM13_NOTE}`);
-  if (F.builtUp.length) out.push(`NOT DRAWN (assembly drawings in F3): ${F.builtUp.join(', ')}`);
+  if (F.builtUp.length) out.push(`NOT DRAWN (make the connection parts first): ${F.builtUp.join(', ')}`);
   if (F.clips.length) out.push(`NOT MODELLED: ${CLIP_NOTE} at ${F.clips.length} wind-column tops`);
   return out;
 }
@@ -101,7 +103,7 @@ export function f1AsmNotes(parts, partMark) {
     const mark = partMark.get(p.id) || p.id;
     if (p.m3na) lines.set(mark + '|1', `${mark}: ${NOT_ATTACHED}`);
     if (p.m3long) lines.set(mark + '|2', `${mark}: long cleat, ${NOT_DESIGNED}; check NOT EVALUATED (item 22)`);
-    else if (p.m3nd) lines.set(mark + '|2', `${mark}: cap plate, ${NOT_DESIGNED}`);
+    else if (p.m3nd) lines.set(mark + '|2', `${mark}: ${p.m3what || 'cap plate'}, ${NOT_DESIGNED}`);
     if (p.m3wct) lines.set(mark + '|4', `${mark}: ${WC_TOP_NOTE}`);   // D7
     if (p.m3fw) lines.set(mark + '|3', `${mark}: ${FIELD_WELD}`);   // F2 #3
   }

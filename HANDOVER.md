@@ -119,7 +119,11 @@ Record: `docs/reports/test-speedup.md`, `docs/reports/f2-prep.md`.
   **2026-12-23 (cloud, same branch), D5/D7 wind-column tops and weld rows DONE** (f2-prep section 15, old -> new): the top gable
   row 6250 -> 6200 on apex and sized (item 24), the column stops 35 mm (side) / 70 mm (ridge) short, slotted PL10x150 clip, PL8
   slot washer, 2 x M16, a rafter web stiffener pair at the side columns; hand checks only, VERIFIED False. Every welded part has
-  a weld row (`app/manafe3/welds.js`); a size the engine does not have prints BLANK. Next: item 19, marks check, F3, item 14.
+  a weld row (`app/manafe3/welds.js`); a size the engine does not have prints BLANK.
+  **2026-12-23 (cloud, same branch), F3 sheets DONE:** after Connection parts, Drawings has an assembly sheet for every built-up column
+  and rafter (19 on building1-sized; was one preview): tapered web and stepped top (#12), holes, cleats, clips, weld symbols, part list with
+  kg and paint, both ends enlarged, NOT FOR ISSUE stamp (`app/manafe3/bu-sheet.js`, `test-manafe3-f3-sheets.mjs`). A2, or A1 over 9 m.
+  Without connection parts the marks are listed as left out, as before. Next: item 19, marks check, item 14.
 - **F3 note (#12, user 2026-12-08):** the built-up assembly sheet must draw the tapered web and the stepped column top.
 - **Proved detailing-only:** the Design result (`check_building`, building1-sized) with the K1 / K2 detail on the generator
   output equals the plain run byte for byte (`test_design_result_identical_with_knee_detail`, negative control included).

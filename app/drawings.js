@@ -44,6 +44,8 @@ import { crc32 } from './zip.js';
 import { cloudBase } from './issues.js';
 import { paperOf, DEFAULT_PAPER } from './paper.js';
 import { t } from './i18n.js';
+import { webSpan, buStations, endWindows, inWindow, clipSeg, weldPlace } from './manafe3/bu-sheet.js';   // Manafe3 (F3)
+import { buildingOfMember } from './manafe3/peb-building.js';   // Manafe3 (F3)
 import { weldNotes } from './manafe3/welds.js';   // Manafe3 (F2 weld rows)
 import { f1SheetNotes, f1AsmNotes } from './manafe3/f1-outputs.js';   // Manafe3 (F1 step 6): the first GA sheet's notes; (F1 follow-up) an assembly sheet's flags
 import { fieldTypes } from './field-details.js';
@@ -703,12 +705,16 @@ const faceSection = (t, lo, hi) => ({ kind: 'PL', width: t, depth: hi - lo, t, l
 
 export function assemblySheet(built, marks, row, i) {
   const G = assemblyGeometry(built, marks, row.ids[0]);
-  const { main, boxes, holes, ext, face } = G;
-  const p = G.section, L = main.length;
+  const { main, boxes, holes, ext } = G;
+  const L = main.length;
+  // Manafe3 (F3): a built-up member's main part is its shaped web (kind SPL): drawn face-on like FX.852's, with its own outline
+  const spl = main.profile.kind === 'SPL', face = G.face || spl;
+  const p = spl ? faceSection(main.profile.t, -main.profile.depth / 2, main.profile.depth / 2) : G.section;
   // FX.852: a face-on main plate's own corners (x, height), and the heights it has at its two ends
-  const faceLoops = face ? worldLoops(main, 0, 3).map((l) => l.map((w) => { const q = toLocal(main.frame, w, main.voff); return [q.x, q.u]; })) : null;
-  const corners = face ? (main.outline ? [main.outline.pts, ...(main.outline.inner || [])].flat() : [[0, -p.depth / 2], [L, p.depth / 2]]) : [];
-  const endSpan = (end) => { const at = corners.filter((q) => (end === 'start' ? q[0] < 0.5 : q[0] > L - 0.5)).map((q) => q[1]); return at.length > 1 ? [Math.min(...at), Math.max(...at)] : [-p.depth / 2, p.depth / 2]; };
+  const splPts = spl ? main.profile.outline.map(([x, v]) => [x, v - (main.profile.vmin + main.profile.vmax) / 2]) : null;   // Manafe3 (F3)
+  const faceLoops = spl ? [splPts] : face ? worldLoops(main, 0, 3).map((l) => l.map((w) => { const q = toLocal(main.frame, w, main.voff); return [q.x, q.u]; })) : null;
+  const corners = spl ? splPts : face ? (main.outline ? [main.outline.pts, ...(main.outline.inner || [])].flat() : [[0, -p.depth / 2], [L, p.depth / 2]]) : [];
+  const endSpan = spl ? (end) => webSpan(splPts, L, end) : (end) => { const at = corners.filter((q) => (end === 'start' ? q[0] < 0.5 : q[0] > L - 0.5)).map((q) => q[1]); return at.length > 1 ? [Math.min(...at), Math.max(...at)] : [-p.depth / 2, p.depth / 2]; };
   const S = sheetBuilder();
   frameOfSheet(S);
   const [ex, eu, ev] = ext;
@@ -724,9 +730,18 @@ export function assemblySheet(built, marks, row, i) {
   const X0 = 28, X = (x) => X0 + (x - ex[0]) / nx;
   // front view: x across, v up; on sheets bigger than A3 it hangs from the top (under the assembly's heading)
   const yb = k > 1 ? Hs - 50 - (ev[1] - ev[0]) / nv : Hs - 105 * k, Yf = (v) => yb + (v - ev[0]) / nv;
-  const yt = yb - 24, Yt = (u) => yt - (eu[1] - u) / nu;                 // top view: x across, u up (its top at yt)
+  const yt = yb - (spl ? 32 : 24), Yt = (u) => yt - (eu[1] - u) / nu;                 // top view: x across, u up (its top at yt)
   const band = Math.min(104, yt - roomU - 8);                             // part list and notes start here, going down
   const mainMark = row.main, asmMark = row.mark;
+
+  // Manafe3 (F3): the joints at a built-up member's ends are drawn once more, enlarged, between the top view and the part list; their marks
+  // and weld symbols go there. No room (a small sheet): no details, and the front view carries everything
+  const det = { rows: [], y1: Yt(eu[0]) - 32, y0: band + 9, wide: (W - 125 * k - X0) / 2 };
+  if (spl) {
+    for (const w of endWindows(boxes, L, ext)) det.rows.push({ ...w, n: pickScale(Math.max(5, (w.x1 - w.x0) / (det.wide - 45), (w.v1 - w.v0) / (det.y1 - det.y0 - 42)), 1) });
+    if (det.y1 - det.y0 < 90 || det.rows.some((w) => w.n >= nx)) det.rows = [];
+  }
+  const inDetail = (b) => det.rows.some((w) => inWindow(b, w));
 
   // ---- front view (looking at the web): main outline with copes, flange lines, plates, holes ----
   const cope = (end, side) => main.cuts.find((c) => c.kind === 'cope' && c.end === end && c.side === side);
@@ -763,6 +778,7 @@ export function assemblySheet(built, marks, row, i) {
     const pts = projBox(b, 0, 2, X, Yf);
     drawHidden(S, pts, STYLE.outline, true, behindWeb(b) ? frontOcc : [], STYLE.hidden);
     S.region('part:' + b.part.id, pts);
+    if (inDetail(b)) continue;   // Manafe3 (F3)
     const top = Math.max(...pts.map((q) => q[1])), cx = pts.reduce((s, q) => s + q[0], 0) / pts.length;
     const at = places.find((q) => Math.abs(q.x - cx) < 1 && Math.abs(q.y - top) < 1);   // a plate on each side of the web: one label for the two
     if (!at) places.push({ x: cx, y: top, marks: [b.mark], ids: [b.part.id] }); else { at.ids.push(b.part.id); if (!at.marks.includes(b.mark)) at.marks.push(b.mark); }
@@ -771,18 +787,18 @@ export function assemblySheet(built, marks, row, i) {
   const welded = new Set(G.welds.flatMap((w) => w.between)), xMidPaper = (X(ex[0]) + X(ex[1])) / 2;
   for (const q of places.sort((a, b) => a.x - b.x)) S.marksAt(q.marks, { x: q.x, top: q.y, y: !face && q.y < Yf(h2) + 0.1 && q.y > Yf(-h2) ? Yf(h2) : q.y, side: !q.ids.some((id) => welded.has(id)) ? 0 : q.x <= xMidPaper ? -1 : 1 });
   // a face-on main plate carries its mark inside its face (above it sits the flange's)
-  if (face) { const a = main.outline ? corners.filter((q) => q[0] < 0.5).map((q) => q[1]) : [-h2, h2]; S.label(mainMark, X(L * 0.7), Yf((Math.min(...a) + (a.length ? Math.max(...a) : h2)) / 2), 2.6, { align: 'center', bold: true }); }
+  if (face) { const a = main.outline ? corners.filter((q) => q[0] < 0.5).map((q) => q[1]) : [-h2, h2]; S.label(mainMark, X(L * 0.7), spl ? Yf(0) + 3 : Yf((Math.min(...a) + (a.length ? Math.max(...a) : h2)) / 2), 2.6, { align: 'center', bold: true }); }
   else S.marksAt([mainMark], { x: X((ex[0] + ex[1]) / 2), top: Yf(ev[1]) + 0.5 }, 2.6, { bold: true });
   drawHoles(S, holes, 0, 2, 1, X, Yf, 1 / nv);
   // weld symbols: at each welded part's joint with the main part (the top corner where they meet), one per part
   for (const w of G.welds) {
     const b = boxes.find((bx) => w.between.includes(bx.part.id));
-    if (!b) continue;
+    if (!b || inDetail(b)) continue;   // Manafe3 (F3): + inDetail
     const xs = b.pts.map((q) => q[0]), vs = b.pts.map((q) => q[2]);
     const bx0 = Math.min(...xs), bx1 = Math.max(...xs), bv1 = Math.max(...vs), bv0 = Math.min(...vs);
     let tip;
     if (face && bx1 - bx0 > L / 2) {                              // a flange along a built-up member: on the flange itself
-      const e = main.outline ? [endSpan('start'), endSpan('end')] : [[-h2, h2], [-h2, h2]];
+      const e = main.outline || spl ? [endSpan('start'), endSpan('end')] : [[-h2, h2], [-h2, h2]];
       const f = b.center[2] > 0 ? 0.35 : 0.65, side = b.center[2] > 0 ? 1 : 0;
       tip = [X(L * f), Yf(e[0][side] + (e[1][side] - e[0][side]) * f)];
     } else if (bx0 >= -0.5 && bx1 <= L + 0.5) {                         // beside the main part (a tab on a column face): at the face
@@ -799,16 +815,18 @@ export function assemblySheet(built, marks, row, i) {
 
   // dimensions: stations along x (holes seen in this or the top view, plate edges), overall below
   const few = (list) => (list.length <= 12 ? list : []);   // a many-cornered outline is dimensioned on its own part drawing
-  const xs = uniq([ex[0], ex[1], ...boxes.flatMap((b) => { const v = b.pts.map((q) => q[0]); return [Math.min(...v), Math.max(...v)]; }),
-    ...holes.filter((h) => Math.abs(h.a[0]) < 0.5).map((h) => h.c[0]), ...few(corners.map((q) => q[0]))], face ? 2 : 0.5);
+  const xs = uniq([ex[0], ex[1], ...(spl ? [0, L, ...buStations(boxes.filter((b) => !inDetail(b)), L)] : boxes.flatMap((b) => { const v = b.pts.map((q) => q[0]); return [Math.min(...v), Math.max(...v)]; })),
+    ...holes.filter((h) => !spl && Math.abs(h.a[0]) < 0.5).map((h) => h.c[0]), ...(spl ? [] : few(corners.map((q) => q[0])))], face ? 2 : 0.5);
   S.chainH(xs, X, Yf(ev[0]) - 8, Yf(ev[0]) - 1, -7, 'front');
   // the main plate's own length too, when a flange's square end reaches past it
   if (face && Math.round(ex[1] - ex[0]) !== Math.round(L)) S.dimH(X(0), X(L), Yf(ev[0]) - (xs.length > 2 ? 22 : 15), Yf(ev[0]) - 1, L, 'front');
   if (face) {   // the web's depth at each end, and the overall height
     const a = endSpan('start'), b = endSpan('end');
-    S.dimV(Yf(a[0]), Yf(a[1]), X(ex[0]) - 7, X(0) - 1, a[1] - a[0], 'front');
-    S.dimV(Yf(b[0]), Yf(b[1]), X(ex[1]) + 8, X(L) + 1, b[1] - b[0], 'front');
-    S.dimV(Yf(ev[0]), Yf(ev[1]), X(ex[1]) + 15, X(ex[1]) + 1, ev[1] - ev[0], 'front');
+    // Manafe3 (F3): the holes of a built-up web are dimensioned from its edges at the end they are nearest
+    const wh = (end) => (spl ? holes.filter((h) => h.part === main && (h.c[0] < L / 2) === (end === 'start')).map((h) => h.c[2]) : []), ha = wh('start'), hb = wh('end');
+    if (ha.length) S.chainV(uniq([...a, ...ha]), Yf, X(ex[0]) - 7, X(0) - 1, -7, 'front'); else S.dimV(Yf(a[0]), Yf(a[1]), X(ex[0]) - 7, X(0) - 1, a[1] - a[0], 'front');
+    if (hb.length) S.chainV(uniq([...b, ...hb]), Yf, X(ex[1]) + 8, X(L) + 1, 7, 'front'); else S.dimV(Yf(b[0]), Yf(b[1]), X(ex[1]) + 8, X(L) + 1, b[1] - b[0], 'front');
+    S.dimV(Yf(ev[0]), Yf(ev[1]), X(ex[1]) + (hb.length ? 22 : 15), X(ex[1]) + 1, ev[1] - ev[0], 'front');
   } else {
     const vsFront = uniq([ev[0], ev[1], ...holes.filter((h) => Math.abs(h.a[1]) > 0.99).map((h) => h.c[2]), ...boxes.flatMap((b) => { const v = b.pts.map((q) => q[2]); return [Math.min(...v), Math.max(...v)]; })]);
     S.chainV(vsFront, Yf, X(ex[1]) + 8, X(ex[1]) + 1, 7, 'front');
@@ -828,15 +846,52 @@ export function assemblySheet(built, marks, row, i) {
   const underFlange = (b) => flangeUnder !== null && Math.max(...b.pts.map((q) => q[2])) <= flangeUnder + 0.01;
   for (const b of boxes) { const q = projBox(b, 0, 1, X, Yt); drawHidden(S, q, STYLE.outline, true, underFlange(b) ? topOcc : [], STYLE.hidden); S.region('part:' + b.part.id, q); }
   drawHoles(S, holes, 0, 1, 2, X, Yt, 1 / nu);
-  const usTop = uniq([eu[0], eu[1], ...holes.filter((h) => Math.abs(h.a[2]) > 0.99 && h.part === main).map((h) => h.c[1])]);
+  const usTop = uniq([eu[0], eu[1], ...holes.filter((h) => Math.abs(h.a[2]) > (spl ? 0.9 : 0.99) && (h.part === main || (spl && h.part.length > L / 2))).map((h) => h.c[1])]);
   S.chainV(usTop, Yt, X(ex[1]) + 8, X(ex[1]) + 1, 7, 'top');
+  if (spl) {   // Manafe3 (F3): the holes along the member, a chain of their own: the flanges' (seen here) and the web's
+    const xh = holes.filter((h) => Math.abs(h.a[0]) < 0.5 && (h.part === main || h.part.length > L / 2)).map((h) => h.c[0]);
+    if (xh.length) S.chainH(uniq([0, L, ...xh]), X, Yt(eu[0]) - 8, Yt(eu[0]) - 1, -7, 'top');
+  }
   S.T(t('sheet.view.top') + (nu === nx ? '' : '  ' + t('sheet.view.width', { scale: ratio(nu) })), X0, Yt(eu[1]) + 2, 2.4, { bold: true });
+
+  // ---- Manafe3 (F3): the enlarged ends ----
+  det.rows.forEach((w, i) => {
+    const ox = X0 + i * det.wide + 22, dx = (x) => ox + (x - w.x0) / w.n, vm = (w.v0 + w.v1) / 2, ym = (det.y0 + det.y1) / 2 - 1, dv = (v) => ym + (v - vm) / w.n;
+    const line = (loop, st) => loop.forEach((a, j) => { const c = clipSeg(a, loop[(j + 1) % loop.length], w); if (c) S.P(c.map((q) => [dx(q[0]), dv(q[1])]), st); });
+    line(splPts, STYLE.outline);
+    const at = boxes.filter((b) => { const v = b.pts.map((q) => q[0]); return Math.max(...v) >= w.x0 && Math.min(...v) <= w.x1; });
+    for (const b of at) line(hull(b.pts.map((q) => [q[0], q[2]])), STYLE.outline);
+    drawHoles(S, holes.filter((h) => h.c[0] >= w.x0 && h.c[0] <= w.x1), 0, 2, 1, dx, dv, 1 / w.n);
+    const cut = w.end === 'start' ? w.x1 : w.x0;   // the break: a thin chain line across the member
+    S.P([[dx(cut), dv(w.v0) - 3], [dx(cut), dv(w.v1) + 3]], STYLE.center);
+    const web = endSpan(w.end), mid = (dx(w.x0) + dx(w.x1)) / 2, own = at.filter((b) => inWindow(b, w)), spots = [];
+    for (const b of own) {   // marks: plates on both sides of the web share one
+      const q = hull(b.pts.map((r) => [dx(r[0]), dv(r[2])])), top = Math.max(...q.map((r) => r[1])), x = q.filter((r) => r[1] > top - 0.6).reduce((s, r, _, l) => s + r[0] / l.length, 0);
+      const same = spots.find((r) => Math.abs(r.x - x) < 1 && Math.abs(r.top - top) < 1);
+      if (!same) spots.push({ x, top, marks: [b.mark] }); else if (!same.marks.includes(b.mark)) same.marks.push(b.mark);
+    }
+    for (const q of spots.sort((a, b) => a.x - b.x)) S.marksAt(q.marks, { x: q.x, top: q.top, y: Math.max(q.top, dv(w.v1) + 1), side: 0 });
+    const done = [];
+    for (const r of G.welds) {
+      const b = own.find((bx) => r.between.includes(bx.part.id));
+      if (!b) continue;
+      const vs = b.pts.map((q) => q[2]), xs = b.pts.map((q) => q[0]), edge = Math.min(...xs) >= L - 0.5 ? Math.min(...xs) : Math.max(...xs) <= 0.5 ? Math.max(...xs) : (Math.min(...xs) + Math.max(...xs)) / 2;
+      const p0 = weldPlace(r, b, web, w.end) || [edge, Math.min(...vs) > web[1] - 1 ? Math.min(...vs) : Math.min(Math.max(...vs), web[1])], tip = [dx(p0[0]), dv(p0[1])];
+      const key = [r.size, r.kind, !!r.both, !!r.allRound].join('|');
+      if (done.some((q) => q.key === key && Math.hypot(q.tip[0] - tip[0], q.tip[1] - tip[1]) < 1.5)) continue;
+      done.push({ key, tip });
+      S.weldSymbol(tip, r.size, { allAround: !!r.allRound, dir: tip[0] <= mid ? 1 : -1, both: !!r.both, site: !!r.site, cjp: r.kind === 'cjp' });
+    }
+    const st = uniq([w.end === 'start' ? 0 : L, ...(w.end === 'start' ? [w.x0] : [w.x1]), ...buStations(own, L), ...splPts.map((q) => q[0]).filter((x) => x > w.x0 && x < w.x1)], 2);
+    S.chainH(st, dx, dv(w.v0) - 9, dv(w.v0) - 1, -7, 'detail');
+    S.T((w.end === 'start' ? 'Detail at the start (x = 0)  ' : `Detail at the end (x = ${fmt(L)})  `) + ratio(w.n), ox, det.y1 + 1, 2.6, { bold: true });   // i18n-ignore: Manafe3 words
+  });
 
   // ---- end views: one per end that carries plates (or one section view) ----
   const ends = [];
   const half = L / 2;
   const long = (b) => face && Math.max(...b.pts.map((q) => q[0])) - Math.min(...b.pts.map((q) => q[0])) > L / 2;   // a flange shows at both ends
-  const at = (end) => boxes.filter((b) => long(b) || (end === 'start' ? b.center[0] < half : b.center[0] >= half));
+  const at = (end) => boxes.filter((b) => (!spl || long(b) || b.pts.some((q) => (end === 'start' ? q[0] : L - q[0]) < 1000)) && (long(b) || (end === 'start' ? b.center[0] < half : b.center[0] >= half)));   // Manafe3 (F3): a built-up member's end view shows its last metre
   if (at('start').length) ends.push('start');
   if (at('end').length) ends.push('end');
   if (!ends.length) ends.push('section');
@@ -856,6 +911,7 @@ export function assemblySheet(built, marks, row, i) {
     const cx = W - 58 * SHEET.k, cy = slots[k];
     const U = (u) => cx + (u - (ux0 + ux1) / 2) / ne, V = (v) => cy + (v - (vy0 + vy1) / 2) / ne;
     for (const loop of sec.loops) S.P(loop.map(([u, v]) => [U(mir * u), V(v)]), { ...STYLE.outline, closed: true });
+    if (spl) for (const b of bx) if (b.part.outline?.inner && Math.abs(dot(b.part.frame.u, main.frame.x)) < 0.2) for (const loop of worldLoops(b.part, 0, 3).slice(1)) S.P(loop.map((w) => { const q = toLocal(main.frame, w, main.voff); return [U(mir * q.u), V(q.v)]; }), { ...STYLE.outline, closed: true });   // Manafe3 (F3): a clip's slots
     for (const b of bx) {
       const q = hull(atEnd(b).map((r) => [U(mir * r[1]), V(r[2])]));
       S.P(q, { ...STYLE.thick, closed: true });
@@ -865,7 +921,7 @@ export function assemblySheet(built, marks, row, i) {
     S.chainH(uniq([ux0, ux1, ...seen.map((h) => mir * h.c[1])]), U, V(vy0) - 7, V(vy0) - 1, -6.5, 'end');
     S.chainV(uniq([vy0, vy1, ...seen.map((h) => h.c[2])]), V, U(ux0) - 7, U(ux0) - 1, -6.5, 'end');
     const name = end === 'section' ? t('sheet.view.section') : end === 'start' ? t('sheet.view.end-start') : t('sheet.view.end-end', { x: fmt(L) });
-    S.T(name + '  ' + ratio(ne), cx, V(vy1) + 4, 2.3, { bold: true, align: 'center' });
+    S.T(name + '  ' + ratio(ne), cx, V(vy1) + (spl ? 9 : 4), 2.3, { bold: true, align: 'center' });
   });
 
   // ---- part list, loose bolts, welds ----
@@ -914,7 +970,7 @@ export function assemblySheet(built, marks, row, i) {
   // holes per part, said once per part mark
   const perPart = new Map();
   for (const h of holes) { const k = h.part.id + '|' + h.d; perPart.set(k, (perPart.get(k) || 0) + 1); }
-  for (const note of new Set([...perPart].map(([k, n]) => { const [id, d] = k.split('|'); return t(id === main.id ? 'sheet.holes' : 'sheet.holes.each', { n, d, mark: marks.partMark.get(id) }); }))) notes.push(note);
+  for (const note of new Set([...perPart].map(([k, n]) => { const [id, d] = k.split('|'); return t(id === main.id ? 'sheet.holes' : 'sheet.holes.each', { n, d: +Number(d).toFixed(1), mark: marks.partMark.get(id) }); }))) notes.push(note);
   notes.push(...assemblyNotes([main, ...G.subs].map((q) => ({ part: q, mark: marks.partMark.get(q.id) }))));   // FX.1153 / FX.1154
   notes.push(t('sheet.dims-from'));
   // above the title block (its top is at 52); what does not fit starts in a column of its own to the left, beside the part list
@@ -1390,7 +1446,7 @@ function revisionTable(S, log) {
 
 /** Manafe3 (F2 batch 1): the upstream assembly sheet of the column "Connection parts…" detailed, as a PREVIEW: stamped NOT FOR
  *  ISSUE (built-up assembly sheets proper are Phase 6; the web is drawn by its bounding box). */
-export const M3_PREVIEW_STAMP = 'PREVIEW - NOT FOR ISSUE (F2 batch 1: connection parts from the engine; welds and marks not yet)';
+export const M3_PREVIEW_STAMP = 'PREVIEW - NOT FOR ISSUE (connection parts and welds from the engine; its checks are not verified)';
 function m3Preview(sh) {
   if (!sh) return sh;
   sh.S.T(M3_PREVIEW_STAMP, 16, 14, 4, { bold: true });   // bottom left, clear of the heading and the part list   // i18n-ignore: Manafe3 words
@@ -1403,7 +1459,7 @@ function makeSet(state, built, marks, date, ptb = null, setPaper = DEFAULT_PAPER
   const ref = modelRef(state);
   const raw = [];
   // Manafe3 (field fix 19): each sheet on its own paper — chosen for it, else GA sheets on the GA paper (A1), else the set's
-  const on = (id, ga, make) => { CUR = id; usePaper(OPT.sheets[id]?.paper || (ga && OPT.gaPaper) || setPaper); const s = make(); if (s) { s.paper = SHEET.key; raw.push(s); } };
+  const on = (id, ga, make) => { CUR = id; usePaper(OPT.sheets[id]?.paper || (typeof ga === 'string' ? ga : ga && OPT.gaPaper) || setPaper); const s = make(); if (s) { s.paper = SHEET.key; raw.push(s); } };
   [...state.levels].sort((a, b) => a.z - b.z).forEach((lv, i) => on('plan:' + lv.name, true, () => planSheet(state, built, marks, lv, i)));
   for (const g of state.grids.y) on('elevation:y:' + g.label, true, () => elevationSheet(state, built, marks, g, 'y'));
   for (const g of state.grids.x) on('elevation:x:' + g.label, true, () => elevationSheet(state, built, marks, g, 'x'));
@@ -1411,11 +1467,11 @@ function makeSet(state, built, marks, date, ptb = null, setPaper = DEFAULT_PAPER
   // Manafe3 (0.16 merge): upstream's field connection detail sheets, on the set's paper
   { CUR = 'field'; usePaper(setPaper); for (const s of fieldSheets(state, built, marks)) { s.paper = SHEET.key; raw.push(s); } }
   const nGa = raw.length;
-  const builtUpLeftOut = [];   // Manafe3 (changed file): assembly drawings of built-up members come in Phase 6
-  const m3pv = new Set(Object.values(state.m3conn || {}).map((x) => x?.preview).filter(Boolean));   // Manafe3 (F2 batch 1): the connection-parts preview column (its mark: any instance of it)
+  const builtUpLeftOut = [];   // Manafe3 (changed file): the built-up members of a building without connection parts
+  const m3pv = new Set(Object.keys(state.m3conn || {}));   // Manafe3 (F3): the buildings with their connection parts: every built-up member's sheet, on A2 (A1 when longer than 9 m)
   for (const a of marks.assemblies) {
     const bu = built.byId.get(a.ids[0]);
-    if (bu?.builtUp && m3pv.size && a.ids.some((i) => m3pv.has(built.byId.get(i)?.member))) { on('assembly:' + a.mark, false, () => m3Preview(assemblySheet(built, marks, a))); continue; }   // Manafe3 (F2 batch 1)
+    if (bu?.builtUp && m3pv.has(buildingOfMember(state.members.find((q) => q.id === bu.member)))) { on('assembly:' + a.mark, bu.length > 9000 ? 'A1' : 'A2', () => m3Preview(assemblySheet(built, marks, a))); continue; }   // Manafe3 (F2 batch 1)
     if (bu?.builtUp) { builtUpLeftOut.push(a.mark); continue; }
     on('assembly:' + a.mark, false, () => assemblySheet(built, marks, a));
   }

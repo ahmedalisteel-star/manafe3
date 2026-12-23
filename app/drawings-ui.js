@@ -22,7 +22,7 @@ export function mountDrawings(ctx) {
 
   function makeDrawings(paper = ctx.settings.paper, titleBlock = null) {
     const set = drawingSet(ctx.model.state, ctx.built, ctx.marks, { date: (titleBlock?.use && titleBlock.date) || new Date().toISOString().slice(0, 10), paper, titleBlock, m3: ctx.model.state.m3drawings || {} });   // Manafe3: the set's drawing settings (field fixes 18, 19, 24)
-    if (set.builtUpLeftOut?.length) print('Assembly drawings of built-up members come in Phase 6; left out: ' + set.builtUpLeftOut.join(', ') + '.');   // Manafe3; i18n-ignore (English for now)
+    if (set.builtUpLeftOut?.length) print('Columns and rafters are drawn once PEB > Connection parts… is made; left out: ' + set.builtUpLeftOut.join(', ') + '.');   // Manafe3; i18n-ignore (English for now)
     return set;
   }
   /** The whole set as one PDF and its download: the drawings dialog's "all sheets" button, and the export set's entry (exportSet). */

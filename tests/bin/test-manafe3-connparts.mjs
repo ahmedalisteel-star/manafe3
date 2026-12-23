@@ -251,20 +251,21 @@ ok(!built.problems.some((p) => p.hard), 'no hard build problem', built.problems.
   const byHand = (eng.length * eng.width - 2 * 200) * eng.t * 7850e-9;   // the bevel is +-, so the mean = the mid-plane area
   ok(near(stb.weight, byHand, 0.01), '#6 STB1 weight = (L x b - 2 clips) x t x 7850 by hand', [stb.weight, byHand]);
 }
-// ---- 6. the preview sheet ---------------------------------------------------------------------------------------------------------
+// ---- 6. the built-up sheets (F3, 2026-12-23: all 19, was the preview of F2-CA alone; test-manafe3-f3-sheets.mjs reads them) ---------------------------------------------------------------------------------------------------------
 {
   const marks = markParts(built);
   const set = drawingSet(st, built, marks, { date: '2026-12-08' });
   const pv = set.sheets.filter((s) => / - PREVIEW, NOT FOR ISSUE$/.test(s.title));
-  ok(pv.length === 1 && pv[0].kind === 'assembly' && pv[0].items.some((it) => it.k === 'text' && it.s === M3_PREVIEW_STAMP), 'one preview assembly sheet (F2-CA), stamped NOT FOR ISSUE', set.sheets.map((s) => s.title).slice(-3));
-  ok(set.builtUpLeftOut.length > 0 && set.sheets.filter((s) => s.kind === 'assembly' && /PREVIEW/.test(s.title)).length === 1, 'every other built-up assembly still left out');
+  ok(pv.length === 19 && pv.every((s) => s.kind === 'assembly' && s.items.some((it) => it.k === 'text' && it.s === M3_PREVIEW_STAMP)), '19 built-up assembly sheets, each stamped NOT FOR ISSUE', set.sheets.map((s) => s.title).slice(-3));
+  ok(set.builtUpLeftOut.length === 0, 'no built-up assembly left out');
 }
+const f2ca = (set, marks) => set.sheets.find((s) => s.id === 'assembly:' + marks.asmMark.get(marks.asmOf.get(col.id + '.s1.web')));   // F2-CA's sheet
 // 0.16 merge (2026-12-23): the paint column and the notes block, read off the sheet the user gets (the title block with the job's fields)
 {
   const { paintArea } = await mod('report.js');
   (await mod('i18n.js')).init({ locale: 'en', strings: JSON.parse(fs.readFileSync(path.join(APP, 'lang/en.json'), 'utf8')) });   // the words as printed: note lengths and one note per hole size
   const marks = markParts(built);
-  const pv = drawingSet(st, built, marks, { date: '2026-12-08', m3: {} }).sheets.find((s) => /PREVIEW/.test(s.title));
+  const pv = f2ca(drawingSet(st, built, marks, { date: '2026-12-08', m3: {} }), marks);
   const texts = pv.items.filter((it) => it.k === 'text');
   ok(!texts.some((it) => /NaN|undefined/.test(it.s)), 'no NaN on the preview sheet (the paint column of a built-up web)', texts.filter((it) => /NaN|undefined/.test(it.s)).map((it) => it.s));
   ok(built.parts.every((q) => Number.isFinite(paintArea(q)) && paintArea(q) > 0), 'every part has a paint surface');
@@ -279,19 +280,9 @@ ok(!built.problems.some((p) => p.hard), 'no hard build problem', built.problems.
   const drilled = built.parts.find((q) => q.attachTo && q.member !== col.id && q.holes?.length && marks.partMark.get(q.id) && texts.some((it) => new RegExp('\\b' + marks.partMark.get(q.id) + '\\b').test(it.s) && it.h === 2.1));
   const same = built.parts.filter((q) => q.holes?.length && marks.partMark.get(q.id) === marks.partMark.get(drilled.id)), keep = same.map((q) => q.holes);   // every instance: the sheet draws the mark's first
   for (const q of same) q.holes = [...q.holes, ...Array.from({ length: 11 }, (_, k) => ({ ...q.holes[0], d: 30.5 + k }))];
-  const long = drawingSet(st, built, marks, { date: '2026-12-08', m3: {} }).sheets.find((s) => /PREVIEW/.test(s.title));
+  const long = f2ca(drawingSet(st, built, marks, { date: '2026-12-08', m3: {} }), marks);
   same.forEach((q, i) => { q.holes = keep[i]; });
   ok(lines(long).length >= 14 && low(pv).length === 0 && low(long).length === 0, 'the notes stay above the title block, 7 or 18 of them', [lines(pv).length, lines(long).length, low(long).map((it) => [it.s, it.y]).slice(0, 4)]);
-}
-// the preview column need not be its mark's first instance (the UI smoke 2026-12-08: C8's first instance was m1, not F2-CA)
-{
-  const marks = markParts(built), row = marks.assemblies.find((a) => a.ids.includes(col.id + '.s1.web'));
-  const other = row.ids.map((i) => built.byId.get(i)?.member).find((mm) => mm && mm !== col.id && st.members.find((x) => x.id === mm)?.m3role === 'column');
-  if (other) {
-    const st2 = { ...st, m3conn: { B1: { ...st.m3conn.B1, preview: other } } };
-    const set2 = drawingSet(st2, built, marks, { date: '2026-12-08' });
-    ok(set2.sheets.filter((s) => /PREVIEW/.test(s.title)).length === 1, 'the preview sheet is found through any instance of the mark');
-  } else ok(row.ids.length > 0, 'F2-CA has its own mark (no second instance to try)');
 }
 // ---- 6b. F2 batch 2 (2), option (a) (user 2026-12-16): ridge and splice end plates ----------------------------------------------
 // By hand (building1-sized rafter BU 300-475x6 200x10, slope 1:10, splice at 2 400 along the member line, end plates PL18x250):

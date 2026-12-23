@@ -22,9 +22,9 @@ export function mountConnParts({ model, edit, print }) {
       let sum = null;
       if (!edit('Connection parts (F2)', (tx) => { sum = applyConnections(tx, res); })) { btn.dataset.m3State = 'error'; return; }
       btn.dataset.m3State = 'done';
-      print(`Connection parts (${sum.building}): ${sum.bases} base plates, ${sum.plates} knee plates, ${sum.holes} holes, ${sum.bolts} bolts`
+      print(`Connection parts (${sum.building}): ${sum.bases} base plates, ${sum.plates} connection plates, ${sum.holes} holes, ${sum.bolts} bolts`
         + (sum.basesSkipped.length ? `; base plates kept as they were: ${sum.basesSkipped.length}` : '') + (sum.missing.length ? `; not in the model: ${sum.missing.join(', ')}` : '')
-        + (sum.preview ? `. Preview: the assembly sheet of ${sum.preview} in Drawings.` : '.') + ' ' + BANNER);
+        + '. Drawings now has an assembly sheet for every column and rafter.' + ' ' + BANNER);
     } catch (e) { btn.dataset.m3State = 'error'; print('Connection parts: ' + e.message); }
     finally { busy = false; }
   });

@@ -27,6 +27,9 @@ export const PLATE_ROLES = new Set(['cleat', 'cap_plate', 'knee_cap', 'knee_stif
 export const EDGE_ROLES = new Set(['knee_stiffener', 'knee_diagonal', 'wc_stiffener']);
 /** Plates whose foot is their start end (welded on that edge): a cleat, and the flange-brace clip (N6, 2026-12-23). */
 export const FOOT_ROLES = new Set(['cleat', 'brace_clip', 'wc_clip']);   // D7: + the wind-column top clip
+/** What each generated plate is called on the drawings (F3). */
+export const ROLE_WORDS = { cleat: 'cleat', cap_plate: 'cap plate', knee_cap: 'knee cap plate', knee_stiffener: 'knee stiffener', knee_diagonal: 'knee diagonal stiffener', end_plate: 'end plate',
+  brace_clip: 'flange-brace clip', wc_clip: 'wind-column clip', wc_stiffener: 'rafter web stiffener' };
 const RAFTER_ROLES = new Set(['rafter', 'end_rafter']);
 const ROD_REACH = 600;   // mm: a roof-rod end this close to a rafter's line is on that rafter
 
@@ -50,6 +53,7 @@ export function f1Flags(state, byId) {
       const part = byId.get(m.id);
       if (!part) continue;
       setFlag(part, 'm3na', !part.attachTo);
+      part.m3what = ROLE_WORDS[m.m3role];
       setFlag(part, 'm3nd', m.m3role === 'cap_plate' || !!m.m3nd);
       setFlag(part, 'm3wct', m.m3role === 'wc_clip');   // D7: the sliding wind-column top
       setFlag(part, 'm3long', m.m3role === 'cleat' && !!m.m3nd);
