@@ -78,13 +78,13 @@ const m1 = load(RES);
   const { v } = vals(m1, { clashes: true });
   // N6 (2026-12-23): + 128 frame-end clips (3 part marks: 100 on frames, 2 x 14 on wind columns), the braces cut back to them
   // (new brace lengths: + 6 part marks), the hosts' assemblies with their clips (+ 10 assembly marks, assemblies unchanged)
-  ok(v.partMarks === 86 && v.asmMarks === 84 && v.assemblies === 460 && v.kg === 21461.056 && v.clips === 128, 'building1: 86 part marks (77 + N6), 84 assembly marks (74 + N6), 460 assemblies, 21 461.056 kg, 128 clips welded in', v);
+  ok(v.partMarks === 86 && v.asmMarks === 84 && v.assemblies === 460 && v.kg === 21438.814 && v.clips === 128, 'building1: 86 part marks (77 + N6), 84 assembly marks (74 + N6), 460 assemblies, 21 438.814 kg, 128 clips welded in', v);
   ok(v.clashes === 72 && v.shown === 0, 'building1: 72 clashes, 0 shown (N6: was 378, 0 - every brace x frame and brace x brace clash gone)', v);
   ok(v.attached === 170 && v.loose === 26 && v.caps === 6 && v.problems === 0, 'building1: 170 cleats attached, 26 loose, 6 cap plates attached, no problem', v);
   const a = vals(load(APX), { clashes: true }).v;
   // item 24 (2026-12-23), old -> new: the top gable row 6250 -> 6200 is 13 -> 14 m long on each end wall: 2 m x 5.6 kg/m = + 11.2 kg
   // (17 012.184 before); 82 clashes (6 shown) -> 71 (2): the row's flange no longer passes through the cap plates
-  ok(a.partMarks === 85 && a.asmMarks === 81 && a.assemblies === 478 && a.kg === 17023.389 && a.clashes === 71 && a.shown === 2, 'apex: 85 / 81, 478 assemblies, 17 023.389 kg, 71 clashes (2 shown)', a);
+  ok(a.partMarks === 85 && a.asmMarks === 81 && a.assemblies === 478 && a.kg === 17004.565 && a.clashes === 71 && a.shown === 2, 'apex: 85 / 81, 478 assemblies, 17 004.565 kg, 71 clashes (2 shown)', a);
   ok(a.attached === 170 && a.loose === 26 && a.caps === 6 && a.problems === 0, 'apex: 170 / 26 cleats, 6 cap plates, no problem', a);
 }
 
@@ -125,7 +125,9 @@ for (const [name, res] of [['building1', RES], ['apex', APX]]) {
   ok(pl12.length === 24 && w.every((p) => Math.abs(p.length - 180) < 0.01), '24 PL12x100 cleats, each 180 long', [pl12.length, w.map((p) => p.length).slice(0, 3)]);
   // items 20 / 18: + the flange braces' 3 101.9 mm more L50x5 (engine fixture lengths, 103 423.4 -> 106 525.3) at 3.72875 kg/m
   // N6 (2026-12-23): + 128 clips 8 x 60 x 100 (0.3768 kg each) - the 7 163.91 mm cut off the braces (engine fixture lengths) at 3.72875 kg/m
-  ok(Math.abs(21414.407 + 24 * 4 * 100 * 180 * 7.85e-6 + 3.1019 * 3.72875 + 128 * 8 * 60 * 100 * 7.85e-6 - 7.16391 * 3.72875 - vals(m1).v.kg) < 0.002, 'weight: 21 439.537 + 128 × 0.3768 - 7.16391 m × 3.72875 kg = 21 461.055 ≈ 21 461.056', vals(m1).v.kg);
+  // item 19 (2026-12-23): the gable girts 16 x 210 mm shorter (corners), at the door 6 girts x 75, 2 jambs x 75 and the header 10 mm: - 3.97 m of
+  // 200x65x20x2 at 5.60254 kg/m by hand (centreline 198 + 2 x 63 + 2 x 19 - 4 x 0.4292 x 3 = 356.85 mm, x 2 x 7.85e-3); was 21 461.056
+  ok(Math.abs(21414.407 + 24 * 4 * 100 * 180 * 7.85e-6 + 3.1019 * 3.72875 + 128 * 8 * 60 * 100 * 7.85e-6 - 7.16391 * 3.72875 - 3.97 * 5.60254 - vals(m1).v.kg) < 0.002, 'weight: 21 439.537 + 128 × 0.3768 - 7.16391 m × 3.72875 - 3.97 m × 5.60254 kg = 21 438.813 ≈ 21 438.814', vals(m1).v.kg);
 }
 
 // ---- 4. save and open; an old file ---------------------------------------------------------------------------------------------

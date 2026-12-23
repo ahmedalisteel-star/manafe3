@@ -464,7 +464,8 @@ def test_the_no_host_note_changes_no_result_and_reaches_design(made):
         assert NO_HOST_NOTE not in r0.get("notes", []), "test-only host; the real cleats have no host, item 28"
         assert {k: v for k, v in r.items() if k != "notes"} == {k: v for k, v in r0.items() if k != "notes"}
     assert {r["id"]: round(r["ratio"], 4) for r in recs if r["id"] in ("RA0-1", "RA0-2", "GF1")} == {
-        "RA0-1": 0.595, "RA0-2": 0.5098, "GF1": 0.6141}                  # no door here (0.5097 with building 1's)
+        "RA0-1": 0.595, "RA0-2": 0.5098, "GF1": 0.619}                   # no door here (0.5097 with building 1's); GF1 was 0.6141 until
+    # 2026-12-23 (item 19: the corner pieces run 115 past the corner support, 325 before, so a shorter end cantilever relieves the row less)
     # Design…: each piece of those rows (8 eave struts + 8 gable rows × 4 pieces) and each calc sheet; the row's name is in it
     part = lambda c: {"wind_columns": [], "end_rafters": [], "bracing": [], "cold_formed": c}
     drows, calc = secondary_rows(part(cf), None, out)

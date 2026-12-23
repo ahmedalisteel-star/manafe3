@@ -12,11 +12,11 @@ End rafter + wind columns at the first frame (x = 0):
     cap plate over y 6 000: PL10x190 (150 + 40), x −145 → 211 (the column −125 … −125 + 316, + 20 each side), mid-plane 5 along
       the roof normal (−0.0995037, 0.9950372): y 5 999.502, z 6 168.810
     end rafters: (0, 0, 6 000) → apex (0, 12 000, 7 200), line 12 059.851 > 12 m → 2 segments of 12 059.8507 / 2 = 6 029.925; plumb cuts 0.1
-    gable girts at x = −125 (rotation 270, out of the building): rows 1 250 … 5 000 full width −200 → 24 200, and 6 250
+    gable girts at x = −125 (rotation 270, out of the building): rows 1 250 … 5 000 full width 10 → 23 990 (2026-12-23: 10 short of the side girts; −200 → 24 200 before), and 6 250
       above the eave where 6 000 + 0.1·min(y, 24 000 − y) ≥ 6 550 → y 5 500 … 18 500
       full row, supports 125 / 6 000 / 12 000 / 18 000 / 23 875 (spacings 5 875, 6 000, 6 000, 5 875), laps 10 %:
-        piece 1 −200 → 6 600 (6 800); piece 2 6 000 − 587.5 = 5 412.5 → 12 600 (7 187.5); piece 4 17 400 → 24 200 (6 800)
-        piece 1 holes from its start: 125 + 200 = 325, 5 412.5 + 40 + 200 = 5 652.5, 6 200, 6 600 − 40 + 200 = 6 760
+        piece 1 10 → 6 600 (6 590); piece 2 6 000 − 587.5 = 5 412.5 → 12 600 (7 187.5); piece 4 17 400 → 23 990 (6 590)
+        piece 1 holes from its start: 125 − 10 = 115, 5 412.5 + 40 − 10 = 5 442.5, 5 990, 6 600 − 40 − 10 = 6 550
       row 6 250: supports 6 000, 12 000, 18 000 → 5 500 → 12 600 (7 100), 11 400 → 18 500 (7 100)
       18 pieces in all
 Main frame at the first frame: interior wind columns only (6 000, 12 000, 18 000), under the main rafter (constant 424 there:
@@ -61,9 +61,9 @@ def test_gable_girts():
     g = end_wall("rafter", "first", 24000, 6000, 0.1, 0.0, Z)["girts"]
     assert len(g) == 18 and all(x["start"][0] == -125 and x["rotation"] == 270 for x in g)
     row1 = [x for x in g if x["z"] == 1250]
-    assert [x["length"] for x in row1] == [6800, 7187.5, 7187.5, 6800]
-    assert row1[0]["start"][1] == -200 and row1[-1]["end"][1] == 24200
-    assert sorted({h["x"] for h in row1[0]["holes"]}) == [325, 5652.5, 6200, 6760]
+    assert [x["length"] for x in row1] == [6590, 7187.5, 7187.5, 6590]
+    assert row1[0]["start"][1] == 10 and row1[-1]["end"][1] == 23990
+    assert sorted({h["x"] for h in row1[0]["holes"]}) == [115, 5442.5, 5990, 6550]
     top = [x for x in g if x["z"] == 6250]
     assert [(x["start"][1], x["end"][1]) for x in top] == [(5500, 12600), (11400, 18500)]
 

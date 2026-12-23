@@ -1298,3 +1298,34 @@ attached part. A size the engine does not have prints BLANK, never a number.
 Tests: `engine/tests/test_wc_top.py`, `tests/bin/test-manafe3-wctops-welds.mjs` (hand values, negative controls).
 Not closed: the joint checks are not verified by a second source; the washers and clips of the flange braces stay NOT DESIGNED;
 a new Size run may pick a lighter girt (HANDOVER item 25), not run.
+
+## 16. Item 19: the clash check, and the girts and door framing it caught (2026-12-23, cloud session)
+
+**The check.** The dense pass for thin steel is on in the app. Two rules stop its false clashes: a point inside a part's own hole is not
+steel (sag rods), and two generated purlin or girt pieces that lap on one line are counted as laps (110 on apex), not as clashes. Negative
+controls: a rod 20 mm off its hole, a hole smaller than the rod, a piece twice, a piece within another, a line 10 mm off, a member drawn by
+hand, a header: each is still a clash.
+
+**What it caught** (thin pass, before the trims: sized 97, apex 87, building1 98 clashes; now 81 / 71 / 72, the counts of the old check):
+gable girts through the side girts at the four corners (16 pieces), and on building1 the girts and the header into the door jambs (10).
+
+**The trims** (detailing choices by Claude):
+
+| | old | new |
+|---|---|---|
+| gable girt at a corner, rows at or under the eave | runs to y -200 / span + 200 | stops at y 10 / span - 10, 10 clear of the side girts (16 pieces, 210 shorter each) |
+| its first hole from its end | 325 | 115 |
+| door 4 000 wide, clear between the jambs | 3 935 | 4 000 |
+| jamb line from the opening's edge (C200x65) | 0 | 32.5 outside, web to the opening |
+| girts at the door | to the opening's edge | 10 short of the jamb's flanges (75 shorter each) |
+| jamb top / foot at a girt row | on the row's line | 10 short of the girt's flange (4 925, was 5 000) |
+| header 4 000 long, line on the head | 4 000, z 4 000 | 3 990, z 4 032.5 (its web on the head) |
+| header, sill on wall B | depth into the building | depth out, like the girts |
+| weight building1 / apex / post-and-beam | 21 461.056 / 17 023.389 / 20 272.079 kg | 21 438.814 / 17 004.565 / 20 249.837 kg |
+| ratio of gable rows 1 to 3 / row 4, test building | 0.6235 / 0.611 | 0.6279 / 0.6153 (pass; every other cold-formed ratio unchanged) |
+
+The weights are checked by hand (3.97 m, apex 3.36 m, of 200x65x20x2 at 5.6025 kg/m from its developed width 356.85 mm).
+
+**Not closed:** the corner clip between a gable girt and the side girts, and the clips of the jambs, header and sill, are still not modelled
+(item 28 for the corner). The clashes left are rods crossing each other (20), rods through webs (48, item 13), rod ends at the knee and base
+plate (12, only with connection parts), and one 5.0 mm flange brace on the rafter's flange tip at the lowered top gable row (not resolved).

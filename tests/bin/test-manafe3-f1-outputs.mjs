@@ -63,7 +63,9 @@ const M = {};
 // N6 (2026-12-23): + the flange-brace clips (3 part marks, sorted first: the cleat marks move up 3) and the braces cut back to
 // them; weights + 0.3768 kg a clip - the cut L50x5 at 3.72875 kg/m (building1: + 128 x 0.3768 - 7.16391 x 3.72875 = + 21.518).
 // Was 77 / 74, 21 439.538; 75 / 68, 16 983.987; 85 / 76, 20 253.36.
-for (const [name, want] of [['building1', [86, 84, 'p5 x6 NA, p6 x142, p7 x20 NA', 21461.056]], ['apex', [85, 81, 'p4 x6 NA, p5 x146, p6 x20 NA', 17023.389]], ['post-and-beam', [94, 82, 'p4 x6 NA, p5 x142, p6 x24 NA', 20272.079]]]) {
+// item 19 (2026-12-23): girts, jambs and header stop clear of each other: - 3.97 m (apex, no door: - 3.36 m) of 200x65x20x2 at 5.60254 kg/m by
+// hand = - 22.242 / - 18.825. Was 21 461.056; 17 023.389; 20 272.079.
+for (const [name, want] of [['building1', [86, 84, 'p5 x6 NA, p6 x142, p7 x20 NA', 21438.814]], ['apex', [85, 81, 'p4 x6 NA, p5 x146, p6 x20 NA', 17004.565]], ['post-and-beam', [94, 82, 'p4 x6 NA, p5 x142, p6 x24 NA', 20249.837]]]) {
   const m = load(RES[name]), r = all(m);
   M[name] = { m, ...r };
   ok(r.k.parts.length === want[0] && r.k.assemblies.length === want[1], `${name}: ${want[0]} part marks, ${want[1]} assembly marks`, [r.k.parts.length, r.k.assemblies.length]);

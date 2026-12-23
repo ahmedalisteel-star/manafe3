@@ -59,10 +59,32 @@ const sheet2 = part('sheet2', 'PL2x200', [400, -100, 0], [600, 100, 0], 90);
 const c2 = run([sheet, sheet2]).clashes;
 ok(c2.length === 1 && Math.abs(c2[0].depth - 2) <= 0.2, 'two 2 mm sheets crossing: a clash, depth 2', c2);
 
-// the pass is opt-in (off in the app until the user approves it): without `thin` the old coarse result comes back
-const off = [];
-for (let k = 0; k <= 60; k++) off.push(clashCheck({ connections: [], footings: [] }, { parts: [sheet, leg(500 + k * 0.5)], bolts: [] }, { tol: 1 }).clashes.length);
-ok(off.filter((n) => n === 0).length === thin.length, 'negative control: without thin: true the dense-only alignments are missed again (the app default today)', off);
+// the pass is on by default since 2026-12-23; without it the old coarse result comes back
+const off = [], dflt = [];
+const alone = (parts, o) => clashCheck({ connections: [], footings: [] }, { parts, bolts: [] }, { tol: 1, ...o }).clashes.length;
+for (let k = 0; k <= 60; k++) { off.push(alone([sheet, leg(500 + k * 0.5)], { thin: false })); dflt.push(alone([sheet, leg(500 + k * 0.5)], {})); }
+ok(off.filter((n) => n === 0).length === thin.length, 'negative control: with thin: false the dense-only alignments are missed again', off);
+ok(dflt.every((n) => n === 1), 'the default finds all 61', dflt);
+
+// item 19 (2026-12-23), rule 1: a point in a part's own hole is not steel. A 10 mm rod square through the 2 mm web, 14 mm hole on it
+const holed = (x, d) => ({ ...sheet, holes: [{ x, y: 0, face: 'plate', d }] });
+const rod = part('rod', 'RD10', [500, -100, 0], [500, 100, 0]);
+ok(run([sheet, rod]).clashes.length === 1, 'a rod through a web with no hole: a clash');
+ok(run([holed(500, 14), rod]).clashes.length === 0, 'the same through its 14 mm hole: none', run([holed(500, 14), rod]).clashes);
+ok(run([holed(520, 14), rod]).clashes.length === 1, 'negative control: the hole 20 mm off the rod: a clash');
+ok(run([holed(500, 7), rod]).clashes.length === 1, 'negative control: a 7 mm hole for a 10 mm rod: a clash');
+
+// rule 2: two generated Z pieces of one line, overlapping at the lap, are a lap and not a clash
+const Z = 'Z200x65x20x2.0';
+const zs = (x0, x1, z0, z1, { y = 0, role = 'purlin', gen = true } = {}) => clashCheck({ connections: [], footings: [], members: ['a', 'b'].map((id) => ({ id, gen, m3role: role })) },
+  { parts: [part('a', Z, [x0, 0, 0], [x1, 0, 0], 90), part('b', Z, [z0, y, 0], [z1, y, 0], 90)], bolts: [] }, { tol: 1 });
+const n = (r) => [r.clashes.length, r.laps.length].join(' / ');
+ok(n(zs(0, 6600, 5400, 12600)) === '0 / 1', 'a 1 200 lap of two purlins: no clash, 1 lap', n(zs(0, 6600, 5400, 12600)));
+ok(n(zs(0, 6600, 0, 6600)) === '1 / 0', 'negative control: the same piece twice: a clash', n(zs(0, 6600, 0, 6600)));
+ok(n(zs(0, 6600, 1000, 3000)) === '1 / 0', 'negative control: one piece within the other: a clash', n(zs(0, 6600, 1000, 3000)));
+ok(n(zs(0, 6600, 5400, 12600, { y: 10 })) === '1 / 0', 'negative control: the second line 10 mm off: a clash', n(zs(0, 6600, 5400, 12600, { y: 10 })));
+ok(n(zs(0, 6600, 5400, 12600, { gen: false })) === '1 / 0', 'negative control: drawn by hand, not generated: a clash', n(zs(0, 6600, 5400, 12600, { gen: false })));
+ok(n(zs(0, 6600, 5400, 12600, { role: 'header' })) === '1 / 0', 'negative control: not a purlin or girt: a clash', n(zs(0, 6600, 5400, 12600, { role: 'header' })));
 
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

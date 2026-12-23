@@ -57,6 +57,8 @@ section('1. NOT ATTACHED / NOT DESIGNED on assembly sheets');
 // p1 / p3 -> p4 / p6; 6 to 7 more sheets): re-measured. Was [66, 5f4f87f0712eb643] / 03a9cee2bac6; [64, 0a2fbb397f00baf8] /
 // a45e442ad6ea; [66, 975c3824f3c58dd4] / a2d567cad2eb (the fixtures of the bolts step: those values hold on them).
 const OLD = {
+  // item 19 (2026-12-23): the girts and the door framing trimmed in the fixtures; today's code on the fixtures before it still gives rest / P1:
+  // 226958eae1f2abda / e3f4840a9323, 4ca781c44f35404a / 644ba5029eb4, c2256c8274c7ef10 / 246ef67224d2 (checked)
   // F3 (2026-12-23): the first GA sheet's NOT DRAWN note says "make the connection parts first" (the only text changed on building1, checked):
   // rest was 19e94dc8e884805f, 49710afa2167f636, 209357bc01ee3ea1
   // item 24 (2026-12-23): the engine input has a new key (gable_top_row_clear), so the "Model ref" number in every title block is new; with
@@ -65,9 +67,9 @@ const OLD = {
   // DetailCraft 0.16.0 merge (2026-12-23): upstream's assembly-sheet changes (plate marks and weld symbols kept readable, notes
   // clear of the title block, paint surface in the part list) re-measured rest / P1: ea823e435707da0e / a080ab38310b,
   // 99be2bcb0770bb96 / 4315b67107fb, 8294e3948f9d5b80 / 349ae91cba4b before (pre-merge code d736ca2a gives those, checked)
-  'building1.json': { rest: [72, '226958eae1f2abda'], P1: 'e3f4840a9323', P2: 'a9a6d54e376c', marks: ['p5', 'p7'] },
-  'building1-apex-result.json': { rest: [71, '4ca781c44f35404a'], P1: '644ba5029eb4', P2: '6555598eb1f2', marks: ['p4', 'p6'] },
-  'building1-post-beam.json': { rest: [72, 'c2256c8274c7ef10'], P1: '246ef67224d2', P2: 'eb43399d7779', marks: ['p4', 'p6'] },
+  'building1.json': { rest: [72, '9750ece518c627d9'], P1: '4d70ecaa5fc5', P2: 'a9a6d54e376c', marks: ['p5', 'p7'] },
+  'building1-apex-result.json': { rest: [71, '6c8b529eab6e32c8'], P1: 'bd5924ca7766', P2: '6555598eb1f2', marks: ['p4', 'p6'] },
+  'building1-post-beam.json': { rest: [72, '73b9bdd344b5facd'], P1: 'aee34091be3a', P2: 'eb43399d7779', marks: ['p4', 'p6'] },
 };
 const NA = 'NOT ATTACHED - needs detail (item 28)';
 for (const [name, o] of Object.entries(OLD)) {

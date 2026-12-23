@@ -147,9 +147,11 @@ def top_row_shift(zr: float, tops: list[float]) -> float:
     return TOP_ROW_DROP
 
 
+CORNER_GAP = 10.0           # gable girts to the side girts' inner face (the steel line), mm
+
+
 def gable_girts(kind, span, eave, slope, x_face, out_dir, ys, z, wall, girt, bolt, top_gap, end, tops=()) -> list[dict]:
     supports = sorted(ys) if kind == "rafter" else sorted([z.bf / 2, *ys, span - z.bf / 2])   # main frame: its columns too
-    side_line = 200.0                                    # the side-wall girts' depth: the girt line is −200 / span + 200
     g, d0 = gauge(girt), HOLE[bolt]
     rows = list(girt_heights(eave, wall))
     zz = rows[-1] + wall.spacing if rows else wall.first
@@ -161,7 +163,9 @@ def gable_girts(kind, span, eave, slope, x_face, out_dir, ys, z, wall, girt, bol
     out = []
     for i, zr in enumerate(rows):
         if zr <= eave - top_gap + 1e-9:
-            a, b = -side_line, span + side_line
+            # 2026-12-23 (item 19): they stop 10 mm short of the side girts, which run to the corner (they ran out to -200 and through them);
+            # the corner clip that ties the two is not modelled (open item 28)
+            a, b = CORNER_GAP, span - CORNER_GAP
         else:
             reach = (zr + top_gap - eave) / slope        # min(y, span − y) must be at least this
             a, b = reach, span - reach
@@ -169,7 +173,7 @@ def gable_girts(kind, span, eave, slope, x_face, out_dir, ys, z, wall, girt, bol
         if not sup:
             continue
         pieces = z_pieces(sup, 0.0, None) if len(sup) > 1 else [{"a": sup[0], "b": sup[0], "holes_l": [sup[0]]}]
-        pieces[0]["a"], pieces[-1]["b"] = a, b            # run out to the side-wall girt lines / the roof
+        pieces[0]["a"], pieces[-1]["b"] = a, b            # run out to the side girts / the roof
         for k, p in enumerate(pieces):
             out.append(dict(id=f"G{end[0].upper()}{i + 1}-{k + 1}", role="gable_girt", z=_r(zr), profile=girt,
                             start=[_r(x_face), _r(p["a"]), _r(zr)], end=[_r(x_face), _r(p["b"]), _r(zr)],
