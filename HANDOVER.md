@@ -20,6 +20,11 @@ Everything NOT FOR ISSUE: analysis only, no member design.
 
 ## Next task
 
+**IFC import of full buildings BUILT (2026-12-24, branch `claude/project-thread-g14a5f`, WAITING for the user's review, not
+in fast-track).** Tapered members, several solids, `IfcCsgSolid`, C / Z / L outlines and round bars are read; unread items
+are listed one by one. Test building: 135 → 561 of 561 elements, 47,420.7 → 72,902.6 kg. Record, weight comparison and limits:
+`docs/reports/ifc-import-solids.md`. Tests: `test-manafe3-ifc-solids.mjs`; app suite passed, engine suite not run (no engine change).
+
 **Phase 5 — connections. Plan APPROVED by the user (2026-11-10), below ("Phase 5 plan"). Steps 1 (joints and design
 forces), 2 and 2b (base plates, anchors, anchor reinforcement) and 3 (knee / ridge / splice end plates) done in the
 engine (2026-11-12); step 3 with its follow-ups APPROVED AS DONE by the user (2026-11-12); step 4 (flange-to-web

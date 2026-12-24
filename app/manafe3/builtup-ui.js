@@ -16,7 +16,8 @@
 import { GRADES, STRAIGHT, MIN_WEB_T, MIN_FLANGE_T, cleanBuiltUp, plateWeights, segmentPlates } from './builtup.js';
 
 const r1 = (v) => Math.round(v * 10) / 10;
-const copy = (bu) => ({ ...(bu.cuts ? { cuts: { ...bu.cuts } } : {}), segments: bu.segments.map((s) => ({ ...s, top: { ...s.top }, bot: { ...s.bot } })) });
+// a member read from a file (fileSizes) keeps its sizes' freedom and its end cuts through an edit
+const copy = (bu) => ({ ...(bu.cuts ? { cuts: { ...bu.cuts } } : {}), ...(bu.fileSizes ? { fileSizes: true, ...(bu.trim ? { trim: { ...bu.trim } } : {}), ...(bu.trimEnd ? { trimEnd: { ...bu.trimEnd } } : {}) } : {}), segments: bu.segments.map((s) => ({ ...s, top: { ...s.top }, bot: { ...s.bot } })) });
 
 export function builtUpFrom(p) {
   const I = p && p.kind === 'I';
@@ -128,7 +129,7 @@ export function builtUpBlock(m, { edit, marks, built }) {
       e.addEventListener('change', () => try1('Built-up ' + k, () => setField(m.bu, i, k, e.value)));
       return h('label', { style: cell, title }, k === 'grade' ? 'Grade' : 'Straight', e);
     };
-    grid.append(sel('grade', GRADES, 'Steel grade'), sel('straight', STRAIGHT, 'Which flange lies on the member line'));
+    grid.append(sel('grade', GRADES.includes(s.grade) ? GRADES : [s.grade, ...GRADES], 'Steel grade'), sel('straight', STRAIGHT, 'Which flange lies on the member line'));
     seg.append(grid);
     if (m.bu.segments.length > 1) seg.append(h('button', { type: 'button', class: 'btn-line btn-sm-dc', onclick: () => try1('Remove segment', () => removeSegment(m.bu, i, L)), text: 'Remove segment' }));
     box.append(seg);

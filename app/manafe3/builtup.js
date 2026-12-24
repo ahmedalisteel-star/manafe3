@@ -38,6 +38,10 @@
  *             after it starts b later - room for the two end plates
  *   bu.trimEnd = { by }      the LAST segment ends on its end cut moved back by `by` along the member (x = L − by + kEnd·v):
  *             the plumb ridge face moved back by the plate's thickness
+ *             with `k` (a cut read from an IFC): the face is x = L − by + k·v and the last segment's lines stay as they are,
+ *             as bu.trim does at the start
+ * bu.fileSizes = true: the sizes were read from another program's file (ifc-solids.js), so the shop minimums are not applied
+ *             and the grade may be any text; every other rule stays
  */
 
 export const MIN_WEB_T = 6;
@@ -50,17 +54,17 @@ const MAX_SEGMENTS = 20;
 
 const fmt = (v) => String(Number(Number(v).toFixed(2)));
 
-function plate(o, which, label) {
+function plate(o, which, label, asRead) {
   const b = Number(o?.b), t = Number(o?.t);
   if (!(b > 0 && b <= 2000)) throw new Error(`${label}: ${which} flange width must be 0 to 2000 mm`);
   if (!(t > 0 && t <= 200)) throw new Error(`${label}: ${which} flange thickness must be 0 to 200 mm`);
-  if (t < MIN_FLANGE_T) throw new Error(`${label}: ${which} flange ${fmt(t)} mm is under the shop minimum ${MIN_FLANGE_T} mm`);
+  if (t < MIN_FLANGE_T && !asRead) throw new Error(`${label}: ${which} flange ${fmt(t)} mm is under the shop minimum ${MIN_FLANGE_T} mm`);
   return { b, t };
 }
 
 /** A checked copy of a built-up section for a member line of length L (mm). Throws a plain message. */
 export function cleanBuiltUp(bu, L) {
-  const rows = bu?.segments;
+  const rows = bu?.segments, asRead = bu?.fileSizes === true;
   if (!Array.isArray(rows) || !rows.length) throw new Error('A built-up member needs at least one segment');
   if (rows.length > MAX_SEGMENTS) throw new Error(`A built-up member has at most ${MAX_SEGMENTS} segments`);
   const segs = rows.map((s, i) => {
@@ -69,11 +73,11 @@ export function cleanBuiltUp(bu, L) {
     const hwStart = n('hwStart'), hwEnd = n('hwEnd'), tw = n('tw');
     for (const [k, v] of [['web depth at the start', hwStart], ['web depth at the end', hwEnd]]) if (!(v > 0 && v <= 5000)) throw new Error(`${label}: ${k} must be 0 to 5000 mm`);
     if (!(tw > 0 && tw <= 100)) throw new Error(`${label}: web thickness must be 0 to 100 mm`);
-    if (tw < MIN_WEB_T) throw new Error(`${label}: web ${fmt(tw)} mm is under the shop minimum ${MIN_WEB_T} mm`);
-    const top = plate(s?.top, 'top', label), bot = plate(s?.bot, 'bottom', label);
+    if (tw < MIN_WEB_T && !asRead) throw new Error(`${label}: web ${fmt(tw)} mm is under the shop minimum ${MIN_WEB_T} mm`);
+    const top = plate(s?.top, 'top', label, asRead), bot = plate(s?.bot, 'bottom', label, asRead);
     if (top.b <= tw || bot.b <= tw) throw new Error(`${label}: the flanges must be wider than the web`);
-    const grade = String(s?.grade ?? 'S355');
-    if (!GRADES.includes(grade)) throw new Error(`${label}: grade ${grade} is not one of ${GRADES.join(', ')}`);
+    const grade = asRead ? String(s?.grade ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 30) || 'S355' : String(s?.grade ?? 'S355');
+    if (!asRead && !GRADES.includes(grade)) throw new Error(`${label}: grade ${grade} is not one of ${GRADES.join(', ')}`);
     const straight = String(s?.straight ?? 'top');
     if (!STRAIGHT.includes(straight)) throw new Error(`${label}: the straight flange must be top, bottom or centre`);
     const length = n('length');
@@ -106,6 +110,7 @@ export function cleanBuiltUp(bu, L) {
     : reach(s0, s0.hwStart, cuts.start) >= s0.length || reach(sN, sN.hwEnd, cuts.end) >= sN.length) throw new Error('The end cuts are too steep for the end segments');
   if (!cuts.endU) delete cuts.endU;
   const out = cuts.start || cuts.end || cuts.endU ? { segments: segs, cuts } : { segments: segs };
+  if (asRead) out.fileSizes = true;
   // F2 batch 1: the knee detail (header)
   const num = (v, lo, hi, what) => { const x = Number(v); if (!(Number.isFinite(x) && x >= lo && x <= hi)) throw new Error(`${what} must be ${lo} to ${hi}`); return x; };
   if (bu.top != null) {
@@ -127,7 +132,7 @@ export function cleanBuiltUp(bu, L) {
     });
     if (!out.gaps.length) delete out.gaps;
   }
-  if (bu.trimEnd != null) out.trimEnd = { by: num(bu.trimEnd.by, 0, 200, 'The end trim') };
+  if (bu.trimEnd != null) out.trimEnd = { by: num(bu.trimEnd.by, 0, 200, 'The end trim'), ...(bu.trimEnd.k != null ? { k: num(bu.trimEnd.k, -2, 2, 'The end trim slope') } : {}) };
   return out;
 }
 
@@ -157,7 +162,7 @@ export function segmentPlates(bu, L) {
   c.segments.forEach((s, index) => {
     const x1 = x0 + s.length;
     const gapAt = (x) => (c.gaps || []).find((g) => Math.abs(g.x - x) < 1e-3);   // F2 batch 2 (2): the end plate room
-    const g0 = index > 0 ? gapAt(x0) : null, g1 = index < n - 1 ? gapAt(x1) : null, by = index === n - 1 && c.trimEnd ? c.trimEnd.by : 0;
+    const g0 = index > 0 ? gapAt(x0) : null, g1 = index < n - 1 ? gapAt(x1) : null, by = index === n - 1 && c.trimEnd ? c.trimEnd.by : 0, kEnd = index === n - 1 ? c.trimEnd?.k : undefined;
     const at0 = (v) => (index === 0 ? x0 + ks * v : x0), at1 = (v) => (index === n - 1 ? x1 + ke * v : x1);   // member end cuts; splices square
     const a = levels(s, s.hwStart), b = levels(s, s.hwEnd);
     // F2 batch 1 (header): a line from its untrimmed start to its untrimmed end, ended on a face x = x0' + k v instead
@@ -167,7 +172,7 @@ export function segmentPlates(bu, L) {
       const P = [at0(v0), v0], Q = [at1(v1), v1];
       // F2 batch 2 (2): a gap or the ridge trim ends the untrimmed line on the moved face (a tapered flange keeps its line)
       const A = trim ? onFace(P, Q, c.trim.a, c.trim.k) : g0 ? onFace(P, Q, x0 + g0.b, 0) : P;
-      const B = top ? onFace(P, Q, x1 + (inner ? c.top.ext : -c.top.drop), ke) : g1 ? onFace(P, Q, x1 - g1.a, 0) : by ? onFace(P, Q, x1 - by, ke) : Q;
+      const B = top ? onFace(P, Q, x1 + (inner ? c.top.ext : -c.top.drop), ke) : g1 ? onFace(P, Q, x1 - g1.a, 0) : kEnd !== undefined ? onFace(P, Q, x1 - by, kEnd) : by ? onFace(P, Q, x1 - by, ke) : Q;
       return [A, B];
     };
     const flange = (o, side) => {
