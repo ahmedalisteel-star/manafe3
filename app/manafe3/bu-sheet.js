@@ -4,7 +4,26 @@
  *   webSpan      the web's lowest and highest point at an end, square to the member, just inside a sloped or stepped end cut
  *   buStations   where the parts sit along the member: one station a cleat or clip (its near face), both ends of a longer plate
  */
+import { shapedPlateProfile } from './builtup-parts.js';
 const END = 150, THIN = 30;
+
+/**
+ * A shipping piece whose web is in several plates (a shop joint with another web or flange thickness): the main part with the outline of all
+ * of them, for the views. subs: the assembly's other parts. → { main, webs: [web part…], joints: [[x, v low, v high]…] }; one web: as it is.
+ */
+export function wholeWeb(main, subs) {
+  const more = subs.filter((p) => p.builtUp && p.member === main.member && p.segment === main.segment && /\.web$/.test(p.id));
+  if (!more.length) return { main, webs: [], joints: [] };
+  const x0 = (p) => p.frame.x.reduce((s, q, k) => s + q * (p.frame.o[k] - main.frame.o[k]), 0);
+  const rows = [main, ...more].map((p) => p.profile.outline.map(([x, v]) => [x + x0(p), v])), last = rows.length - 1;
+  const pts = [...rows.flatMap((o, i) => (i < last ? o.slice(0, 2) : o.slice(0, -1))), ...rows.slice().reverse().flatMap((o, i) => (i ? [o[2], o[3]] : [o[o.length - 1]]))];
+  const L = Math.max(...pts.map((q) => q[0])), end = more[last - 1].end;
+  const profile = shapedPlateProfile(main.profile.t, pts, main.profile.name);
+  return { main: { ...main, profile, voff: (profile.vmin + profile.vmax) / 2, length: L, frame: { ...main.frame, len: L }, end }, webs: more,
+    joints: rows.slice(1).map((o) => [o[0][0], o[0][1], o[o.length - 1][1]]) };
+}
+/** A flange or web plate of the member itself (it runs along the piece, it is not a fitting). */
+export const alongPiece = (b, L) => !!b.part.builtUp || span(b, 0)[1] - span(b, 0)[0] > L / 2;
 
 /** pts: the web's outline [x, v]; L its length; end 'start' | 'end' → [lowest v, highest v]. */
 export function webSpan(pts, L, end) {
@@ -22,7 +41,7 @@ export function buStations(boxes, L) {
   const out = [];
   for (const b of boxes) {
     const xs = b.pts.map((q) => q[0]), a = Math.min(...xs), z = Math.max(...xs);
-    if (z - a > L / 2) continue;
+    if (z - a > L / 2 || b.part.builtUp) continue;
     out.push(a);
     if (z - a > THIN) out.push(z);
   }
@@ -43,7 +62,7 @@ export function endWindows(boxes, L, ext) {
     let far = 0;
     for (const b of boxes) {
       const [a, z] = span(b, 0);
-      if (z - a > L / 2 || SMALL.has(b.part.m3what)) continue;
+      if (z - a > L / 2 || b.part.builtUp || SMALL.has(b.part.m3what)) continue;
       const d = Math.max(dist(a), dist(z));
       if (d < 1200) far = Math.max(far, d, 1);   // an end plate outside the web counts too
     }
@@ -53,7 +72,7 @@ export function endWindows(boxes, L, ext) {
     for (const b of boxes) {   // as high as what it shows: whole plates inside it, a flange where it crosses it
       const [a, z] = span(b, 0);
       if (inWindow(b, win)) vs.push(...span(b, 2));
-      else if (z - a > L / 2) for (let i = 0; i < b.pts.length; i++) for (let j = 0; j < i; j++) { const c = clipSeg([b.pts[i][0], b.pts[i][2]], [b.pts[j][0], b.pts[j][2]], { ...win, v0: -1e6, v1: 1e6 }); if (c) vs.push(c[0][1], c[1][1]); }
+      else if (z - a > L / 2 || b.part.builtUp) for (let i = 0; i < b.pts.length; i++) for (let j = 0; j < i; j++) { const c = clipSeg([b.pts[i][0], b.pts[i][2]], [b.pts[j][0], b.pts[j][2]], { ...win, v0: -1e6, v1: 1e6 }); if (c) vs.push(c[0][1], c[1][1]); }
     }
     out.push({ ...win, v0: Math.min(...vs), v1: Math.max(...vs) });
   }

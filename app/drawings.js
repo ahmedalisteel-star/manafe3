@@ -44,7 +44,7 @@ import { crc32 } from './zip.js';
 import { cloudBase } from './issues.js';
 import { paperOf, DEFAULT_PAPER } from './paper.js';
 import { t } from './i18n.js';
-import { webSpan, buStations, endWindows, inWindow, clipSeg, weldPlace } from './manafe3/bu-sheet.js';   // Manafe3 (F3)
+import { webSpan, buStations, endWindows, inWindow, clipSeg, weldPlace, wholeWeb, alongPiece } from './manafe3/bu-sheet.js';   // Manafe3 (F3)
 import { buildingOfMember } from './manafe3/peb-building.js';   // Manafe3 (F3)
 import { weldNotes, otherWelds } from './manafe3/welds.js';   // Manafe3 (F2 weld rows)
 import { f1SheetNotes, f1AsmNotes } from './manafe3/f1-outputs.js';   // Manafe3 (F1 step 6): the first GA sheet's notes; (F1 follow-up) an assembly sheet's flags
@@ -680,7 +680,8 @@ export function elevationSheet(state, built, marks, grid, axis, i) {
  * Local coordinates [x, u, v]: x along the main part from its cut start, (u, v) from its section center.
  */
 export function assemblyGeometry(built, marks, mainId) {
-  const main = built.byId.get(mainId);
+  const whole = wholeWeb(built.byId.get(mainId), built.parts.filter((p) => p.id !== mainId && marks.asmOf.get(p.id) === mainId));   // Manafe3 (imported assemblies): a web in several plates
+  const main = whole.main;
   const subs = built.parts.filter((p) => p.id !== mainId && marks.asmOf.get(p.id) === mainId);
   const f = main.frame;
   // FX.852: a plate that is the main part of a built-up member (or has its own outline) is drawn with its face to the front:
@@ -688,7 +689,7 @@ export function assemblyGeometry(built, marks, mainId) {
   const face = main.type === 'plate' && !main.conn && !!(main.outline || (subs.length && main.asmAs));
   const loc = (w) => { const l = toLocal(f, w, main.voff); return face ? [l.x, -l.v, l.u] : [l.x, l.u, l.v]; };
   const dir = (a) => (face ? [dot(a, f.x), -dot(a, f.v), dot(a, f.u)] : [dot(a, f.x), dot(a, f.u), dot(a, f.v)]);
-  const boxes = subs.map((p) => ({ part: p, pts: boxCorners(p).map(loc), mark: marks.partMark.get(p.id), center: loc(toWorld(p.frame, p.length / 2, 0, 0, p.voff)) }));
+  const boxes = subs.filter((p) => !whole.webs.includes(p)).map((p) => ({ part: p, pts: boxCorners(p).map(loc), mark: marks.partMark.get(p.id), ...(whole.main.profile.kind === 'SPL' && p.profile.kind === 'I' ? { edges: [-1, 1].map((s) => [0, p.length].map((x) => loc(toWorld(p.frame, x, 0, s * (p.profile.depth / 2 - p.profile.tf), p.voff)))) } : {}), center: loc(toWorld(p.frame, p.length / 2, 0, 0, p.voff)) }));
   const holes = [];
   for (const p of [main, ...subs]) for (const h of p.holes) { const g = holeGeom(p, h); holes.push({ part: p, c: loc(g.c), a: dir(g.axis), t: g.t, d: g.d }); }
   const conns = new Set(subs.map((p) => p.conn).filter(Boolean));
@@ -698,14 +699,14 @@ export function assemblyGeometry(built, marks, mainId) {
   const pd = face ? faceSection(main.profile.t, -main.profile.b / 2, main.profile.b / 2) : main.profile;
   const all = [[0, -pd.width / 2, -pd.depth / 2], [main.length, pd.width / 2, pd.depth / 2], ...boxes.flatMap((b) => b.pts)];
   const ext = [0, 1, 2].map((k) => [Math.min(...all.map((p) => p[k])), Math.max(...all.map((p) => p[k]))]);
-  return { main, subs, boxes, holes, bolts, welds, ext, face, section: pd };
+  return { main, subs, boxes, holes, bolts, welds, ext, face, section: pd, webJoints: whole.joints, webs: whole.webs };
 }
 /** A plate's cross-section seen along it, for the face-on assembly views: t wide, from v = lo to hi. */
 const faceSection = (t, lo, hi) => ({ kind: 'PL', width: t, depth: hi - lo, t, loops: [[[-t / 2, lo], [t / 2, lo], [t / 2, hi], [-t / 2, hi]]] });
 
 export function assemblySheet(built, marks, row, i) {
   const G = assemblyGeometry(built, marks, row.ids[0]);
-  const { main, boxes, holes, ext } = G;
+  const { main, boxes, holes, ext } = G, noWeld = (w) => !!w.unknown;   // Manafe3 (imported assemblies): the file gives no weld, so no symbol
   const L = main.length;
   // Manafe3 (F3): a built-up member's main part is its shaped web (kind SPL): drawn face-on like FX.852's, with its own outline
   const spl = main.profile.kind === 'SPL', face = G.face || spl;
@@ -787,13 +788,19 @@ export function assemblySheet(built, marks, row, i) {
   const welded = new Set(G.welds.flatMap((w) => w.between)), xMidPaper = (X(ex[0]) + X(ex[1])) / 2;
   for (const q of places.sort((a, b) => a.x - b.x)) S.marksAt(q.marks, { x: q.x, top: q.y, y: !face && q.y < Yf(h2) + 0.1 && q.y > Yf(-h2) ? Yf(h2) : q.y, side: !q.ids.some((id) => welded.has(id)) ? 0 : q.x <= xMidPaper ? -1 : 1 });
   // a face-on main plate carries its mark inside its face (above it sits the flange's)
-  if (face) { const a = main.outline ? corners.filter((q) => q[0] < 0.5).map((q) => q[1]) : [-h2, h2]; S.label(mainMark, X(L * 0.7), spl ? Yf(0) + 3 : Yf((Math.min(...a) + (a.length ? Math.max(...a) : h2)) / 2), 2.6, { align: 'center', bold: true }); }
+  if (face) { const a = main.outline ? corners.filter((q) => q[0] < 0.5).map((q) => q[1]) : [-h2, h2]; S.label(mainMark, X(G.webs.length ? G.webJoints[0][0] * 0.6 : L * 0.7), spl ? Yf(0) + 3 : Yf((Math.min(...a) + (a.length ? Math.max(...a) : h2)) / 2), 2.6, { align: 'center', bold: true }); }
   else S.marksAt([mainMark], { x: X((ex[0] + ex[1]) / 2), top: Yf(ev[1]) + 0.5 }, 2.6, { bold: true });
+  for (const [x, v0, v1] of G.webJoints) {   // Manafe3 (imported assemblies): where the web changes plate
+    S.P([[X(x), Yf(v0 - main.voff)], [X(x), Yf(v1 - main.voff)]], STYLE.outline);
+    S.dimV(Yf(v0 - main.voff), Yf(v1 - main.voff), X(x) + 6, X(x) + 1, v1 - v0, 'front');
+  }
+  for (const b of boxes) for (const e of b.edges || []) S.P(e.map((q) => [X(q[0]), Yf(q[2])]), STYLE.outline);   // a bracket's flanges
+  G.webs.forEach((w, i) => S.label(marks.partMark.get(w.id), X(G.webJoints[i][0] + w.length * 0.35), Yf(0) + 3, 2.6, { align: 'center', bold: true }));
   drawHoles(S, holes, 0, 2, 1, X, Yf, 1 / nv);
   // weld symbols: at each welded part's joint with the main part (the top corner where they meet), one per part
   for (const w of G.welds) {
     const b = boxes.find((bx) => w.between.includes(bx.part.id));
-    if (!b || inDetail(b)) continue;   // Manafe3 (F3): + inDetail
+    if (!b || inDetail(b) || noWeld(w)) continue;   // Manafe3 (F3): + inDetail
     const xs = b.pts.map((q) => q[0]), vs = b.pts.map((q) => q[2]);
     const bx0 = Math.min(...xs), bx1 = Math.max(...xs), bv1 = Math.max(...vs), bv0 = Math.min(...vs);
     let tip;
@@ -850,6 +857,7 @@ export function assemblySheet(built, marks, row, i) {
   S.chainV(usTop, Yt, X(ex[1]) + 8, X(ex[1]) + 1, 7, 'top');
   if (spl) {   // Manafe3 (F3): the holes along the member, a chain of their own: the flanges' (seen here) and the web's
     const xh = holes.filter((h) => Math.abs(h.a[0]) < 0.5 && (h.part === main || h.part.length > L / 2)).map((h) => h.c[0]);
+    xh.push(...G.webJoints.map((q) => q[0]));   // imported assemblies: where the plates change
     if (xh.length) S.chainH(uniq([0, L, ...xh]), X, Yt(eu[0]) - 8, Yt(eu[0]) - 1, -7, 'top');
   }
   S.T(t('sheet.view.top') + (nu === nx ? '' : '  ' + t('sheet.view.width', { scale: ratio(nu) })), X0, Yt(eu[1]) + 2, 2.4, { bold: true });
@@ -874,7 +882,7 @@ export function assemblySheet(built, marks, row, i) {
     const done = [];
     for (const r of G.welds) {
       const b = own.find((bx) => r.between.includes(bx.part.id));
-      if (!b) continue;
+      if (!b || noWeld(r)) continue;
       const vs = b.pts.map((q) => q[2]), xs = b.pts.map((q) => q[0]), edge = Math.min(...xs) >= L - 0.5 ? Math.min(...xs) : Math.max(...xs) <= 0.5 ? Math.max(...xs) : (Math.min(...xs) + Math.max(...xs)) / 2;
       const p0 = weldPlace(r, b, web, w.end) || [edge, Math.min(...vs) > web[1] - 1 ? Math.min(...vs) : Math.min(Math.max(...vs), web[1])], tip = [dx(p0[0]), dv(p0[1])];
       const key = [r.size, r.kind, !!r.both, !!r.allRound].join('|');
@@ -890,7 +898,7 @@ export function assemblySheet(built, marks, row, i) {
   // ---- end views: one per end that carries plates (or one section view) ----
   const ends = [];
   const half = L / 2;
-  const long = (b) => face && Math.max(...b.pts.map((q) => q[0])) - Math.min(...b.pts.map((q) => q[0])) > L / 2;   // a flange shows at both ends
+  const long = (b) => face && alongPiece(b, L) && (!b.part.builtUp || !spl || b.pts.some((q) => (b.center[0] < half ? L - q[0] : q[0]) < 1000));   // a flange shows at both ends
   const at = (end) => boxes.filter((b) => (!spl || long(b) || b.pts.some((q) => (end === 'start' ? q[0] : L - q[0]) < 1000)) && (long(b) || (end === 'start' ? b.center[0] < half : b.center[0] >= half)));   // Manafe3 (F3): a built-up member's end view shows its last metre
   if (at('start').length) ends.push('start');
   if (at('end').length) ends.push('end');
@@ -926,7 +934,7 @@ export function assemblySheet(built, marks, row, i) {
 
   // ---- part list, loose bolts, welds ----
   const groups = new Map();
-  for (const q of [main, ...G.subs]) {
+  for (const q of [built.byId.get(main.id), ...G.subs]) {   // Manafe3 (imported assemblies): the main web's own plate, not the whole outline
     const m = marks.partMark.get(q.id);
     if (!groups.has(m)) groups.set(m, { mark: m, n: 0, part: q });
     groups.get(m).n++;
@@ -1446,10 +1454,11 @@ function revisionTable(S, log) {
 
 /** Manafe3 (F2 batch 1): the upstream assembly sheet of the column "Connection parts…" detailed, as a PREVIEW: stamped NOT FOR
  *  ISSUE (built-up assembly sheets proper are Phase 6; the web is drawn by its bounding box). */
+export const M3_IFC_STAMP = 'NOT FOR ISSUE - as modelled in the imported IFC file; bolts, holes and weld sizes are not in it and are not shown';   // Manafe3 (imported assemblies)
 export const M3_PREVIEW_STAMP = 'PREVIEW - NOT FOR ISSUE (connection parts and welds from the engine; its checks are not verified)';
-function m3Preview(sh) {
+function m3Preview(sh, stamp = M3_PREVIEW_STAMP) {
   if (!sh) return sh;
-  sh.S.T(M3_PREVIEW_STAMP, 16, 14, 4, { bold: true });   // bottom left, clear of the heading and the part list   // i18n-ignore: Manafe3 words
+  sh.S.T(stamp, 16, 14, SHEET.k > 1 ? 4 : 2.8, { bold: true });   // bottom left, clear of the heading and the part list   // i18n-ignore: Manafe3 words
   sh.title = (sh.title || '') + ' - PREVIEW, NOT FOR ISSUE';   // i18n-ignore: Manafe3 words
   sh.m3preview = true;
   return sh;
@@ -1472,8 +1481,10 @@ function makeSet(state, built, marks, date, ptb = null, setPaper = DEFAULT_PAPER
   for (const a of marks.assemblies) {
     const bu = built.byId.get(a.ids[0]);
     if (bu?.builtUp && m3pv.has(buildingOfMember(state.members.find((q) => q.id === bu.member)))) { on('assembly:' + a.mark, bu.length > 9000 ? 'A1' : 'A2', () => m3Preview(assemblySheet(built, marks, a))); continue; }   // Manafe3 (F2 batch 1)
+    if (bu?.builtUp && state.members.find((q) => q.id === bu.member)?.bu?.fileSizes) { on('assembly:' + a.mark, 'A2', () => m3Preview(assemblySheet(built, marks, a), M3_IFC_STAMP)); continue; }   // Manafe3 (imported assemblies): as in the file
     if (bu?.builtUp) { builtUpLeftOut.push(a.mark); continue; }
-    on('assembly:' + a.mark, false, () => assemblySheet(built, marks, a));
+    const read = state.members.some((q) => q.m3ifc) && a.ids.some((id) => built.parts.some((p) => p.attachTo === id && state.members.find((q) => q.id === p.member)?.m3ifc));   // Manafe3 (imported assemblies)
+    on('assembly:' + a.mark, false, () => { const sh = assemblySheet(built, marks, a); return read ? m3Preview(sh, M3_IFC_STAMP) : sh; });
   }
   for (const st of state.stairs || []) if (st.gen && built.byId.has(st.id + '.f1stringerL')) on('stair:' + st.id, false, () => stairSheet(state, built, marks, st, raw.length));   // 0.10 SU.1814c (Manafe3: through on(), the sheet's paper)
   const printSets = partPrints(built, marks);

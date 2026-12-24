@@ -40,7 +40,8 @@
  *             the plumb ridge face moved back by the plate's thickness
  *             with `k` (a cut read from an IFC): the face is x = L − by + k·v and the last segment's lines stay as they are,
  *             as bu.trim does at the start
- * bu.fileSizes = true: the sizes were read from another program's file (ifc-solids.js), so the shop minimums are not applied
+ * bu.fileSizes = true: the sizes were read from another program's file (ifc-solids.js), so the shop minimums are not applied, a shop
+ *             joint may change the straight flange's thickness (the flange plates and the webs are then butt-welded there)
  *             and the grade may be any text; every other rule stays
  */
 
@@ -96,7 +97,7 @@ export function cleanBuiltUp(bu, L) {
     if (Math.abs(a.hwEnd - b.hwStart) > TOL) throw new Error(`${where}: web depths differ (${fmt(a.hwEnd)} | ${fmt(b.hwStart)} mm); a splice joins equal webs`);
     if (Math.abs(a.top.b - b.top.b) > TOL) throw new Error(`${where}: top flange widths differ (${fmt(a.top.b)} | ${fmt(b.top.b)} mm)`);
     if (Math.abs(a.bot.b - b.bot.b) > TOL) throw new Error(`${where}: bottom flange widths differ (${fmt(a.bot.b)} | ${fmt(b.bot.b)} mm)`);
-    if (b.joint === 'shop' && (Math.abs(a.top.t - b.top.t) > TOL || a.grade !== b.grade || a.straight !== b.straight)) throw new Error(`Shop joint ${i + 1} (segment ${i + 1} | segment ${i + 2}): one top flange plate runs across it, so the top flange thickness, grade and straight flange must be the same`);
+    if (b.joint === 'shop' && ((!asRead && Math.abs(a.top.t - b.top.t) > TOL) || a.grade !== b.grade || a.straight !== b.straight)) throw new Error(`Shop joint ${i + 1} (segment ${i + 1} | segment ${i + 2}): one top flange plate runs across it, so the top flange thickness, grade and straight flange must be the same`);
   }
   // member end cuts: the end face is x = end + k·v (k = 0 square; a rafter's plumb cut k = the roof slope); endU: the end
   // face also slopes ACROSS the flanges, x = end + endU·u (a wind column's top under a sloping rafter)

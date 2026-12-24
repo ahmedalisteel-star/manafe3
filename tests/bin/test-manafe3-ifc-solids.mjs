@@ -10,6 +10,8 @@
  *  4. round bars: IfcCircleProfileDef and IfcSweptDiskSolid
  *  5. what cannot be read is listed by name, type, GlobalId and reason; nothing is counted twice
  *  6. a section drawn otherwise than its name: the file's weight decides; without one it stays as drawn (negative controls)
+ *  8. what ships as one piece (ifc-assemble.js): a column in two elements, its crane bracket, a girt's cleat; its assembly sheet; what
+ *     must NOT be joined (general names, a splice plate, over 12 m)
  *  7. files in metres and in millimetres give the same model; rotated placements; save / open; Manafe3's IFC out and back in
  */
 import path from 'node:path';
@@ -275,6 +277,53 @@ function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
   ok(a.length === 4 && a.every((m, i) => nearP(m.start, b[i].start, 0.002) && nearP(m.end, b[i].end, 0.002) && m.profile === b[i].profile), '7: metres and millimetres: the same model', [a.length, b.length]);
   const c = both[0].by('C1');   // turned a quarter: the outer face (−133 along the building's x) is now −133 along y
   ok(nearP(c.start, [7000, 867, 250]) && nearP(c.end, [7000, 867, 6250]), '7: a turned and moved element', [c.start, c.end]);
+}
+
+// ---- 8. one piece in the shop, and its sheet -------------------------------------------------------------------------
+{
+  const { drawingSet } = await mod('drawings.js');
+  // the outer face at x -133, inwards +x: depth 270 → 720 over 6000, then 720 for 3000 (web 4 there, 5 below)
+  const lower = (F, name, z = 0, o = {}) => F.el('IFCCOLUMN', name, [F.taper(F.I(270, 250, 5, 10, -135), F.I(720, 250, 5, 10, -360), [-133, 0, z], [0, 0, 1], [0, 1, 0], 6000), ...(o.base === false ? [] : [F.ext(F.rect(350, 366), [0, 0, z - 25], [0, 0, -1], [0, 1, 0], 25, [0, 0, -1])])]);
+  const upper = (F, name, { z = 6000, L = 3000, extra = [] } = {}) => F.el('IFCCOLUMN', name, [F.ext(F.I(720, 250, 4, 10, -360), [-133, 0, z], [0, 0, 1], [0, 1, 0], L), ...extra]);
+  const F = file();
+  lower(F, 'F1 Column L'); upper(F, 'F1 Column L');
+  F.el('IFCBEAM', 'F1 bracket', [F.ext(F.I(520, 200, 8, 10), [587, 0, 5000], [1, 0, 0], [0, 1, 0], 367)]);   // 587 = 720 - 133: on the inner flange (at z 5000 the face is 75 back)
+  F.el('IFCBEAM', 'F2 bracket', [F.ext(F.I(520, 200, 8, 10), [587, 0, 7000], [1, 0, 0], [0, 1, 0], 367)]);
+  F.el('IFCBEAM', 'runway', [F.ext(F.I(300, 200, 8, 10), [587, 0, 8000], [1, 0, 0], [0, 1, 0], 5000)]);
+  const z3 = [[1.5, -100], [-65, -100], [-65, -80], [-62, -80], [-62, -97], [-1.5, -97], [-1.5, 100], [65, 100], [65, 80], [62, 80], [62, 97], [1.5, 97]];
+  F.el('IFCMEMBER', 'girt', [F.ext(F.poly(z3, 'Z 200x65x20x3'), [0, -250, 7500], [1, 0, 0], [0, 1, 0], 5000),
+    F.ext(F.rect(100, 200), [227, -138, 7520], [0, -1, 0], [0, 0, 1], 12),          // the seat, on the gusset's end (y -138 … -150)
+    F.ext(F.rect(125, 8), [227, -2, 7520], [0, -1, 0], [0, 0, 1], 136)]);            // the gusset, from the web's face (y -2) out
+  const r = await read(F), S = r.state, c = r.by('F1 Column L');
+  ok(S.members.filter((m) => m.bu).length === 1 && r.report.converted.IfcColumn === 2 && total(r) === 6, '8: two elements of one name are one column, both counted', r.report.converted);
+  ok(nearP(c.start, [-133, 0, 0]) && nearP(c.end, [-133, 0, 9000]) && c.bu.segments.length === 2 && c.bu.segments[1].joint === 'shop' && near(c.bu.segments[0].length, 6000) && c.bu.segments[1].hwStart === 700, '8: 6000 + 3000 on the outer face, one shipping piece', c.bu);
+  // by hand: webs (250 + 700) / 2 × 6000 × 5 and 700 × 3000 × 4; outer flange 9000, inner √(6000² + 450²) + 3000, all 250 × 10
+  const kg = (475 * 6000 * 5 + 700 * 3000 * 4 + 2500 * (9000 + Math.hypot(6000, 450) + 3000)) * 7.85e-6;
+  ok(near(r.kg(c.id), kg, 0.02), '8: weight ' + kg.toFixed(2), r.kg(c.id));
+  const M = markParts(r.b, S), main = c.id + '.s1.web', inAsm = (n) => { const m = r.by(n); return M.asmOf.get(r.b.parts.find((p) => p.member === m.id).id) === main; };
+  ok(inAsm('F2 bracket') && !inAsm('F1 bracket') && !inAsm('runway'), '8: the bracket on the flange ships with the column; one off its face and a 5 m beam do not');
+  const cl = S.members.filter((m) => m.type === 'plate' && m.name.startsWith('girt'));
+  ok(cl.length === 2 && cl.every((m) => inAsm(m.name)) && !inAsm('girt'), '8: the gusset on the web and the seat on the gusset go with the column, the girt does not', cl.map((m) => [m.name, m.m3weldTo]));
+  const w = r.b.welds.filter((q) => q.m3);
+  ok(w.length && w.every((q) => q.unknown && q.size === null && /NOT GIVEN/.test(q.status)), '8: no weld size is made up', w.slice(0, 2));
+  const set = drawingSet(S, r.b, M, { date: '' }), sh = set.sheets.find((q) => q.id === 'assembly:' + M.asmMark.get(main)), txt = sh.items.filter((q) => q.k === 'text').map((q) => String(q.s));
+  ok(!set.builtUpLeftOut.length && sh && txt.some((q) => /NOT FOR ISSUE/.test(q)) && txt.some((q) => /weld - NOT GIVEN/.test(q)) && !sh.welds.length, '8: the full column has a sheet: stamped, no weld symbol', txt.slice(0, 5));
+  ok(['6000', '3000', '9000', '700'].every((q) => txt.includes(q)) && !txt.some((q) => /NaN|undefined/.test(q)), '8: its lengths and depth are dimensioned', txt);
+  ok(near(Number(txt.filter((q) => /^\d+\.\d$/.test(q)).map(Number).sort((a, b) => b - a)[0]), Math.round(10 * r.b.parts.filter((p) => M.asmOf.get(p.id) === main).reduce((s, p) => s + (p.plateWeight ?? p.weight), 0)) / 10, 0.11), '8: the part list adds up to the parts');
+  // NEGATIVE CONTROLS
+  const F2 = file();
+  lower(F2, 'COLUMN'); upper(F2, 'COLUMN'); upper(F2, 'COLUMN', { z: 20000 });
+  lower(F2, 'SPLICED', 30000); upper(F2, 'SPLICED', { z: 36000, extra: [F2.ext(F2.rect(250, 720), [227, 0, 36000], [0, 0, 1], [0, 1, 0], 20)] });
+  lower(F2, 'LONG', 50000); upper(F2, 'LONG', { z: 56000, L: 7000 });
+  const q = await read(F2), n = (x) => q.state.members.filter((m) => m.name === x).length;
+  ok(n('COLUMN') === 3 && n('SPLICED') === 2 && n('LONG') === 2, '8: not joined: a general name, a plate at the joint, 13 m', [n('COLUMN'), n('SPLICED'), n('LONG')]);
+  ok(q.report.warnings.some((x) => /^1 columns or rafters were left in lengths/.test(x)), '8: the long one is said');
+  // a rafter whose flange changes 10 → 6 (straight top): the plates stay as in the file
+  const F3 = file(), I = (d, tf) => F3.I(d, 175, 4, tf, -d / 2);
+  F3.el('IFCBEAM', 'R1', [F3.taper(I(570, 10), I(370, 10), [0, 0, 5000], [1, 0, 0], [0, -1, 0], 4000)]);
+  F3.el('IFCBEAM', 'R1', [F3.taper(I(362, 6), I(412, 6), [4000, 0, 5000], [1, 0, 0], [0, -1, 0], 6000)]);
+  const u = await read(F3), b = u.by('R1'), hand = (450 * 4000 * 4 + 375 * 6000 * 4 + 1750 * (4000 + Math.hypot(4000, 200)) + 1050 * (6000 + Math.hypot(6000, 50))) * 7.85e-6;
+  ok(u.state.members.length === 1 && b.bu.segments.map((s) => s.top.t).join() === '10,6' && near(u.kg(b.id), hand, 0.02), '8: a flange change is one piece, weight ' + hand.toFixed(2), [u.kg(b?.id), b?.bu]);
 }
 
 console.log(`test-manafe3-ifc-solids: ${pass} passed, ${fail} failed`);

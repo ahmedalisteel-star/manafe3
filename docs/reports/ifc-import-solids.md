@@ -65,4 +65,4 @@ One level and no grids is correct: the file has one storey and no IfcGrid.
 - 16 steps of about 4 mm between two tapered lengths are closed and reported.
 - All 54 built-up members have a web under 6 mm or a flange under 8 mm (the shop minimums). The file's sizes are
   kept and reported, not raised.
-- The 4 built-up assembly marks have no assembly drawing yet (F3).
+- Assembly drawings: done 2026-12-24, `docs/reports/ifc-import-drawings.md`.

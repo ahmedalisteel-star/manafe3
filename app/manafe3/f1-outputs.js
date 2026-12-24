@@ -52,7 +52,7 @@ function facts(state, built, marks) {
     }
   }
   // F3: a building with its connection parts has the sheets of its columns and rafters
-  const drawn = (p) => !!state.m3conn?.[buildingOfMember(state.members.find((m) => m.id === p.member))];
+  const drawn = (p) => { const m = state.members.find((q) => q.id === p.member); return !!m?.bu?.fileSizes || !!state.m3conn?.[buildingOfMember(m)]; };
   const builtUp = marks.assemblies.filter((a) => { const p = built.byId.get(a.ids[0]); return p?.builtUp && !drawn(p); }).map((a) => a.mark);
   const rafters = state.members.filter((m) => { const p = built.byId.get(m.id + '.s1.web') || built.byId.get(m.id); return p?.m3item13; })
     .map((m) => ({ m, mark: marks.asmMark.get(marks.asmOf.get((built.byId.get(m.id + '.s1.web') || built.byId.get(m.id)).id)) }));

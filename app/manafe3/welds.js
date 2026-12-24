@@ -16,6 +16,7 @@
 import { PLATE_ROLES, NOT_DESIGNED } from './attach.js';
 
 export const BLANK = 'size BLANK';
+export const NOT_IN_FILE = 'NOT GIVEN in the imported IFC file';
 const CJP_NOTE = 'shop butt joint of the plate, complete penetration';
 const isCjp = (type) => /cjp|groove/i.test(String(type || ''));
 const num = (v) => (v == null || !Number.isFinite(Number(v)) || Number(v) <= 0 ? null : Number(v));
@@ -84,7 +85,7 @@ export function cleanWelds(raw) {
 export function m3Welds(state, parts, byId) {
   const out = [], has = new Set();
   const row = (r, between, length = r.length) => ({ member: r.h, kind: r.kind, size: r.size, between, length, where: r.note, m3: true,
-    ...(r.both ? { both: true } : {}), ...(r.site ? { site: true } : {}), status: r.status });
+    ...(r.both ? { both: true } : {}), ...(r.site ? { site: true } : {}), status: r.status, ...(r.unknown ? { unknown: true } : {}) });
   for (const v of Object.values(state.m3welds || {})) for (const r of [...(v.gen || []), ...(v.conn || [])]) {
     if (r.w === 'flange_web') {
       // a web or a flange may run on over shop joints: the plate that covers this segment is the last one that starts at or before it
@@ -100,8 +101,12 @@ export function m3Welds(state, parts, byId) {
     if (to) out.push(row(r, [to, p.id]));
   }
   const roles = new Map(state.members.filter((m) => PLATE_ROLES.has(m.m3role)).map((m) => [m.id, m]));
+  // imported assemblies: the file does not give the weld, so the row says that and nothing else
+  const read = new Set(state.members.filter((m) => m.m3ifc || m.bu?.fileSizes).map((m) => m.id));
+  const blank = (h, note) => ({ h, kind: 'fillet', size: null, length: null, status: NOT_IN_FILE, note, unknown: true });
   let basePlates = null;
   for (const p of parts) {
+    if (p.member && read.has(p.member) && p.attachTo && !has.has(p.id)) { out.push(row(blank(p.member, p.cjp ? 'joint of the two lengths' : p.builtUp ? 'flange to web' : 'to its member'), [p.attachTo, p.id])); continue; }
     if (p.cjp && p.attachTo) out.push(row({ h: p.member, kind: 'cjp', size: null, length: p.profile.kind === 'SPL' ? p.profile.depth : p.profile.b, status: NOT_DESIGNED, note: CJP_NOTE }, [p.attachTo, p.id]));
     const m = p.member && roles.get(p.member);
     if (m && m.m3weldTo && p.attachTo && !has.has(p.id)) out.push(row({ h: m.m3weldTo, kind: 'fillet', size: null, length: null, status: NOT_DESIGNED, note: 'to its member' }, [p.attachTo, p.id]));
@@ -116,6 +121,7 @@ export function m3Welds(state, parts, byId) {
 
 /** "5 mm fillet weld both sides", "CJP groove weld", "fillet weld, size BLANK": what a row says before its place. */
 export function weldWords(w) {
+  if (w.unknown) return 'weld';
   const s = w.kind === 'cjp' ? 'CJP groove weld' : w.size == null ? `fillet weld, ${BLANK}` : `${w.size} mm fillet weld`;
   return s + (w.both ? ' both sides' : '') + (w.site ? ', FIELD' : '');
 }

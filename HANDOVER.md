@@ -133,7 +133,8 @@ Record: `docs/reports/test-speedup.md`, `docs/reports/f2-prep.md`.
   braces that take a wind column's push get 2 purlin bolts (main end frames too). The end rafter's RIDGE joint: 2 end plates
   PL15x250x395, 6 x M20, the ridge column 20 short of them, bolted to a clip under one plate (wc_top.py `ridge_checks`). OPEN: the purlins' check does not include the push; all longhand, VERIFIED False.
   MERGED into fast-track 2026-12-24 on the user's word, with DetailCraft 0.16.0; sheets stay NOT FOR ISSUE (10 cleats fail, joint checks unverified).
-  Next: full column and rafter sheets for imported IFC buildings, then the 10 failing cleats.
+  **2026-12-24, branch `claude/project-thread-8fz214`, NOT in fast-track, waiting for the user's review:** full column and rafter sheets for imported
+  IFC buildings (`app/manafe3/ifc-assemble.js`, `docs/reports/ifc-import-drawings.md`). Next: the 10 failing cleats.
 - **F3 note (#12, user 2026-12-08):** the built-up assembly sheet must draw the tapered web and the stepped column top.
 - **Proved detailing-only:** the Design result (`check_building`, building1-sized) with the K1 / K2 detail on the generator
   output equals the plain run byte for byte (`test_design_result_identical_with_knee_detail`, negative control included).

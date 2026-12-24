@@ -16,7 +16,7 @@
  *       prism = { pts: [world…] (the base polygon), dir (unit), depth, clips }
  *   joinSegments(segs) → [{ start, end, U, V, bu, closed, unread }] | { why }
  *       Segments end to end on one line become one built-up member. A run whose depths lie on one straight taper within
- *       TAPER_TOL is one segment; otherwise a shop joint (one flange plate runs through) or a splice. A step of up to STEP_MAX
+ *       TAPER_TOL is one segment; otherwise a shop joint (no end plates: one shipping piece). A step of up to STEP_MAX
  *       mm where two segments meet is closed to the deeper side and counted in `closed`; the depths at the two ends of the
  *       member are the file's. Planes that cut an end become bu.trim / bu.trimEnd; `unread` counts cuts that could not be kept.
  *       bu.fileSizes = true: sizes read from a file, so the shop minimums (web 6, flange 8) are not applied (builtup.js).
@@ -145,6 +145,12 @@ const turned = (s) => ({ ...s, B: add(s.B, mul(s.X, s.L)), X: mul(s.X, -1), U: m
 const upside = (s) => ({ ...s, U: mul(s.U, -1), V: mul(s.V, -1), top0: -s.bot0, bot0: -s.top0, top1: -s.bot1, bot1: -s.top1, top: s.bot, bot: s.top });
 const plates = (a, b) => Math.abs(a.tw - b.tw) < 0.01 && ['top', 'bot'].every((k) => Math.abs(a[k].t - b[k].t) < 0.01);
 
+/** Two lengths with one flange flush outside and the same web depth where they meet: the other flange steps by its thickness, nothing to close. */
+function evenWebs(a, b) {
+  const hw = (t, u, s) => t - u - s.top.t - s.bot.t;
+  return Math.abs(hw(a.top1, a.bot1, a) - hw(b.top0, b.bot0, b)) <= LINE && (Math.abs(a.top1 - b.top0) <= LINE || Math.abs(a.bot1 - b.bot0) <= LINE);
+}
+
 export function joinSegments(list) {
   const R = list[0], rows = [];
   for (let s of list) {
@@ -159,7 +165,7 @@ export function joinSegments(list) {
   const groups = [[rows[0]]];
   for (const s of rows.slice(1)) {
     const g = groups[groups.length - 1], a = g[g.length - 1];
-    const on = Math.abs(s.x0 - a.x1) <= GAP && Math.abs(s.top0 - a.top1) <= STEP_MAX && Math.abs(s.bot0 - a.bot1) <= STEP_MAX
+    const on = Math.abs(s.x0 - a.x1) <= GAP && (evenWebs(a, s) || (Math.abs(s.top0 - a.top1) <= STEP_MAX && Math.abs(s.bot0 - a.bot1) <= STEP_MAX))
       && Math.abs(a.top.b - s.top.b) < 0.01 && Math.abs(a.bot.b - s.bot.b) < 0.01;
     if (on) g.push(s); else groups.push([s]);
   }
@@ -179,9 +185,10 @@ function oneMember(g, R) {
     segs.push({ ...g[i], x1: g[j].x1, top1: g[j].top1, bot1: g[j].bot1 });
     i = j + 1;
   }
-  for (let k = 0; k + 1 < g.length; k++) if (Math.abs(g[k].top1 - g[k + 1].top0) > LINE || Math.abs(g[k].bot1 - g[k + 1].bot0) > LINE) closed++;
+  for (let k = 0; k + 1 < g.length; k++) if (!evenWebs(g[k], g[k + 1]) && (Math.abs(g[k].top1 - g[k + 1].top0) > LINE || Math.abs(g[k].bot1 - g[k + 1].bot0) > LINE)) closed++;
   for (let k = 0; k + 1 < segs.length; k++) {
     const a = segs[k], b = segs[k + 1];
+    if (evenWebs(a, b)) continue;
     a.top1 = b.top0 = Math.max(a.top1, b.top0); a.bot1 = b.bot0 = Math.min(a.bot1, b.bot0);
   }
   // which face lies on one straight line: that is the member's line
@@ -215,8 +222,7 @@ function oneMember(g, R) {
   if (f1) { if (okAt(Z, f1.c) && f1.c > Z.x0 + 1) { const [a, b] = lerp(Z, f1.c); Z.top1 = a; Z.bot1 = b; x1 = Z.x1 = f1.c; } else return { why: 'its end cut leaves nothing of an end length' }; }   // i18n-ignore
   const hw = (t, b, s) => r3(t - b - s.top.t - s.bot.t);
   const rows = segs.map((s, i) => {
-    const p = segs[i - 1];
-    const shop = p && Math.abs(p.top.t - s.top.t) < 0.01;   // one element in the file is one shipping piece where the top flange runs through
+    const shop = i > 0;   // what the file writes end to end, with nothing between, is one shipping piece
     return { length: r3(s.x1 - s.x0), hwStart: hw(s.top0, s.bot0, s), hwEnd: hw(s.top1, s.bot1, s), tw: s.tw, top: { ...s.top }, bot: { ...s.bot }, straight, ...(shop ? { joint: 'shop' } : {}) };
   });
   // a splice joins equal webs: with other flange thicknesses the segment before takes the web depth of the one after

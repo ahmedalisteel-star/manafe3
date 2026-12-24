@@ -55,6 +55,8 @@ import { CATALOG, getProfile, cleanCustom, plateName } from './profiles.js';
 import { m3Parse, m3Check, cfArea } from './manafe3/coldformed.js';   // Manafe3: lipped C/Z, rods, metric angles by name
 import { outlineSection, segmentFromPlates, joinSegments, clippedPlate, STEP_MAX } from './manafe3/ifc-solids.js';   // Manafe3: tapered members, sections and cut plates of other programs
 import { plateWeights } from './manafe3/builtup.js';
+import { joinElements, shipWithHost } from './manafe3/ifc-assemble.js';   // Manafe3: what ships as one piece
+import { build } from './build.js';
 import { emptyState, Model, cleanText } from './model.js';
 import { frame, cross, dot, norm, sub, add, mul, len, toLocal, voffFor } from './geom.js';
 import { readRebar } from './rc/loose.js';   // 0.9 RC.1: IfcReinforcingBar back to its bars
@@ -470,7 +472,7 @@ function convert(W, api, mid, fallbackName) {
     return { member: { profile: profileName, start: p.start, end: p.end, rotation: p.rotation, position: 'middle', ...(p.outline ? { outline: p.outline } : {}), faceHoles: p.holes } };
   }
   // ---- Manafe3: elements of other programs (ifc-solids.js; docs/reports/ifc-import-solids.md) ----
-  const made = { tapered: 0, linked: 0, hosts: 0, lost: 0, closed: 0, small: 0, named: new Map(), unnamed: new Map(), split: 0 };
+  const made = { tapered: 0, linked: 0, hosts: 0, lost: 0, closed: 0, small: 0, named: new Map(), unnamed: new Map(), split: 0, joined: 0, lengths: 0, moved: 0, brackets: 0 };
   const toWorld = (M) => (f) => f.clips.map((c) => ({ p: mul(apply(M, c.p), toMm), n: norm(applyDir(M, c.n)) }));
   const solidFrame = (f, Mel) => compose(compose(Mel, f.M), f.solid.Position ? axis3(ref(f.solid.Position)) : I4());
   /** A tapered or constant I extrusion as a segment (ifc-solids.js), or { why }. */
@@ -671,7 +673,8 @@ function convert(W, api, mid, fallbackName) {
     if (!good.length) return { why: lost[0] };
     if (good.length === 1 && !good[0].tapered) {
       const r = oneSolid(good[0], el, id, type);
-      if (r.why || !lost.length) return r.why ? r : { main: r.member, parts: [], lost };
+      const f = good[0], seg = !r.why && !lost.length && type !== 'plate' && !f.disk && clsName(line(ref(f.solid.SweptArea))) === 'IfcIShapeProfileDef' ? iSegment(f, el.ObjectPlacement ? placement(ref(el.ObjectPlacement)) : I4()) : null;
+      if (r.why || !lost.length) return r.why ? r : { main: r.member, parts: [], lost, segs: seg && !seg.why ? [seg] : null };   // segs: joinElements() below
       return r.member.type === 'plate' || /^PL/.test(r.member.profile) ? { why: lost[0] } : { main: r.member, parts: [], lost };   // the solid not read may be the member itself
     }
     const Mel = el.ObjectPlacement ? placement(ref(el.ObjectPlacement)) : I4();
@@ -718,7 +721,7 @@ function convert(W, api, mid, fallbackName) {
     const main = out[0] || steel[0] || (lost.length ? null : flat[0]);   // plates alone are the member only when every solid was read
     if (!main) return { why: lost[0] };
     const parts = [...out.slice(1).map((m) => ({ ...m, apart: true })), ...steel, ...flat].filter((m) => m !== main);
-    return { main, parts, lost };
+    return { main, parts, lost, segs: main.bu && out.length === 1 && !lost.length ? segs : null };
   }
   for (const [T, type] of STEEL) {
     for (const id of ids(W[T])) {
@@ -735,13 +738,25 @@ function convert(W, api, mid, fallbackName) {
       if (all.some((m) => m.pick && !nameOrDrawn(m, all.filter((o) => o !== m), id))) { skip(cls, t('ifcimp.why.profile-hold'), el); continue; }
       if ([r.main, ...r.parts].some((m) => [...m.start, ...m.end].some((v) => !Number.isFinite(v) || Math.abs(v) > 1e7))) { skip(cls, t('ifcimp.why.far'), el); continue; }
       const name = cleanText(val(el.Name) || val(el.Tag) || '', 40), material = cleanText(materialOf.get(id) || '', 30);
-      members.push({ ...r.main, material, name, cls, src: id, el });
+      members.push({ ...r.main, material, name, cls, src: id, el, segs: r.segs });
       for (const m of r.parts) {   // Manafe3: the element's other solids, linked to its member below
         const what = m.bu ? '(part)' : m.profile;
         members.push({ ...m, material, name: name.slice(0, 39 - what.length) + ' ' + what, cls, host: id, el });
       }
       for (const why of r.lost) { made.lost++; listItem(el, cls, why, 'a solid of an element that came in'); }   // i18n-ignore
     }
+  }
+
+  // Manafe3: one column or rafter written as several elements, end to end, comes in as one member (manafe3/ifc-assemble.js)
+  const joints = joinElements(members);
+  for (const g of joints.joined) {
+    const rot = turnFor(g.run.start, g.run.end, g.run.U, g.run.V), m = g.list[0];
+    if (rot === null) continue;
+    for (const s of g.run.bu.segments) s.grade = m.material || 'A992';
+    Object.assign(m, { profile: undefined, start: g.run.start.map(round3), end: g.run.end.map(round3), rotation: rot, position: 'middle', bu: g.run.bu, clipped: g.list.some((q) => q.clipped), also: g.list.slice(1).map((q) => ({ src: q.src, cls: q.cls })) });
+    made.closed += g.closed; made.joined++; made.lengths += g.list.length;
+    if (g.list.filter((q) => q.bu).length > 1) made.small -= g.list.filter((q) => q.bu).length - 1;
+    for (const q of g.list.slice(1)) members.splice(members.indexOf(q), 1);
   }
 
   // openings (holes, copes) and fasteners: handled below, so not counted again with "everything else"
@@ -816,6 +831,7 @@ function convert(W, api, mid, fallbackName) {
     for (const x of list) skip(cls, why, line(x));   // Manafe3: listed one by one
   }
 
+  const ownFile = ids(W.IFCPROPERTYSET).some((id) => /^(DetailCraft|Manafe3)/.test(String(val(line(id)?.Name) || '')));   // Manafe3: written by this program: what it leaves out is known
   let clippedN = 0, plateGroups = 0, builtUpN = 0, weldedN = 0;   // FX.1152: what the report says about plate groups
   const rcReport = { elements: 0, openings: 0, regenerated, loose: 0, sizes: {}, unknownSize: 0, lengthDiff: 0, hosts: new Map() };
   model.change(t('ifcimp.undo'), (tx) => {
@@ -852,7 +868,7 @@ function convert(W, api, mid, fallbackName) {
         const nid = tx.addMember({ ...m, material: m.material || undefined }); if (m.clipped) clippedN++;
         for (const h of m.faceHoles || []) tx.addHole(nid, h);
         if (m.bu) made.tapered++;
-        if (m.host === undefined) { memberOf.set(m.src, nid); converted[m.cls] = (converted[m.cls] || 0) + 1; } else if (m.apart) made.split++; else { if (!extra.has(m.host)) extra.set(m.host, []); extra.get(m.host).push(nid); made.linked++; }
+        if (m.host === undefined) for (const q of [m, ...(m.also || [])]) { memberOf.set(q.src, nid); converted[q.cls] = (converted[q.cls] || 0) + 1; } else if (m.apart) made.split++; else { if (!extra.has(m.host)) extra.set(m.host, []); extra.get(m.host).push(nid); made.linked++; }
       } catch (e) { if (m.host === undefined) skip(m.cls, e.message, m.el); else { made.lost++; listItem(m.el, m.cls, e.message, m.name); } }
     }
     for (const [host, list] of extra) { weldOn(tx, list, memberOf.get(host)); made.hosts++; }
@@ -935,8 +951,8 @@ function convert(W, api, mid, fallbackName) {
   /** Manafe3: members welded to a main one: a plain member by `attach`, a built-up one by m3weldTo (build.js finds the piece that holds the plate). */
   function weldOn(tx, list, mainId, weld = 0) {
     const main = tx.s.members.find((x) => x.id === mainId);
-    if (!main.bu) { tx.setAttach(list, mainId, weld); return; }
-    for (const id of list) if (!tx.s.members.find((x) => x.id === id).bu) tx.updateMember(id, { m3weldTo: mainId });
+    if (!main.bu) { tx.setAttach(list, mainId, weld); if (!(weld > 0) && !ownFile) for (const id of list) if (tx.s.members.find((x) => x.id === id).attach) tx.updateMember(id, { m3ifc: true }); return; }
+    for (const id of list) if (!tx.s.members.find((x) => x.id === id).bu) tx.updateMember(id, { m3weldTo: mainId, m3ifc: true });
   }
   /** Each IfcElementAssembly whose parts came in welds them to its main one. Inside the import's change. */
   function keepAssemblies(tx, memberOf, got) {
@@ -984,6 +1000,8 @@ function convert(W, api, mid, fallbackName) {
       }
     }
   }
+  // Manafe3: cleats and brackets go with the column or rafter they stand on (manafe3/ifc-assemble.js); not in a file of our own
+  if (made.linked && !ownFile) model.change(t('ifcimp.undo'), (tx) => Object.assign(made, shipWithHost(tx, build(tx.s), weldOn)));
   if (clippedN) warnings.push(t('ifcimp.warn.clipped', { n: clippedN }));
   if (plateGroups > builtUpN) warnings.push(t('ifcimp.warn.plate-groups', { n: plateGroups - builtUpN }));   // FX.1152
   // Manafe3; i18n-ignore: Manafe3 words (English for now)
@@ -992,6 +1010,11 @@ function convert(W, api, mid, fallbackName) {
   if (made.unnamed.size) warnings.push('CHECK: the file draws these sections otherwise than their name, and gives no weight that settles it; they are kept as drawn: ' + counts(made.unnamed));
   if (made.closed) warnings.push(made.closed + ' small step(s) in depth (up to ' + STEP_MAX + ' mm) between the lengths of tapered members were closed; the depths at the member ends are the file\'s.');
   if (made.small) warnings.push(made.small + ' built-up member(s) have a web under 6 mm or a flange under 8 mm (your shop minimums): the file\'s sizes are kept.');
+  if (made.joined) warnings.push(made.lengths + ' elements were joined end to end into ' + made.joined + ' columns and rafters of one piece: same element name, one line, no plate between them in the file. CHECK if you want a field splice there.');
+  if (joints.long) warnings.push(joints.long + ' columns or rafters were left in lengths: one piece would be over 12 m.');
+  if (made.moved) warnings.push(made.moved + ' cleat plates written with a purlin or girt were linked to the column or rafter they stand on.');
+  if (made.brackets) warnings.push(made.brackets + ' short brackets were linked to the column they stand on (taken as shop welded: the file does not say).');
+  if (made.linked && !fastenerIds.length && !openingIds.length) warnings.push('The file has no bolts, no holes and no weld sizes: the drawings show the plates and leave those out.');
   if (made.split) warnings.push(made.split + ' more built-up member(s): an element whose lengths do not meet came in as more than one member.');
   const notList = [...notConverted].map(([k, nn]) => { const [cls, why] = k.split('|'); return { cls, n: nn, why }; }).sort((a, b) => b.n - a.n || a.cls.localeCompare(b.cls));
   return {

@@ -110,10 +110,16 @@ const nearest = (P, hostParts) => { let near = null; for (const q of hostParts) 
  * part: the plate's part; hostParts: every part of the host member; byId: the build's parts by id (to find a part's main part).
  * role 'cleat': the foot is the start end (its middle and both edges). role 'edge' (F2 batch 1, a knee stiffener or diagonal,
  * welded edge-on between the flanges): its centre must be within half its width (+ FOOT_TOL) of the host's steel. Any other
+ * role 'any': a part linked by the IFC import (face, else edge; a section by an end). Any other
  * plate (a cap plate, an end plate) lies on its host: the middle of one of its faces (± t / 2 from its centre) must be on
  * the host's steel.
  */
 export function weldTarget(part, hostParts, byId, role = 'cleat') {
+  if (role === 'any') {   // a part the IFC import linked: a plate by its face, else by its edge; any other section by one of its ends
+    if (part.type === 'plate') { const r = weldTarget(part, hostParts, byId, 'face'); if (!r.problem) return r; const e = weldTarget(part, hostParts, byId, 'edge'); if (!e.problem) return e; }
+    const near = [part.start, part.end].map((P) => nearest(P, hostParts)).filter((n) => n && n.d <= FOOT_TOL).sort((a, b) => a.d - b.d)[0];
+    return near ? { attachTo: mainPart(near.q, byId).id } : { problem: 'off' };
+  }
   let best = null;
   if (role === 'cleat') {
     const half = (part.profile.b ?? part.profile.width) / 2;
@@ -133,7 +139,11 @@ export function weldTarget(part, hostParts, byId, role = 'cleat') {
     if (!faces.length) return { problem: 'off' };
     best = faces.sort((a, b) => a.d - b.d)[0].q;
   }
-  let main = best, guard = 0;
+  return { attachTo: mainPart(best, byId).id };
+}
+/** The main part of the assembly a part is in. */
+export function mainPart(part, byId) {
+  let main = part, guard = 0;
   while (main.attachTo && byId.get(main.attachTo) && guard++ < 10) main = byId.get(main.attachTo);
-  return { attachTo: main.id };
+  return main;
 }

@@ -104,7 +104,8 @@ export function builtUpParts(m) {
     const n = g[0].index + 1, base = m.id + '.s' + n;
     const common = { member: m.id, conn: null, segment: n, material: g[0].grade, phase: m.phase || 1, holes: [], cuts: [], setback: { start: 0, end: 0 }, endCuts: null, builtUp: true };
     // webs: one shaped plate over the piece, or one per segment (CJP butt welds) — see the header
-    const oneWeb = g.every((r) => Math.abs(r.web.t - g[0].web.t) < TOLJ && r.grade === g[0].grade) && (g[g.length - 1].x1 - g[0].x0) <= MAX_PLATE_LENGTH + TOLJ;
+    const oneWeb = g.every((r) => Math.abs(r.web.t - g[0].web.t) < TOLJ && r.grade === g[0].grade) && (g[g.length - 1].x1 - g[0].x0) <= MAX_PLATE_LENGTH + TOLJ
+      && g.every((r, i) => !i || r.straight === 'centre' || Math.abs(r[r.straight === 'top' ? 'top' : 'bot'].t - g[i - 1][r.straight === 'top' ? 'top' : 'bot'].t) < TOLJ);   // another flange thickness moves the web's edge: a web of its own (imported lengths)
     const webs = oneWeb && g.length > 1
       ? [{ r: g[0], n, t: g[0].web.t, grade: g[0].grade, hw: [g[0].hwStart, ...g.map((r) => r.hwEnd)],
         outline: [...g.map((r) => r.web.outline[0]), ...g[g.length - 1].web.outline.slice(1, -1), ...g.slice().reverse().map((r) => r.web.outline[r.web.outline.length - 1])] }]   // F2 batch 1: a stepped end has 6 corners

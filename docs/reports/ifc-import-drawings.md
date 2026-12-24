@@ -1,0 +1,33 @@
+# Full column and rafter drawings of an imported building (2026-12-24)
+
+User: the imported building showed no column or rafter with all its plates. **NOT FOR ISSUE.** The IFC is a project file and is not in the
+repository.
+
+## Causes
+- Tapered (built-up) members were drawn only after Manafe3's own "Connection parts"; an imported building has none.
+- The file writes each main column and each rafter as two elements that meet end to end, so none was one piece.
+- Purlin and girt cleats and the crane brackets were not part of the column or rafter they stand on.
+
+## What the import does now (`app/manafe3/ifc-assemble.js`)
+| Rule | Same test building, old | new |
+|---|---|---|
+| elements with the same name, alone with that name, on one line, no plate between, up to 12 m: one piece | 72 lengths | 18 columns of 9 000, 18 rafters of 10 488 |
+| cleats written with a purlin or girt go with the steel they touch | with the purlin / girt | 100 plates moved |
+| an I up to 1 m on a tapered member's flange goes with it | loose, 18 | on their columns, 18 |
+| tapered marks with a sheet | 0 of 4 | 6 of 6 (4 columns, 2 rafters) |
+| steel | 72 902.6 kg | 72 906.4 kg |
+
+The 3.8 kg: at the joint of 8 columns the lower web is drawn 696 deep and the upper 700; the lower one is now 700 there. A flange that changes
+from 10 to 6 keeps the file's plates and web depth (its web edge steps 4).
+
+## On the sheets
+The whole piece with every web and flange plate, base and end plates, cleats, bracket, the depths and positions where plates change, part list. The file has **no bolts, no holes and no
+weld sizes**: the sheets say so, draw no weld symbol and assume nothing.
+
+## To confirm by the user
+- Joining is read from the file's shape, not stated by it: check that no field splice is wanted at 6 000 (columns) and 4 484 (rafters).
+- Brackets and cleats are taken as shop welded.
+
+## Not closed
+- The knee has one 25 mm end plate in the file, on the rafter; the column side has none. Anchor holes, bolts and welds need a design.
+- Weights checked longhand on made-up members (`test-manafe3-ifc-solids.mjs`, part 8), with negative controls; the real building only by its totals.
