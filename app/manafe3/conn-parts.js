@@ -15,7 +15,9 @@
  *                  'bottom'); 8 bolts (loose bolts of the model, the column's phase)
  *     ridge / splice  (F2 batch 2 (2), option (a), user 2026-12-16) the end plates welded to the rafter, 8 holes each, the
  *                  bolts through each pair; the rafter's room for them (bu.gaps at a field splice, bu.trimEnd at the ridge)
- *     state.m3conn[buildingId] = { bases, bolts, holes, preview, banner }   what this put in, so a re-run or a
+ *     cleats       (item 32, 2026-12-24) a cleat whose 6 mm weld fails on PL8 becomes PL10 (result.cleat_sizes): the member's
+ *                  plate and place, and the building's spec.cleat_sizes, so a regenerated building and Design keep it
+ *     state.m3conn[buildingId] = { bases, bolts, holes, cleats, preview, banner }   what this put in, so a re-run or a
  *                  regenerated building (peb-building.js) takes it out again; preview = the column whose assembly sheet
  *                  drawings.js draws as the F2 preview (NOT FOR ISSUE)
  *   removeConnectionParts(tx, buildingId)   takes all of that out again
@@ -65,7 +67,9 @@ export function designView(state, buildingId) {
   const mc = state.m3conn?.[buildingId];
   const holes = new Map();
   for (const [mid, hid] of mc?.holes || []) { const l = holes.get(mid); if (l) l.add(hid); else holes.set(mid, new Set([hid])); }
-  const members = membersOfBuilding(state, buildingId).filter((m) => !ROLES.has(m.m3role)).map((m) => {
+  const was = new Map(mc?.cleats || []);   // item 32: a cleat as it was before Connection parts
+  const members = membersOfBuilding(state, buildingId).filter((m) => !ROLES.has(m.m3role)).map((m0) => {
+    const m = was.has(m0.id) ? { ...m0, ...was.get(m0.id) } : m0;
     const p = plain(m.bu), hs = holes.get(m.id);
     if (!p && !hs && !m.m3off && !m.m3pt) return m;
     const { m3off, m3pt, ...rest } = m;   // D7: a cap plate the wind-column top joint replaces
@@ -88,12 +92,19 @@ export function removeConnectionParts(tx, buildingId) {
     const bases = (mc.bases || []).filter((id) => have.has(id));
     if (bases.length) tx.removeConnections(bases);
     if ((mc.bolts || []).length) tx.removeBolts(mc.bolts);
+    for (const [mid, w] of mc.cleats || []) if (tx.s.members.some((m) => m.id === mid)) tx.updateMember(mid, w);   // item 32
+    setCleatSizes(tx, buildingId, null);
     for (const [mid, hid] of mc.holes || []) if (tx.s.members.some((m) => m.id === mid)) tx.removeHole(mid, hid);
   }
   for (const m of membersOfBuilding(tx.s, buildingId)) { const p = plain(m.bu); if (p || m.m3off || m.m3pt) tx.updateMember(m.id, { ...(p ? { bu: p } : {}), ...(m.m3off ? { m3off: null } : {}), ...(m.m3pt ? { m3pt: null } : {}) }); }   // D7: the cap plates come back
   keepWelds(tx, buildingId, 'conn', null);
   if (tx.s.m3conn && buildingId in tx.s.m3conn) { const next = { ...tx.s.m3conn }; delete next[buildingId]; tx.s.m3conn = Object.keys(next).length ? next : undefined; if (!tx.s.m3conn) delete tx.s.m3conn; }
   return { removed: old.length };
+}
+
+/** Item 32: the building's cleat sizes (null: none), in a new list (the state's own list is never changed in place). */
+function setCleatSizes(tx, id, sizes) {
+  tx.s.m3buildings = buildingsOf(tx.s).map((b) => { if (b.id !== id) return b; const { cleat_sizes, ...spec } = b.spec || {}; return { ...b, spec: sizes ? { ...spec, cleat_sizes: sizes } : spec }; });
 }
 
 /** A plate member from its engine centre / length / directions (engine coordinates), placed on site by xf. */
@@ -269,7 +280,18 @@ export function applyConnections(tx, result, buildingId = null) {
     }
   }
   for (const [n, m] of byName) if (!made.has(n)) made.set(n, m.id);
-  const cl = membersOfBuilding(tx.s, id).filter((m) => m.m3role === 'cleat').map((m) => m.id), rows = connectionWeldRows(result, made, cl);
+  const cl = membersOfBuilding(tx.s, id).filter((m) => m.m3role === 'cleat').map((m) => m.id);
+  // item 32: the cleats the engine gave a thicker plate; `from` = the generator's plate, what Remove puts back
+  mc.cleats = [];
+  for (const r of result.cleat_sizes || []) {
+    const m = tx.s.members.find((x) => x.id === cl[r.cleat]);
+    if (!m) { out.missing.push('cleat ' + r.key); continue; }
+    const at = (q) => ({ profile: q.profile, start: applyPt(xf, q.start.map(Number)).map(r3), end: applyPt(xf, q.end.map(Number)).map(r3) });
+    tx.updateMember(m.id, at(r.to)); mc.cleats.push([m.id, at(r.from)]);
+  }
+  out.cleats = mc.cleats.length;
+  if (out.cleats) setCleatSizes(tx, id, Object.fromEntries(result.cleat_sizes.map((r) => [r.key, r.to.profile])));
+  const rows = connectionWeldRows(result, made, cl);
   keepWelds(tx, id, 'conn', rows); out.welds = rows.length;
   const pv = byName.get(PREVIEW_COLUMN) || byName.get(result.column_tops?.[0]?.host_id);
   mc.preview = pv ? pv.id : null;

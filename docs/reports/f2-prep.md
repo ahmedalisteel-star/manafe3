@@ -1390,3 +1390,28 @@ are the same 10 in both versions and before item 14.
 **Not closed:** everything here is longhand only, VERIFIED False (the ridge plates also use the flush side's DG 16 yield lines, unverified). The purlins' own
 check does not include the push. A ridge slot beyond AISC J3 (YES walls) stays flagged. The M20 bolt length follows the N10 rule with ISO
 washer and nut sizes, not checked against a catalogue.
+
+## 18. The 10 failing cleats (open item 32, 2026-12-24)
+
+User: "fix please". Ten PL8x100 purlin / girt cleats at flange-brace points failed only in their weld: the fillet on 8 mm plate stops at
+6 mm (AISC J2.2b). They become PL10x100 with 8 mm. Same height, holes, bolts and host; the plate starts 1 mm further so it still bears on
+the web. "Connection parts" does it (`cleats.cleat_fixes`, `parts.fit_cleats`), only for a PL8 cleat whose weld metal is its only failure. The
+sizes are kept with the building (`cleat_sizes`, line@frame), used by Building… and by the next Design run, dropped when the purlin or girt lines
+change; removing the connection parts puts PL8 back.
+
+| building1-sized | cleats | weld load, N/mm old -> new | highest ratio old -> new |
+|---|---|---|---|
+| RA1, RB1 at frame 3 | CL8, CL63 | 976.8 -> 944.8 | 1.062 -> 0.770 |
+| RA2, RB2 at frames 2 and 4 | CL12, 14, 67, 69 | 951.5 -> 910.4 | 1.034 -> 0.742 |
+| GA4, GB4 at frames 2 and 4 | CL127, 129, 147, 149 | 939.4 -> 909.7 | 1.021 -> 0.742 |
+
+| | old | new |
+|---|---|---|
+| cleats DESIGNED / FAILS / NOT EVALUATED | 160 / 10 / 26 | 170 / 0 / 26 |
+| the 10 cleats | PL8x100x180, 1.13 kg, 6 mm | PL10x100x180, 1.41 kg, 8 mm |
+| steel with connection parts | 18 015.4 kg | 18 018.2 kg |
+| built-up assembly marks / sheets | 19 | 20 (frame 3's columns no longer match frames 2 and 4) |
+
+No other cleat result changed. Checked: the load and the ratio of CL8 longhand (`test_parts.py::test_failing_cleat_welds_become_pl10`), with negative controls.
+**Not closed:** the cleat rules stay VERIFIED False; the 26 NOT EVALUATED cleats (items 22, 28) are not touched. Buildings with other sizes were
+not run, except this one with both walls not expandable (the same 10). The apex building was not re-run.

@@ -40,6 +40,7 @@ function, depth_frame(): the section hangs from the member line along (-cos r, -
 """
 from __future__ import annotations
 
+import dataclasses
 import math
 
 BANNER = "NOT FOR ISSUE - F2 column part list (converted from the connection results; nothing here is designed by this file)"
@@ -671,6 +672,31 @@ def cleat_weld_rows(out: dict, cleats_result: dict) -> list[dict]:
     return rows
 
 
+def fit_cleats(b, li, out: dict, an: dict) -> tuple:
+    """Item 32 (2026-12-24): the cleats checked with the flange-brace forces; where a PL8 cleat fails only in its weld metal, it
+    becomes PL10 (cleats.cleat_fixes) and the building is generated again. Returns (b, out); no failure: the same two."""
+    from engine.connections.cleats import cleat_fixes
+    from engine.connections.joints import joint_list
+    from engine.connections.stability_braces import building_stability_braces
+    from engine.peb.building import peb_building
+    fixes = cleat_fixes(out, building_stability_braces({"joints": joint_list(b, out)}, out, an, li, b=b)["cleats"])
+    if not fixes:
+        return b, out
+    b2 = dataclasses.replace(b, cleat_sizes={**(b.cleat_sizes or {}), **fixes})
+    return b2, peb_building(b2)
+
+
+def cleat_size_rows(b, out: dict) -> list[dict]:
+    """Every cleat with a given size (item 32), with the plate the generator puts there without it: what the app swaps and restores."""
+    from engine.peb.building import peb_building
+    if not b.cleat_sizes:
+        return []
+    old = peb_building(dataclasses.replace(b, cleat_sizes=None))["cleats"]
+    pick = lambda c: {k: c[k] for k in ("profile", "start", "end")}
+    return [{"cleat": i, "key": f"{c['line']}@{c['frame'] + 1}", "host_id": c.get("host_id"), "from": pick(old[i]), "to": pick(c)}
+            for i, c in enumerate(out["cleats"]) if c.get("frame") is not None and c["profile"] != old[i]["profile"]]
+
+
 def building_connection_parts(b0, li) -> dict:
     """POST /peb/connections: the generator, the analysis and the connection results run in turn, then the part list
     (column_parts, with the knee detail) and the base connections for the app. Nothing is stored. NOT FOR ISSUE."""
@@ -685,13 +711,16 @@ def building_connection_parts(b0, li) -> dict:
     b, _ = resolve(b0)
     out = peb_building(b)
     an = analyse_building(b, li)
+    b, out = fit_cleats(b, li, out, an)          # item 32: before the joints, so every result sees the same cleats
     jr = building_joints(b0, li, analysis=an, out=out)
     bs = building_bases(jr, out, BaseSettings(), analysis=an)
     wr = building_welds(jr, out, an, bs, base_settings=BaseSettings(), li=li)
     ep = building_endplates(jr, out)
     lst = column_parts(out, bs, wr, ep)
     braces = building_stability_braces(jr, out, an, li, b=b)
-    return complete_parts(lst, out, bs, wr, building_eave_transfer(b, jr, out, an, ep), braces["cleats"])
+    res = complete_parts(lst, out, bs, wr, building_eave_transfer(b, jr, out, an, ep), braces["cleats"])
+    res["cleat_sizes"] = cleat_size_rows(b, out)
+    return res
 
 
 def complete_parts(lst: dict, out: dict, bases_result: dict, welds_result: dict, eave_result: dict, cleats_result: dict) -> dict:

@@ -69,8 +69,10 @@ def sized():
     fx = json.loads((FIX / "building1-sized.json").read_text(encoding="utf-8"))
     b0, li = BuildingInput(**fx["building"], sizes=BuiltUpSizes(**fx["sizes"])), LoadsInput(**fx["loads"])
     b, _ = resolve(b0)
-    out = peb_building(b)
+    out0 = peb_building(b)
     an = analyse_building(b, li)
+    cl0 = building_stability_braces(building_joints(b0, li, analysis=an, out=out0), out0, an, li, b=b)["cleats"]
+    b, out = P.fit_cleats(b, li, out0, an)       # item 32: 10 cleats PL8 -> PL10
     jr = building_joints(b0, li, analysis=an, out=out)
     bs = building_bases(jr, out, BaseSettings(), analysis=an)
     wr = building_welds(jr, out, an, bs, base_settings=BaseSettings(), li=li)
@@ -78,9 +80,11 @@ def sized():
     ea = building_eave_transfer(b, jr, out, an, ep)
     cl = building_stability_braces(jr, out, an, li, b=b)["cleats"]
     full = P.column_parts(out, bs, wr, ep)
-    return {"b": b, "li": li, "out": out, "an": an, "jr": jr, "bs": bs, "wr": wr, "ep": ep,
+    answer = P.complete_parts(copy.deepcopy(full), out, bs, wr, ea, cl)
+    answer["cleat_sizes"] = P.cleat_size_rows(b, out)
+    return {"b": b, "li": li, "out": out, "out0": out0, "cl0": cl0, "an": an, "jr": jr, "bs": bs, "wr": wr, "ep": ep,
             "list": P.column_parts(out, bs, wr), "full": full,
-            "eave": ea, "cl": cl, "answer": P.complete_parts(copy.deepcopy(full), out, bs, wr, ea, cl)}
+            "eave": ea, "cl": cl, "answer": answer}
 
 
 def _part(lst, pid):
@@ -364,7 +368,7 @@ def test_connection_fixtures_match_the_engine(sized):
     building1-sized, read by tests/bin/test-manafe3-connparts.mjs. Written 2026-12-08 (F2 batch 1)."""
     from engine.tests.test_app_fixtures import FIX, _canon_hash
     full = json.loads(json.dumps(sized["answer"]))       # 2026-12-23: the endpoint's whole answer (tops, member and cleat welds)
-    assert _canon_hash(json.loads(json.dumps(sized["out"]))) == _canon_hash(json.loads((FIX / "building1-sized-result.json").read_text(encoding="utf-8")))
+    assert _canon_hash(json.loads(json.dumps(sized["out0"]))) == _canon_hash(json.loads((FIX / "building1-sized-result.json").read_text(encoding="utf-8")))
     assert _canon_hash(json.loads(json.dumps(full))) == _canon_hash(json.loads((FIX / "building1-sized-connections.json").read_text(encoding="utf-8")))
 
 
@@ -425,3 +429,52 @@ def test_rafter_end_plates_option_a_by_hand(sized):
     lst = P.column_parts(sized["out"], sized["bs"], sized["wr"], ep)
     assert not any(p["id"].startswith("F2-R-EP") for p in lst["parts"])
     assert any(n["joint"] == "F2-R" and "DESIGNED" in n["why"] for n in lst["not_modelled"])
+
+
+@pytest.mark.slow
+def test_failing_cleat_welds_become_pl10(sized):
+    """Item 32 (2026-12-24): the 10 PL8 cleats whose 6 mm weld fails become PL10 with 8 mm; nothing else changes."""
+    from engine.connections.cleats import cleat_fixes
+    by = lambda r: {x["joint"]: x for x in r["cleats"]}
+    old, new = by(sized["cl0"]), by(sized["cl"])
+    failed = {j for j, x in old.items() if x["status"] == "FAILS"}
+    assert failed == {"CL8", "CL12", "CL14", "CL63", "CL67", "CL69", "CL127", "CL129", "CL147", "CL149"}
+    assert {j for j in old if old[j] != new[j]} == failed
+    assert all((old[j]["cleat"], new[j]["cleat"], new[j]["weld_leg"], new[j]["status"]) == ("PL8x100", "PL10x100", 8.0, "DESIGNED") for j in failed)
+    assert [old["CL8"]["governing"]["U"], new["CL8"]["governing"]["U"]] == [1.0616, 0.7702]
+    # longhand, CL8: only the couple |R| (tc + tw) / 2 over tc W depends on the plate, so the flow across the weld falls by
+    # exactly |R| tw / (2 W) (1 / 8 - 1 / 10) (tc / tc cancels); F_out's couple goes with 1 / tc
+    c = next(q for q in new["CL8"]["cases"] if q["combo"] == new["CL8"]["governing"]["combo"])
+    g, tw = new["CL8"]["geometry"], new["CL8"]["materials"]["web"]["t"]
+    yc = (g["up_low"] + g["up_high"]) / 2
+    def flow(tc):
+        R, F, N = abs(c["R"]) * 1000, c["F_out"] * 1000, abs(sum(c["N"])) * 1000
+        z = R / 200 + 3 * N * yc / 1e4 + (F * yc + R * (tc + tw) / 2) / (tc * 100)
+        return (z * z + (F / 200) ** 2 + (N / 200) ** 2) ** 0.5
+    assert flow(8) == pytest.approx(old["CL8"]["weld_flow_max"], rel=1e-3) and flow(10) == pytest.approx(new["CL8"]["weld_flow_max"], rel=1e-3)
+    assert flow(10) / (0.75 * 0.6 * 70 * 6.894757 * 0.70710678 * 8) == pytest.approx(0.7702, rel=3e-3)       # E70, J2.4
+    # the plate still bears on the purlin's web: its start moves half the 2 mm; the holes and the height stay
+    for r in sized["answer"]["cleat_sizes"]:
+        a, b = sized["out0"]["cleats"][r["cleat"]], sized["out"]["cleats"][r["cleat"]]
+        assert math.dist(r["from"]["start"], r["to"]["start"]) == pytest.approx(1.0, abs=2e-3)
+        assert a["holes"] == b["holes"] and a["height"] == b["height"] and a["host_id"] == b["host_id"]
+    assert len(sized["answer"]["cleat_sizes"]) == 10
+    # negative controls: a cleat that also fails something else is not changed; the passing building gives no change
+    also = json.loads(json.dumps(sized["cl0"]))
+    next(x for x in also["cleats"] if x["joint"] == "CL8")["checks"].append({"name": "bolt shear", "U": 1.2})
+    assert len(cleat_fixes(sized["out0"], also)) == 9
+    assert cleat_fixes(sized["out"], sized["cl"]) == {}
+
+
+def test_cleat_sizes_are_checked():
+    from engine.peb.building import BuildingInput, peb_building
+    kw = dict(span=24000, eave_height=6000, roof_slope=0.1, bay_spacing=6000, n_bays=4)
+    a, b = peb_building(BuildingInput(**kw)), peb_building(BuildingInput(**kw, cleat_sizes={"RA1@3": "PL10x100"}))
+    diff = [(x["line"], x["frame"], y["profile"]) for x, y in zip(a["cleats"], b["cleats"]) if x != y]
+    assert diff == [("RA1", 2, "PL10x100")] and a["members"] == b["members"]
+    strut = next(c for c in a["cleats"] if c["profile"] == "PL12x100")      # a thicker strut cleat is never made thinner
+    same = peb_building(BuildingInput(**kw, cleat_sizes={f"{strut['line']}@{strut['frame'] + 1}": "PL10x100"}))
+    assert same["cleats"] == a["cleats"]
+    for bad in ({"RA99@3": "PL10x100"}, {"RA1@9": "PL10x100"}, {"RA1@3": "PL9x100"}, {"RA1": "PL10x100"}):
+        with pytest.raises(ValueError, match="cleat sizes"):
+            peb_building(BuildingInput(**kw, cleat_sizes=bad))

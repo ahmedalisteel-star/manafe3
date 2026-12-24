@@ -24,6 +24,7 @@ export function mountConnParts({ model, edit, print }) {
       btn.dataset.m3State = 'done';
       print(`Connection parts (${sum.building}): ${sum.bases} base plates, ${sum.plates} connection plates, ${sum.holes} holes, ${sum.bolts} bolts`
         + (sum.basesSkipped.length ? `; base plates kept as they were: ${sum.basesSkipped.length}` : '') + (sum.missing.length ? `; not in the model: ${sum.missing.join(', ')}` : '')
+        + (sum.cleats ? `; ${sum.cleats} cleats made ${[...new Set(res.cleat_sizes.map((r) => r.to.profile))].join(' / ')} for their weld (run Design again for their rows)` : '')
         + '. Drawings now has an assembly sheet for every column and rafter.' + ' ' + BANNER);
     } catch (e) { btn.dataset.m3State = 'error'; print('Connection parts: ' + e.message); }
     finally { busy = false; }

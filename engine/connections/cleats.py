@@ -638,6 +638,20 @@ def check_cleat(geom: dict, pieces: list[dict], combos: list[list[dict]], mats: 
             "fixes": sorted({f"{r['name']}: {FIXES[r['key']]}" for r in bad})}
 
 
+def cleat_fixes(out: dict, cleats_result: dict) -> dict[str, str]:
+    """Item 32 (2026-12-24): {"<line>@<frame line, 1-based>": "PL10x100"} for every PL8x100 cleat whose ONLY failing check is its
+    weld metal at the J2.2b maximum of 6 mm: PL10 allows an 8 mm fillet. A cleat that fails anything else is not in it."""
+    fixes = {}
+    for x in cleats_result["cleats"]:
+        if x["status"] != FAILS or x["cleat"] != "PL8x100":
+            continue
+        bad = [r for r in x["checks"] if r["U"] > 1.0]
+        c = out["cleats"][int(x["joint"][2:]) - 1]
+        if c["frame"] is not None and all(r["name"].startswith("weld metal") for r in bad):
+            fixes[f"{c['line']}@{c['frame'] + 1}"] = "PL10x100"
+    return fixes
+
+
 def weld_leg(flow: float, t_thinner: float, st: CleatSettings) -> float | None:
     """The smallest leg of FILLET_LEGS ≥ max(J2.4 by the thinner part, shop_min_leg) whose weld metal (no directional
     increase) carries `flow` N/mm; None when even the largest fillet does not."""

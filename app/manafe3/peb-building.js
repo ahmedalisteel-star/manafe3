@@ -139,6 +139,7 @@ export function buildingRequest(form, state = null) {
   }
   // open item 16.4: per-line gauges from Design… Apply ({line or piece id: profile}); the engine refuses another depth
   if (form.line_profiles && typeof form.line_profiles === 'object' && Object.keys(form.line_profiles).length) body.sections.lines = { ...form.line_profiles };
+  if (form.cleat_sizes && Object.keys(form.cleat_sizes).length) body.cleat_sizes = { ...form.cleat_sizes };   // item 32: Connection parts' PL10 cleats
   return body;
 }
 
@@ -153,12 +154,14 @@ export function buildingRequest(form, state = null) {
 export const LINE_GEOMETRY_FIELDS = ['span', 'eave_height', 'roof_slope', 'n_bays', 'bay_spacing', 'bays', 'roof_spacing_a', 'roof_spacing_b',
   'roof_first_a', 'roof_first_b', 'apex_gap', 'girt_spacing_a', 'girt_spacing_b', 'girt_first', 'braced_bays', 'span_ref', 'grid_inset'];
 export const GAUGES_CLEARED = 'Per-line gauges cleared: geometry changed, re-run Design';
+const norm = (v) => { const t = String(v ?? '').trim(); return t !== '' && Number.isFinite(Number(t)) ? String(Number(t)) : t.replace(/\s+/g, ' '); };
+const lineGeometryChanged = (kept, form) => LINE_GEOMETRY_FIELDS.some((k) => norm(kept[k] ?? BUILDING_DEFAULTS[k]) !== norm(form?.[k] ?? BUILDING_DEFAULTS[k]));
+/** Item 32: the cleat sizes (line@frame) stay while the geometry that numbers the lines does; else none (Connection parts finds them again). */
+export const keptCleatSizes = (kept, form) => (kept?.cleat_sizes && !lineGeometryChanged(kept, form) ? { ...kept.cleat_sizes } : null);
 export function keptLineProfiles(kept, form) {
   const all = kept?.line_profiles || {};
   if (!Object.keys(all).length) return { line_profiles: {}, dropped: [], cleared: false };
-  const norm = (v) => { const t = String(v ?? '').trim(); return t !== '' && Number.isFinite(Number(t)) ? String(Number(t)) : t.replace(/\s+/g, ' '); };
-  const dflt = (k) => BUILDING_DEFAULTS[k];
-  if (LINE_GEOMETRY_FIELDS.some((k) => norm(kept[k] ?? dflt(k)) !== norm(form?.[k] ?? dflt(k)))) return { line_profiles: {}, dropped: Object.keys(all).sort(), cleared: true };
+  if (lineGeometryChanged(kept, form)) return { line_profiles: {}, dropped: Object.keys(all).sort(), cleared: true };
   const dims = (n) => { const m = String(n || '').trim().match(/^([CZ])\s*(\d+(?:\.\d+)?)\s*[xX]\s*(\d+(?:\.\d+)?)\s*[xX]\s*(\d+(?:\.\d+)?)\s*[xX]\s*(\d+(?:\.\d+)?)$/i); return m ? `${m[1].toUpperCase()}${+m[2]}x${+m[3]}x${+m[4]}` : null; };
   const role = (id) => (/^R[AB]0(-\d+)?$/.test(id) ? 'eave_strut' : /^R[AB]\d+$/.test(id) ? 'purlin' : /^G[AB]\d+$/.test(id) ? 'girt' : null);
   const keep = {}, dropped = [];

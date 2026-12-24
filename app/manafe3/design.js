@@ -134,7 +134,7 @@ export function buildingKey(state, buildingId) {
   const ids = new Set(ms.map((m) => m.id));
   const conns = v.connections.filter((c) => refersTo(c, ids));
   const b = buildingsOf(state).find((x) => x.id === buildingId);
-  const { name, ...spec } = b?.spec || {};
+  const { name, cleat_sizes, ...spec } = b?.spec || {};   // item 32: cleat_sizes comes from Connection parts (#16)
   return JSON.stringify({ members: ms.map(memberKey), conns, spec, loads: state.m3loads ?? null, design: state.m3design ?? null });
 }
 /**

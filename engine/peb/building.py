@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
+import re
 import string
 from dataclasses import dataclass, field
 
@@ -64,6 +65,8 @@ class BuildingInput:
     roof_type: str | None = None            # open item 15 (user 2026-11-18), REQUIRED for the R-factor / I6.2.3:
                                             # "through_fastened" or "standing_seam"; None = not given → strict, bare DSM
     fastener_x: float = 0.33                # I6.2.3 fastener position x (project input, TO CONFIRM)
+    cleat_sizes: dict | None = None         # item 32 (2026-12-24): {"RA1@3": "PL10x100"}: the cleat of line RA1 at frame line
+                                            # 3 (1-based); Connection parts fills it (connections/cleats.cleat_fixes)
 
     def bay_list(self) -> tuple[float, ...]:
         return tuple(float(v) for v in self.bays) if self.bays else (float(self.bay_spacing),) * int(self.n_bays)
@@ -92,6 +95,12 @@ class BuildingInput:
         for k in ("wc_braces_first", "wc_braces_last"):
             if not (isinstance(getattr(self, k), int) and 0 <= getattr(self, k) <= 10):
                 raise ValueError("wind-column flange braces: every n-th girt, n a whole number 0 (none) to 10")
+        for k, p in (self.cleat_sizes or {}).items():
+            m = re.fullmatch(r"([RG][AB]\d+)@(\d+)", str(k))
+            if not m or not 1 <= int(m[2]) <= len(bays) + 1:
+                raise ValueError(f"cleat sizes: {k} is not a purlin / girt line at a frame line (e.g. RA1@3)")
+            if p not in CLEAT_SIZES:
+                raise ValueError(f"cleat sizes: {k}: {p} must be one of {', '.join(CLEAT_SIZES)}")
         check_section("wind column section", self.wind_column)
         check_section("end rafter section", self.end_rafter)
 
@@ -204,7 +213,7 @@ def peb_building(b: BuildingInput) -> dict:
     overhang = z.bf / 2 + cf_dims(b.sections.girt)["H"]     # to the end-wall girt line
     xb = x_bracing(lines, lines["walls"], bi)
     sec = secondary_members(lines, frames, end_overhang=overhang, bolt=b.bolt, fixed_lap=b.fixed_lap, extra_holes=rods["holes"],
-                            cleat_profiles=strut_purlin_cleats(lines, xb, braced, b.roof_slope))
+                            cleat_profiles=cleat_profiles(b, lines, strut_purlin_cleats(lines, xb, braced, b.roof_slope)))
     girts = [m for m in sec["members"] if m["role"] == "girt"]
     others = [m for m in sec["members"] if m["role"] != "girt"]
     rafter_ends = {x for i, x in ((0, frames[0]), (b.n_bays, L)) if (b.end_first if i == 0 else b.end_last) == "rafter"}
@@ -375,6 +384,21 @@ class SeatFinder:
 #: weld failed at the design-side sizes; recheck after AISI J3.3 is verified)
 STRUT_CLEAT = "PL12x100"
 GABLE_CLEAT = "PL8x100"
+#: the plates a cleat may be given (BuildingInput.cleat_sizes, item 32)
+CLEAT_SIZES = ("PL8x100", "PL10x100", "PL12x100")
+
+
+def cleat_profiles(b, lines: dict, struts: dict) -> dict:
+    """The strut cleats plus the job's own (item 32); the thicker plate stays where both name one cleat."""
+    out, ids = dict(struts), {ln["id"] for ln in lines["roof"] + lines["walls"]}
+    for k, p in (b.cleat_sizes or {}).items():
+        line, frame_no = k.split("@")
+        if line not in ids:
+            raise ValueError(f"cleat sizes: no purlin or girt line {line} in this building")
+        at = (line, int(frame_no) - 1)
+        if at not in out or plate_t(p) > plate_t(out[at]):
+            out[at] = p
+    return out
 
 
 def strut_purlin_cleats(lines: dict, roof_braces: list[dict], braced: list[int], slope: float) -> dict:

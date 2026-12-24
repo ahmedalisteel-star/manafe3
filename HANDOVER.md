@@ -134,7 +134,8 @@ Record: `docs/reports/test-speedup.md`, `docs/reports/f2-prep.md`.
   PL15x250x395, 6 x M20, the ridge column 20 short of them, bolted to a clip under one plate (wc_top.py `ridge_checks`). OPEN: the purlins' check does not include the push; all longhand, VERIFIED False.
   MERGED into fast-track 2026-12-24 on the user's word, with DetailCraft 0.16.0; sheets stay NOT FOR ISSUE (10 cleats fail, joint checks unverified).
   **2026-12-24, branch `claude/project-thread-8fz214`, NOT in fast-track, waiting for the user's review:** full column and rafter sheets for imported
-  IFC buildings (`app/manafe3/ifc-assemble.js`, `docs/reports/ifc-import-drawings.md`). Next: the 10 failing cleats.
+  IFC buildings (`app/manafe3/ifc-assemble.js`, `docs/reports/ifc-import-drawings.md`); and the 10 failing cleats PL8 -> PL10 with 8 mm
+  fillets, set by Connection parts (item 32, `docs/reports/f2-prep.md` section 18).
 - **F3 note (#12, user 2026-12-08):** the built-up assembly sheet must draw the tapered web and the stepped column top.
 - **Proved detailing-only:** the Design result (`check_building`, building1-sized) with the K1 / K2 detail on the generator
   output equals the plain run byte for byte (`test_design_result_identical_with_knee_detail`, negative control included).
@@ -2401,7 +2402,7 @@ manafe3.py starts both (stdlib only; runs `uv sync` on first use)
    the whole of building1 about a line through (0, 0) and (1, 0.3) gives part marks 53 → 54 (b12, b14 and b16, Z200 gable
    girts, × 4 / × 4 / × 2). The same happens with the plate links removed (assembly marks 45 → 46 then). Mirrors about the X or
    Y axis change nothing. Not fixed; the cause (coordinate rounding in the part signature) is Claude's reading, not traced.
-32. **10 cleats FAIL weld metal on apex and sized — candidate fix PL10 with an 8 mm fillet; the user decides later, NOT in F1**
+32. **FIXED 2026-12-24 (user: "fix please"; on the branch, not in fast-track): Connection parts makes them PL10 with 8 mm, f2-prep section 18.** Before: **10 cleats FAIL weld metal on apex and sized — candidate fix PL10 with an 8 mm fillet; the user decides later, NOT in F1**
    (user 2026-12-02). With the flange-brace forces, the PL8 cleats CL8 / CL63 (RA1 / RB1), CL12 / 14 / 67 / 69 (RA2 / RB2) and
    CL127 / 129 / 147 / 149 (GA4 / GB4) fail weld metal at the 6 mm maximum fillet on PL8 (J2.2b): U 1.0020–1.0639 (apex 1.0431 /
    1.0101 / 1.0020; sized 1.0639 / 1.0369 / 1.0183). They show as FAILS rows in Design Check with the engine's fix option ("a

@@ -8,7 +8,7 @@
  * member) or "New building". Updating regenerates only that building's generated members; your own members, footings
  * and the other buildings stay. The mapping is peb-building.js.
  */
-import { BUILDING_DEFAULTS, buildingRequest, keptLineProfiles, filterLineProfiles, GAUGES_CLEARED, requestBuilding, applyBuilding, removeBuilding, buildingsOf, membersOfBuilding, buildingOfMember, SIZE_FIELDS, SPAN_REFS, ROOF_TYPES, roofTypeFlag } from './peb-building.js';
+import { BUILDING_DEFAULTS, buildingRequest, keptLineProfiles, keptCleatSizes, filterLineProfiles, GAUGES_CLEARED, requestBuilding, applyBuilding, removeBuilding, buildingsOf, membersOfBuilding, buildingOfMember, SIZE_FIELDS, SPAN_REFS, ROOF_TYPES, roofTypeFlag } from './peb-building.js';
 import { requestDefaults, APEX_FIELDS, apexDefaults } from './peb-frame.js';
 import { STARTER } from './coldformed.js';
 import { pebMenuItem } from './peb-menu.js';
@@ -145,6 +145,8 @@ export function mountPebBuilding({ model, edit, print, fit, selected }) {
     // Manafe3 open item 16.4: Design… Apply's per-line gauges — cleared when the line geometry changes, dropped when the
     // role changes depth, and only ids the regenerated building has are sent
     const kl = keptLineProfiles(buildingsOf(model().state).find((x) => x.id === which())?.spec, form);
+    const cs = keptCleatSizes(buildingsOf(model().state).find((x) => x.id === which())?.spec, form);   // item 32
+    if (cs) form.cleat_sizes = cs;
     let body;
     try { body = buildingRequest(form, model().state); } catch (err) { ui.note.textContent = err.message; return; }
     if (form.grids_mode === 'replace' && !window.confirm('Replace ALL grid lines of the model with the building\'s grids? Your other grid lines will be removed (Undo brings them back).')) return;

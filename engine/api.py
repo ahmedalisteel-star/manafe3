@@ -204,6 +204,7 @@ class BuildingRequest(BaseModel):
     roof_type: Literal["through_fastened", "standing_seam"] | None = Field(
         None, description="roof panel (open item 15): required for the R-factor (I6.2.1) and I6.2.3; not given → strict, bare DSM")
     fastener_x: float = Field(0.33, gt=0, le=1, description="AISI S100-16 I6.2.3 fastener position x (TO CONFIRM)")
+    cleat_sizes: dict[str, str] | None = Field(None, description='item 32: {"RA1@3": "PL10x100"}, the cleat of a line at a frame line (1-based)')
 
 
 @app.post("/peb/building")
@@ -229,7 +230,7 @@ def _building_input(req: BuildingRequest) -> BuildingInput:
         bays=tuple(req.bays) if req.bays else None, span_ref=req.span_ref, grid_inset=req.grid_inset,
         wc_braces_first=req.wc_braces_first, wc_braces_last=req.wc_braces_last, ridge_flange_braces=req.ridge_flange_braces,
         wc_top_flange_braces=req.wc_top_flange_braces, gable_top_row_clear=req.gable_top_row_clear, kink_flange_braces=req.kink_flange_braces,
-        brace_axial=req.brace_axial, roof_type=req.roof_type, fastener_x=req.fastener_x,
+        brace_axial=req.brace_axial, roof_type=req.roof_type, fastener_x=req.fastener_x, cleat_sizes=req.cleat_sizes,
         wind_column=req.wind_column.model_dump() if req.wind_column else None, end_rafter=req.end_rafter.model_dump() if req.end_rafter else None)
 
 

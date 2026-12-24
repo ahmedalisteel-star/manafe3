@@ -68,12 +68,35 @@ const col = byName(st, 'F2-CA'), raf = byName(st, 'F2-RA');
 {
   const lm = D.liveColorMap(st, dRun, () => model);
   ok(D.buildingKey(st, 'B1') === dKey0 && !lm.stale().length, '#16 Design still current after Connection parts', lm.stale());
-  ok(JSON.stringify(D.designRequest(st, { building: 'B1' })) === dReq0, '#16 the same Design request (the same result)');
+  // item 32 (2026-12-24), old -> new: the same request -> the same but for the 10 PL10 cleats, which Design's cleat rows need
+  const rq = D.designRequest(st, { building: 'B1' }), cs = rq.building.cleat_sizes;
+  delete rq.building.cleat_sizes;
+  ok(JSON.stringify(rq) === dReq0 && Object.keys(cs || {}).length === 10 && cs['RA1@3'] === 'PL10x100', '#16 the same Design request, plus the 10 cleat sizes', cs);
   ok(lm.get(col.id) === dCol0[1] && lm.get(raf.id) === dCol0[0] && dCol0[0] !== D.NOT_EVALUATED_COLOR, '#16 the same colours', [dCol0, lm.get(col.id)]);
   // negative control: a real design edit (a rafter end moved 10 mm) still marks it out of date
   const m2 = new Model(JSON.parse(JSON.stringify(st)));
   m2.change('move', (tx) => tx.updateMember(raf.id, { end: [raf.end[0], raf.end[1], raf.end[2] + 10] }));
   ok(D.buildingKey(m2.state, 'B1') !== dKey0, '#16 negative control: a moved rafter is still out of date');
+}
+
+// ---- item 32: the 10 cleats whose 6 mm weld fails on PL8 ---------------------------------------------------------------------
+{
+  const cl = (s) => s.members.filter((m) => m.m3role === 'cleat'), old = JSON.parse(before).m.filter((m) => m.m3role === 'cleat'), now = cl(st);
+  const ch = now.map((m, i) => [old[i], m]).filter(([a, b]) => JSON.stringify(a) !== JSON.stringify(b));
+  ok(sum.cleats === 10 && ch.length === 10 && ch.every(([a, b]) => a.profile === 'PL8x100' && b.profile === 'PL10x100' && near(Math.hypot(...a.start.map((v, i) => v - b.start[i])), 1, 2e-3)
+    && JSON.stringify(a.holes) === JSON.stringify(b.holes)), '10 cleats PL8 -> PL10, moved 1 mm off the web, the holes as they were', ch.length);
+  const parts = ch.map(([, b]) => built.parts.find((p) => p.member === b.id));
+  ok(parts.every((p) => p && p.attachTo && /^PL10x100/.test(p.profileName) && !p.m3na), 'each still stands on its rafter or column', parts.map((p) => p?.profileName));
+  // regenerated with the building's stored sizes; Remove puts the PL8 plates back
+  ok(Bld.buildingRequest(st.m3buildings[0].spec, st).cleat_sizes?.['GB4@4'] === 'PL10x100', 'Building... sends the sizes again');
+  ok(Bld.keptCleatSizes(st.m3buildings[0].spec, { ...st.m3buildings[0].spec, cleat_sizes: undefined })?.['RA1@3'] === 'PL10x100'
+    && Bld.keptCleatSizes(st.m3buildings[0].spec, { ...st.m3buildings[0].spec, roof_spacing_a: '1234' }) === null, 'kept with the same lines, cleared with other purlin spacing');
+  const m3 = new Model(JSON.parse(JSON.stringify(st)));
+  m3.change('remove', (tx) => CP.removeConnectionParts(tx, 'B1'));
+  ok(JSON.stringify(cl(m3.state).map((m) => [m.profile, m.start, m.end])) === JSON.stringify(old.map((m) => [m.profile, m.start, m.end])) && !m3.state.m3buildings[0].spec.cleat_sizes, 'Remove: every cleat as before');
+  const m4 = new Model(JSON.parse(JSON.stringify(st)));
+  m4.change('again', (tx) => CP.applyConnections(tx, CON, 'B1'));
+  ok(JSON.stringify(cl(m4.state)) === JSON.stringify(now), 'run twice: the same cleats');
 }
 
 // ---- 0. what was added ------------------------------------------------------------------------------------------------------
@@ -251,12 +274,12 @@ ok(!built.problems.some((p) => p.hard), 'no hard build problem', built.problems.
   const byHand = (eng.length * eng.width - 2 * 200) * eng.t * 7850e-9;   // the bevel is +-, so the mean = the mid-plane area
   ok(near(stb.weight, byHand, 0.01), '#6 STB1 weight = (L x b - 2 clips) x t x 7850 by hand', [stb.weight, byHand]);
 }
-// ---- 6. the built-up sheets (F3, 2026-12-23: all 19, was the preview of F2-CA alone; test-manafe3-f3-sheets.mjs reads them) ---------------------------------------------------------------------------------------------------------
+// ---- 6. the built-up sheets (F3, 2026-12-23: all 20, item 32: frame 3's columns are their own mark (19 before 2026-12-24); was the preview of F2-CA alone; test-manafe3-f3-sheets.mjs reads them) ---------------------------------------------------------------------------------------------------------
 {
   const marks = markParts(built);
   const set = drawingSet(st, built, marks, { date: '2026-12-08' });
   const pv = set.sheets.filter((s) => / - PREVIEW, NOT FOR ISSUE$/.test(s.title));
-  ok(pv.length === 19 && pv.every((s) => s.kind === 'assembly' && s.items.some((it) => it.k === 'text' && it.s === M3_PREVIEW_STAMP)), '19 built-up assembly sheets, each stamped NOT FOR ISSUE', set.sheets.map((s) => s.title).slice(-3));
+  ok(pv.length === 20 && pv.every((s) => s.kind === 'assembly' && s.items.some((it) => it.k === 'text' && it.s === M3_PREVIEW_STAMP)), '20 built-up assembly sheets, each stamped NOT FOR ISSUE', set.sheets.map((s) => s.title).slice(-3));
   ok(set.builtUpLeftOut.length === 0, 'no built-up assembly left out');
 }
 const f2ca = (set, marks) => set.sheets.find((s) => s.id === 'assembly:' + marks.asmMark.get(marks.asmOf.get(col.id + '.s1.web')));   // F2-CA's sheet

@@ -38,7 +38,8 @@ const st = model.state, { b, k, set } = draw(st);
 const rows = k.assemblies.filter((a) => b.byId.get(a.ids[0]).builtUp), sheetOf = (mark, s = set) => s.sheets.find((q) => q.id === 'assembly:' + mark);
 const rowOf = (n) => { const id = st.members.find((m) => m.name === n).id; return rows.find((a) => a.ids.some((i) => b.byId.get(i).member === id)); };
 const texts = (s) => s.items.filter((it) => it.k === 'text');
-ok(rows.length === 19 && !set.builtUpLeftOut.length && rows.every((a) => set.sheets.filter((s) => s.id === 'assembly:' + a.mark).length === 1), 'one sheet for each of the 19 built-up marks (9 columns, 10 rafters)', [rows.length, set.builtUpLeftOut]);
+// item 32 (2026-12-24), old -> new: 19 -> 20 marks: the PL10 cleat of frames 2 and 4 makes frame 3's columns their own mark
+ok(rows.length === 20 && !set.builtUpLeftOut.length && rows.every((a) => set.sheets.filter((s) => s.id === 'assembly:' + a.mark).length === 1), 'one sheet for each of the 20 built-up marks (10 columns, 10 rafters)', [rows.length, set.builtUpLeftOut]);
 
 for (const a of rows) {
   const s = sheetOf(a.mark), T = texts(s), all = T.map((t) => t.s).join(' | '), main = b.byId.get(a.ids[0]);
@@ -79,10 +80,18 @@ for (const a of rows) {
   const s = sheetOf(rowOf('WF1').mark), V = s.dims.filter((d) => d.dir === 'v' && d.view === 'front').map((d) => d.value), H = s.dims.filter((d) => d.dir === 'h' && d.view === 'top').map((d) => d.value);
   ok(V.includes(70) && H.includes(6195), 'WF1: the slotted joint\'s web holes 70 apart, 6195 from the foot', [V, H]);
 }
-// ---- a check that fails on some pieces of a mark only (F2-CA and F3-CA are one mark: the same steel, other cleat forces) ----------
+// ---- a check that fails on some pieces of a mark only: the state before item 32 (PL8 cleats, their 6 mm welds FAILS), where F2-CA
+// and F3-CA are one mark (the same steel, other cleat forces); with the PL10 cleats no sheet reads FAILS -----------------------------
 {
-  const row = rowOf('F2-CA'), notes = (r) => texts(sheetOf(r.mark, { sheets: drawingSet(st, b, { ...k, assemblies: k.assemblies.map((a) => (a.mark === r.mark ? r : a)) }, { m3: {} }).sheets })).map((t) => t.s);
-  const good = row.ids.filter((i) => /^F3-C/.test(st.members.find((m) => m.id === b.byId.get(i).member).name)), bad = row.ids.filter((i) => !good.includes(i));
+  ok(rows.every((a) => !texts(sheetOf(a.mark)).some((t) => /FAILS/.test(t.s))), 'no built-up sheet reads FAILS');
+  const up = new Set(CON.cleat_sizes.map((r) => r.cleat)), m0 = new Model(emptyState('f3-old'));
+  const was = { ...CON, cleat_sizes: [], cleat_welds: CON.cleat_welds.map((w) => (up.has(w.cleat) ? { ...w, leg: 6, status: 'FAILS' } : w)) };
+  m0.change('PEB building', (tx) => Bld.applyBuilding(tx, RES, { ...Bld.BUILDING_DEFAULTS, name: 'B1' }));
+  m0.change('Connection parts', (tx) => CP.applyConnections(tx, was, 'B1'));
+  const st0 = m0.state, { b: b0, k: k0 } = draw(st0), nameOf = (i) => st0.members.find((m) => m.id === b0.byId.get(i).member).name;
+  const row = k0.assemblies.find((a) => a.ids.some((i) => nameOf(i) === 'F2-CA'));
+  const notes = (r) => texts(drawingSet(st0, b0, { ...k0, assemblies: k0.assemblies.map((a) => (a.mark === r.mark ? r : a)) }, { m3: {} }).sheets.find((q) => q.id === 'assembly:' + r.mark)).map((t) => t.s);
+  const good = row.ids.filter((i) => /^F3-C/.test(nameOf(i))), bad = row.ids.filter((i) => !good.includes(i));
   ok(good.length === 2 && bad.length === 4, 'the mark has pieces of frame 3 and of frames 2 and 4', [good.length, bad.length]);
   ok(notes({ ...row, ids: [...good, ...bad] }).some((s) => /FAILS on some of the pieces$/.test(s)), 'drawn from a piece that passes, the sheet still says FAILS on some of the pieces');
   ok(!notes({ ...row, ids: good }).some((s) => /FAILS/.test(s)), 'negative control: only the pieces that pass, no FAILS');
