@@ -45,6 +45,12 @@ export function mountIfcImport(ctx) {
       body.push(el('p', {}, tr('app.ifc.rep.by-class')));
       body.push(table([[tr('app.ifc.rep.class'), tr('app.ifc.rep.count'), tr('app.ifc.rep.why')], ...report.notConverted.map((r) => [r.cls, String(r.n), r.why])], [1]));
     } else body.push(el('p', {}, tr('app.ifc.rep.all')));
+    if (report.items?.length) {   // Manafe3 (changed file, MANAFE3-CHANGES.md): each one by name, type and GlobalId; i18n-ignore: Manafe3 words
+      const box = el('details', { dataset: { importItems: '' } }, el('summary', {}, 'Each item that did not come in (' + report.items.length + ')'),
+        table([['Name', 'Type', 'IFC class', 'GlobalId', 'Why'], ...report.items.map((r) => [r.name || '-', r.type || '-', r.cls, r.guid, r.what ? r.what + ': ' + r.why : r.why])]));
+      box.open = report.items.length <= 50;
+      body.push(box);
+    }
     body.push(el('p', { className: 'dc-note' }, tr('app.ifc.rep.note2')));
     const dlg = el('dialog', { className: 'dc-dialog dc-report-dlg', 'aria-labelledby': 'dc-rep-h' },
       el('div', { className: 'dc-dlg' },

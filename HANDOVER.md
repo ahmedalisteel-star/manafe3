@@ -20,6 +20,10 @@ Everything NOT FOR ISSUE: analysis only, no member design.
 
 ## Next task
 
+**IFC import of full buildings DONE, in fast-track (PR 1, merged by the user 2026-12-24).** Tapered members, several solids, `IfcCsgSolid`, C / Z / L outlines and round bars are read; unread items
+are listed one by one. Test building: 135 → 561 of 561 elements, 47,420.7 → 72,902.6 kg. Record, weight comparison and limits:
+`docs/reports/ifc-import-solids.md`. Tests: `test-manafe3-ifc-solids.mjs`; app suite passed, engine suite not run (no engine change).
+
 **Phase 5 — connections. Plan APPROVED by the user (2026-11-10), below ("Phase 5 plan"). Steps 1 (joints and design
 forces), 2 and 2b (base plates, anchors, anchor reinforcement) and 3 (knee / ridge / splice end plates) done in the
 engine (2026-11-12); step 3 with its follow-ups APPROVED AS DONE by the user (2026-11-12); step 4 (flange-to-web
@@ -128,7 +132,8 @@ Record: `docs/reports/test-speedup.md`, `docs/reports/f2-prep.md`.
   its wind columns (4 x M16 per top), flange braces at every top, the end-rafter splice off the column with end plates, eave nodes checked. The
   braces that take a wind column's push get 2 purlin bolts (main end frames too). The end rafter's RIDGE joint: 2 end plates
   PL15x250x395, 6 x M20, the ridge column 20 short of them, bolted to a clip under one plate (wc_top.py `ridge_checks`). OPEN: the purlins' check does not include the push; all longhand, VERIFIED False.
-  Next: the user reviews the drawings; merge into fast-track on the user's word.
+  MERGED into fast-track 2026-12-24 on the user's word, with DetailCraft 0.16.0; sheets stay NOT FOR ISSUE (10 cleats fail, joint checks unverified).
+  Next: full column and rafter sheets for imported IFC buildings, then the 10 failing cleats.
 - **F3 note (#12, user 2026-12-08):** the built-up assembly sheet must draw the tapered web and the stepped column top.
 - **Proved detailing-only:** the Design result (`check_building`, building1-sized) with the K1 / K2 detail on the generator
   output equals the plain run byte for byte (`test_design_result_identical_with_knee_detail`, negative control included).
