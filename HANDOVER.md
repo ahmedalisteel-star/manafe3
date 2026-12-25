@@ -20,7 +20,7 @@ Everything NOT FOR ISSUE: analysis only, no member design.
 
 ## Next task
 
-**IFC files made for fabrication are read in full (2026-12-25; branch `claude/project-thread-8fz214`, NOT in fast-track: waits for the user's word).** Holes in tapered members, slots,
+**IFC files made for fabrication are read in full (2026-12-25; MERGED into fast-track on the user's word).** Holes in tapered members, slots,
 weld sizes, bolts and anchor rods from another program's IFC, and a complete shop set from them (test file: 203 sheets, 3 772 holes, 1 822 bolts + 128 rods, every bolt in its holes).
 Members the file writes turned over are turned back and said. Record, the file's faults and limits: `docs/reports/ifc-import-fabrication.md`; test `test-manafe3-ifc-fab.mjs`.
 
