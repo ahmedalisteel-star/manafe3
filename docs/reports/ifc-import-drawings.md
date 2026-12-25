@@ -24,6 +24,24 @@ from 10 to 6 keeps the file's plates and web depth (its web edge steps 4).
 The whole piece with every web and flange plate, base and end plates, cleats, bracket, the depths and positions where plates change, part list. The file has **no bolts, no holes and no
 weld sizes**: the sheets say so, draw no weld symbol and assume nothing.
 
+## The whole set (2026-12-25)
+User: the sheets are not complete, no 3D view, the columns not whole. The file has no grid and one level, so the set had one plan and no
+elevation.
+
+| | old | new |
+|---|---|---|
+| sheets | 28 | 41 |
+| 3D view | none | one of the building, one on each tapered column and rafter sheet |
+| grid lines | none | 2 across, 9 along (`ifc-grid.js`), through the main columns' centres at the base |
+| levels | ground | ground, mezzanine, crane beam, eave |
+| plans / elevations | 1 / 0 | 4 / 9 (equal frame lines share a sheet that names them) |
+| purlins, girts, struts | "Brace" | the file's names; the marks (BR…) are unchanged |
+| rafter sheet | A2, 1:50 along and 1:20 across | A1, 1:20 both ways |
+| steel | 72 906.4 kg | 72 906.4 kg |
+
+The labels 1-9 and A-B are ours: compare with your drawings. Columns that do not stand on lines parallel to X and Y get no grid.
+A building imported before this must be imported again.
+
 ## To confirm by the user
 - Joining is read from the file's shape, not stated by it: check that no field splice is wanted at 6 000 (columns) and 4 484 (rafters).
 - Brackets and cleats are taken as shop welded.

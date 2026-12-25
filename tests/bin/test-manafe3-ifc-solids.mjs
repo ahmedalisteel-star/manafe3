@@ -12,8 +12,11 @@
  *  6. a section drawn otherwise than its name: the file's weight decides; without one it stays as drawn (negative controls)
  *  8. what ships as one piece (ifc-assemble.js): a column in two elements, its crane bracket, a girt's cleat; its assembly sheet; what
  *     must NOT be joined (general names, a splice plate, over 12 m)
+ *  9. the drawing set of a building whose file has no grid (ifc-grid.js, iso.js): grid lines, levels, 3D view, roof plan, one sheet for
+ *     equal frames, names; skew columns get no grid, a hidden part is not in the 3D view (negative controls)
  *  7. files in metres and in millimetres give the same model; rotated placements; save / open; Manafe3's IFC out and back in
  */
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -324,6 +327,49 @@ function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
   F3.el('IFCBEAM', 'R1', [F3.taper(I(362, 6), I(412, 6), [4000, 0, 5000], [1, 0, 0], [0, -1, 0], 6000)]);
   const u = await read(F3), b = u.by('R1'), hand = (450 * 4000 * 4 + 375 * 6000 * 4 + 1750 * (4000 + Math.hypot(4000, 200)) + 1050 * (6000 + Math.hypot(6000, 50))) * 7.85e-6;
   ok(u.state.members.length === 1 && b.bu.segments.map((s) => s.top.t).join() === '10,6' && near(u.kg(b.id), hand, 0.02), '8: a flange change is one piece, weight ' + hand.toFixed(2), [u.kg(b?.id), b?.bu]);
+}
+
+// ---- 9. a building without a grid: its lines, levels and general sheets ----------------------------------------------
+{
+  const { drawingSet } = await mod('drawings.js');
+  const { isoView, isoLines, solidsOf } = await mod('manafe3/iso.js');
+  const { frameGrid } = await mod('manafe3/ifc-grid.js');
+  (await mod('i18n.js')).init({ locale: 'en', strings: JSON.parse(fs.readFileSync(path.join(APP, 'lang/en.json'), 'utf8')) });
+  // span 20000 (x), frames at y 0, 5000, 10000; the columns' outer faces are 133 outside the lines, their foot 266 deep: centres on the lines
+  const Ys = [0, 5000, 10000], I = (F, d, tf = 8) => F.I(d, 250, 5, tf, -d / 2);
+  const make = ({ skew = 0, names = true } = {}) => {
+    const F = file();
+    Ys.forEach((y, i) => {
+      const n = names ? `F${i + 1} ` : '';
+      for (const [side, x, dx] of [['L', -133, 1], ['R', 20133, -1]]) F.el('IFCCOLUMN', `${n}Column ${side}`, [F.taper(I(F, 266), I(F, 716), [x + skew * i, y, 0], [0, 0, 1], [0, dx, 0], 8000)]);
+      for (const [side, x, dx] of [['L', 600, 1], ['R', 19400, -1]]) F.el('IFCBEAM', `${n}Rafter ${side}`, [F.taper(F.I(600, 200, 5, 8), F.I(400, 200, 5, 8), [x, y, 8300], [dx, 0, 0.1], [0, 1, 0], 9445)]);
+    });
+    const z3 = [[1.5, -100], [-65, -100], [-65, -80], [-62, -80], [-62, -97], [-1.5, -97], [-1.5, 100], [65, 100], [65, 80], [62, 80], [62, 97], [1.5, 97]];
+    for (let k = 0; k < 6; k++) for (const y of [0, 5000]) F.el('IFCMEMBER', `Purlin ${k}`, [F.ext(F.poly(z3, 'Z 200x65x20x3'), [1500 + 1600 * k, y, 8800 + 160 * k], [0, 1, 0], [1, 0, 0], 5000)]);
+    return F;
+  };
+  const r = await read(make()), S = r.state, lab = (l) => l.map((g) => g.label + g.at).join(' ');
+  ok(lab(S.grids.x) === 'A0 B20000' && lab(S.grids.y) === '10 25000 310000', '9: lines through the columns\' centres at the base', S.grids);
+  ok(S.levels.some((l) => l.name === 'Eave' && l.z === 8000), '9: the eave level', S.levels);
+  ok(r.report.warnings.some((q) => /no grid lines: 5 were made/.test(q) && /CHECK/.test(q)), '9: the report says the lines were made', r.report.warnings);
+  const M = markParts(r.b, S), set = drawingSet(S, r.b, M, { date: '', m3: {} }), ids = set.sheets.map((q) => q.id), by = (id) => set.sheets.find((q) => q.id === id);
+  const txt = (q) => q.items.filter((i) => i.k === 'text').map((i) => String(i.s));
+  ok(ids[0] === 'view3d' && by('view3d').items.length > 100, '9: the first sheet is the 3D view', ids);
+  const frames = ids.filter((q) => q.startsWith('elevation:y')), named = frames.map((q) => by(q).title).join(' | ');
+  ok(ids.filter((q) => q.startsWith('elevation:x')).length === 2 && [1, 2, 3].every((n) => new RegExp('\\b' + n + '\\b').test(named)), '9: every line has an elevation, or is named on one', named);
+  ok(set.sheets.every((q) => txt(q).some((t) => /NOT FOR ISSUE/.test(t)) && !txt(q).some((t) => /NaN|undefined/.test(t))), '9: every sheet is stamped');
+  ok(txt(by('plan:Eave')).filter((t) => /^BR\d+$/.test(t)).length >= 12, '9: the roof plan has the purlins above its band, by mark alone', txt(by('plan:Eave')));
+  const sub = (re) => set.sheets.some((q) => q.kind === 'assembly' && txt(q).some((t) => re.test(t)));
+  ok(sub(/^Purlin /) && sub(/^Rafter /) && !sub(/^Brace /), '9: assemblies carry the file\'s names');
+  // a tapered web on the elevation is its outline: 266 deep at the foot, 716 at the top (with flanges), never its box
+  const web = r.b.parts.find((p) => p.member === r.by('F1 Column L').id && p.profile.kind === 'SPL'), sol = solidsOf(web)[0], xAt = (z) => [...sol.a, ...sol.b].filter((q) => near(q[2], z, 0.5)).map((q) => q[0]);
+  ok(near(Math.min(...xAt(0)), -125, 0.5) && near(Math.max(...xAt(0)), 125, 0.5) && near(Math.max(...xAt(8000)), 575, 0.5), '9: the web stands where the file has it', [xAt(0), xAt(8000)]);
+  // NEGATIVE CONTROLS
+  const box = (y, w) => ({ profile: { kind: 'PL', width: w, depth: w }, frame: { o: [0, y, (1000 - w) / 2], x: [0, 0, 1], u: [1, 0, 0], v: [0, 1, 0] }, voff: 0, length: w }), at = (l) => isoLines(isoView(l, { dir: [0, -1, 0] }), 10).length;
+  ok(at([box(0, 1000)]) === at([box(0, 1000), box(3000, 500)]) && at([box(0, 1000), box(-3000, 500)]) > at([box(0, 1000)]), '9: a part behind another is not drawn, one in front is');
+  const sk = await read(make({ skew: 700 }));
+  ok(!sk.state.grids.x.length && !sk.state.grids.y.length && !sk.report.warnings.some((q) => /no grid lines/.test(q)), '9: columns not on lines: no grid is made up', sk.state.grids);
+  ok(frameGrid(S.members.filter((m) => m.type !== 'column'), r.b.parts) === null, '9: no columns, no grid');
 }
 
 console.log(`test-manafe3-ifc-solids: ${pass} passed, ${fail} failed`);

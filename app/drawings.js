@@ -48,6 +48,7 @@ import { webSpan, buStations, endWindows, inWindow, clipSeg, weldPlace, wholeWeb
 import { buildingOfMember } from './manafe3/peb-building.js';   // Manafe3 (F3)
 import { weldNotes, otherWelds } from './manafe3/welds.js';   // Manafe3 (F2 weld rows)
 import { f1SheetNotes, f1AsmNotes } from './manafe3/f1-outputs.js';   // Manafe3 (F1 step 6): the first GA sheet's notes; (F1 follow-up) an assembly sheet's flags
+import { isoView, isoLines } from './manafe3/iso.js';   // Manafe3 (imported buildings): the 3D views
 import { fieldTypes } from './field-details.js';
 import { viewOf } from './solidview.js';
 import { worldCorners, worldLoops } from './plate.js';   // FX.852
@@ -481,7 +482,8 @@ function gaContent(state, built, marks, view) {
       for (const loop of worldLoops(part)) prims.push({ kind: 'loop', pts: loop.map(P), style: STYLE.outline, part, tag, depth });
       continue;
     }
-    const pts = hull(boxCorners(part, r[0], r[1]).map(P));
+    const tapered = OPT.lightMarks && part.profile.kind === 'SPL' && Math.abs(dot(part.frame.u, view.N)) > 0.99 && r[1] - r[0] > part.length - 1e-6;   // Manafe3 (imported buildings): a tapered web seen face on: its outline, not its box
+    const pts = tapered ? part.profile.outline.map(([x, v]) => P(toWorld(part.frame, x, 0, v))) : hull(boxCorners(part, r[0], r[1]).map(P));
     const a = P(toWorld(part.frame, r[0], 0, 0, part.voff)), b = P(toWorld(part.frame, r[1], 0, 0, part.voff));
     const across = hullWidth(pts, a, b);
     if (across / view.scaleHint < 0.8) prims.push({ kind: 'line', pts: [a, b], style: STYLE.thick, part, tag, along: [a, b], depth });   // too thin to outline: one heavy line
@@ -542,7 +544,7 @@ function drawPrims(S, prims, M, s) {
     const key = pr.part ? pr.part.id : pr.footing.id;
     if (done.has(key)) continue;
     done.add(key);
-    const text = pr.part ? pr.tag + ' ' + pr.part.profileName : pr.tag;
+    const text = pr.part && !(OPT.lightMarks && ['CFC', 'CFZ'].includes(pr.part.profile.kind)) ? pr.tag + ' ' + pr.part.profileName : pr.tag;   // Manafe3: lightMarks (imported buildings): a purlin's or girt's mark alone
     if (pr.along) {
       const a = M(pr.along[0]), b = M(pr.along[1]);
       let ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
@@ -575,10 +577,12 @@ function gridBubble(S, c, label) {
 }
 
 /** Fit: the scale and the paper origin for a view bbox with paper margins m = {l, r, b, t}. */
+/** Manafe3 (imported buildings): the plans and elevations may use the in-between scales too, so a long building fills its sheet. */
+const GA_SCALES = [...SCALES, 40, 75, 125, 150].sort((a, b) => a - b);
 function fit(bbox, m) {
   const W = bbox.x1 - bbox.x0, H = bbox.y1 - bbox.y0;
   const roomW = AREA.x1 - AREA.x0 - m.l - m.r, roomH = AREA.y1 - AREA.y0 - m.b - m.t;
-  const s = OPT.sheets[CUR]?.scale || SCALES.find((n) => W / n <= roomW && H / n <= roomH) || SCALES[SCALES.length - 1];   // Manafe3: a scale chosen for the sheet wins
+  const s = OPT.sheets[CUR]?.scale || (OPT.lightMarks ? GA_SCALES : SCALES).find((n) => W / n <= roomW && H / n <= roomH) || SCALES[SCALES.length - 1];   // Manafe3: a scale chosen for the sheet wins
   const ox = AREA.x0 + m.l + (roomW - W / s) / 2 - bbox.x0 / s, oy = AREA.y0 + m.b + (roomH - H / s) / 2 - bbox.y0 / s;
   return { s, M: ([x, y]) => [ox + x / s, oy + y / s] };
 }
@@ -587,7 +591,8 @@ const grow = (b, x0, y0, x1, y1) => ({ x0: Math.min(b.x0, x0), y0: Math.min(b.y0
 export function planSheet(state, built, marks, level, i) {
   const lv = [...state.levels].sort((a, b) => a.z - b.z), k = lv.findIndex((l) => l.name === level.name);
   const below = k > 0 ? Math.min(PLAN_BAND, (level.z - lv[k - 1].z) / 2) : PLAN_BAND;
-  const above = k < lv.length - 1 ? Math.min(PLAN_BAND, (lv[k + 1].z - level.z) / 2) : PLAN_BAND;
+  const roof = fromFile(state) && k > 0 && k === lv.length - 1;   // Manafe3 (imported buildings): the top level's plan shows all the steel above it
+  const above = k < lv.length - 1 ? Math.min(PLAN_BAND, (lv[k + 1].z - level.z) / 2) : roof ? Math.max(PLAN_BAND, ...built.parts.map((p) => Math.max(p.start[2], p.end[2]) + 500 - level.z)) : PLAN_BAND;
   const view = { kind: 'plan', ...VIEW_DIR.plan(), A: [0, 0, 1], lo: level.z - below, hi: level.z + above, scaleHint: 1e-9 };
   let { prims, bbox } = gaContent(state, built, marks, view);
   if (!prims.length) return null;
@@ -668,7 +673,9 @@ export function elevationSheet(state, built, marks, grid, axis, i) {
   drawPrims(S, prims, M, s);
   const from = isY ? t('sheet.elev.from-y') : t('sheet.elev.from-x');
   S.T(t('sheet.elev.title', { grid: grid.label }) + '  ' + ratio(s), AREA.x0 + 2, AREA.y1 + 8, 3.5, { bold: true });
+  if (fromFile(state)) S.items[S.items.length - 1].m3line = true;   // Manafe3 (imported buildings): oneOfEachFrame() rewrites this line
   S.T(t('sheet.elev.sub', { grid: grid.label, from, band: fmt(depth) }), AREA.x0 + 2, AREA.y1 + 3.5, 2);
+  if (fromFile(state)) S.items[S.items.length - 1].m3line = true;
   return { id: 'elevation:' + axis + ':' + grid.label, kind: 'elevation', title: t('sheet.elev.title', { grid: grid.label }), scale: ratio(s), S, sortKey: i };
 }
 
@@ -704,7 +711,7 @@ export function assemblyGeometry(built, marks, mainId) {
 /** A plate's cross-section seen along it, for the face-on assembly views: t wide, from v = lo to hi. */
 const faceSection = (t, lo, hi) => ({ kind: 'PL', width: t, depth: hi - lo, t, loops: [[[-t / 2, lo], [t / 2, lo], [t / 2, hi], [-t / 2, hi]]] });
 
-export function assemblySheet(built, marks, row, i) {
+export function assemblySheet(built, marks, row, i, word = null, iso = false) {   // Manafe3 (imported buildings): word = what the file calls it; iso = with a 3D view
   const G = assemblyGeometry(built, marks, row.ids[0]);
   const { main, boxes, holes, ext } = G, noWeld = (w) => !!w.unknown;   // Manafe3 (imported assemblies): the file gives no weld, so no symbol
   const L = main.length;
@@ -862,6 +869,12 @@ export function assemblySheet(built, marks, row, i) {
   }
   S.T(t('sheet.view.top') + (nu === nx ? '' : '  ' + t('sheet.view.width', { scale: ratio(nu) })), X0, Yt(eu[1]) + 2, 2.4, { bold: true });
 
+  if (iso) {   // Manafe3 (imported buildings): the assembly in 3D, between the part list and the notes
+    const room = { x0: X0 + 112, x1: W - 180, y0: 24, y1: band - 4 }, f = main.frame, ax = (a, b, c) => [0, 1, 2].map((q) => f.x[q] * a + f.u[q] * b + f.v[q] * c);
+    drawIso(S, [main, ...boxes.map((b) => b.part), ...G.webs], room, { w: 0.18 }, { dir: ax(-0.45, -1, 0.5), up: f.v });
+    S.T('3D view (not to scale)', room.x0, band, 2.8, { bold: true });   // i18n-ignore: Manafe3 words
+  }
+
   // ---- Manafe3 (F3): the enlarged ends ----
   det.rows.forEach((w, i) => {
     const ox = X0 + i * det.wide + 22, dx = (x) => ox + (x - w.x0) / w.n, vm = (w.v0 + w.v1) / 2, ym = (det.y0 + det.y1) / 2 - 1, dv = (v) => ym + (v - vm) / w.n;
@@ -992,7 +1005,7 @@ export function assemblySheet(built, marks, row, i) {
   notes.forEach((n, i) => S.T(n, x0 + Math.floor(i / each) * colW, band - pitch * (i % each + 1), 2.1));
 
   S.T(t('sheet.asm.title', { mark: asmMark }), 22, Hs - 18, 4.2, { bold: true });
-  S.T(t('sheet.asm.sub', { role: main.role, profile: main.profileName, length: fmt(L), n: G.subs.length, count: row.count }), 22, Hs - 24, 2.6);
+  S.T(t('sheet.asm.sub', { role: word || main.role, profile: main.profileName, length: fmt(L), n: G.subs.length, count: row.count }), 22, Hs - 24, 2.6);
   return { id: 'assembly:' + asmMark, kind: 'assembly', title: t('sheet.asm.title', { mark: asmMark }), scale: nx !== nv ? ratio(nx) + ' / ' + ratio(nv) : ratio(nx), S, sortKey: i, asm: G };
 }
 
@@ -1452,6 +1465,24 @@ function revisionTable(S, log) {
   });
 }
 
+const memberLength = (state, part) => { const m = state.members.find((q) => q.id === part.member); return m ? len(sub(m.end, m.start)) : 0; };
+/** Manafe3 (imported buildings): frame lines with the same steel and marks on them share one sheet, which names them all. */
+function oneOfEachFrame(raw) {
+  const first = new Map();
+  for (let i = 0; i < raw.length; i++) {
+    const r = raw[i];
+    if (r.kind !== 'elevation') continue;
+    const label = r.id.split(':').slice(2).join(':'), key = r.id.split(':')[1] + contentHash(r.S.items.filter((it) => !(it.k === 'text' && it.m3line)));
+    const f = first.get(key);
+    if (!f) { first.set(key, { r, labels: [label] }); continue; }
+    f.labels.push(label); raw.splice(i--, 1);
+  }
+  for (const { r, labels } of first.values()) if (labels.length > 1) {
+    const also = `Grid lines ${labels.join(', ')}`;   // i18n-ignore: Manafe3 words
+    r.title = also; r.S.items.find((it) => it.m3line).s = also + '  ' + r.scale;
+  }
+}
+
 /** Manafe3 (F2 batch 1): the upstream assembly sheet of the column "Connection parts…" detailed, as a PREVIEW: stamped NOT FOR
  *  ISSUE (built-up assembly sheets proper are Phase 6; the web is drawn by its bounding box). */
 export const M3_IFC_STAMP = 'NOT FOR ISSUE - as modelled in the imported IFC file; bolts, holes and weld sizes are not in it and are not shown';   // Manafe3 (imported assemblies)
@@ -1464,14 +1495,44 @@ function m3Preview(sh, stamp = M3_PREVIEW_STAMP) {
   return sh;
 }
 
+/** Manafe3 (imported buildings): a model read from another program's IFC with built-up members in it. */
+const fromFile = (state) => state.members.some((q) => q.bu?.fileSizes);
+/** Manafe3 (imported buildings): the parts in a 3D view, at most `room` = { x0, y0, x1, y1 } on the paper. Returns the scale. */
+function drawIso(S, parts, room, style = { w: 0.13 }, opts = {}) {
+  const v = isoView(parts, opts), W = v.bbox.x1 - v.bbox.x0, H = v.bbox.y1 - v.bbox.y0;
+  const s = Math.max(W / (room.x1 - room.x0), H / (room.y1 - room.y0));   // not to scale: it fills its room
+  const ox = (room.x0 + room.x1) / 2 - (v.bbox.x0 + v.bbox.x1) / 2 / s, oy = (room.y0 + room.y1) / 2 - (v.bbox.y0 + v.bbox.y1) / 2 / s;
+  for (const l of isoLines(v, s)) S.P(l.map(([x, y]) => [ox + x / s, oy + y / s]), style);
+  return s;
+}
+function isoSheet(state, built) {
+  const S = sheetBuilder();
+  frameOfSheet(S);
+  drawIso(S, built.parts.filter((p) => !p.hardware), { x0: AREA.x0 + 4, y0: AREA.y0 + 2, x1: AREA.x1 - 4, y1: AREA.y1 - 2 });
+  S.T('3D view of the model', AREA.x0 + 2, AREA.y1 + 8, 3.5, { bold: true });   // i18n-ignore: Manafe3 words
+  S.T('Seen from the front left corner, above; hidden lines left out. Not to scale.', AREA.x0 + 2, AREA.y1 + 3.5, 2);   // i18n-ignore: Manafe3 words
+  return { id: 'view3d', kind: 'plan', title: '3D view', scale: '-', S, sortKey: -1 };   // i18n-ignore: Manafe3 words
+}
+/** Manafe3 (imported buildings): what the file calls the members of an assembly mark: "Purlin", "Girt", … (its names without numbers and codes). */
+function fileWords(state, built, row) {
+  const seen = new Set(), known = [[/purlin/i, 'Purlin'], [/girt/i, 'Girt'], [/eave (strut|tie)/i, 'Eave strut'], [/bracing/i, 'Bracing'], [/strut/i, 'Strut'], [/joist/i, 'Joist'], [/runway/i, 'Crane runway beam'], [/rafter/i, 'Rafter'], [/gable post/i, 'Gable post'], [/mezzanine column/i, 'Mezzanine column'], [/mezzanine beam/i, 'Mezzanine beam'], [/column/i, 'Column']];   // i18n-ignore: Manafe3 words
+  const byId = new Map(state.members.map((m) => [m.id, m.name || '']));
+  for (const id of row.ids) { const n = byId.get(built.byId.get(id)?.member) || '', w = known.find(([re]) => re.test(n)); seen.add(w ? w[1] : ''); }
+  return seen.size && !seen.has('') ? [...seen].sort().join(' / ') : null;
+}
+
 function makeSet(state, built, marks, date, ptb = null, setPaper = DEFAULT_PAPER) {   // Manafe3: setPaper (field fix 19)
+  const file = fromFile(state);   // Manafe3 (imported buildings)
+  if (file && OPT !== UPSTREAM) OPT = { ...OPT, lightMarks: true };
   const ref = modelRef(state);
   const raw = [];
   // Manafe3 (field fix 19): each sheet on its own paper — chosen for it, else GA sheets on the GA paper (A1), else the set's
   const on = (id, ga, make) => { CUR = id; usePaper(OPT.sheets[id]?.paper || (typeof ga === 'string' ? ga : ga && OPT.gaPaper) || setPaper); const s = make(); if (s) { s.paper = SHEET.key; raw.push(s); } };
+  if (file) on('view3d', true, () => isoSheet(state, built));
   [...state.levels].sort((a, b) => a.z - b.z).forEach((lv, i) => on('plan:' + lv.name, true, () => planSheet(state, built, marks, lv, i)));
   for (const g of state.grids.y) on('elevation:y:' + g.label, true, () => elevationSheet(state, built, marks, g, 'y'));
   for (const g of state.grids.x) on('elevation:x:' + g.label, true, () => elevationSheet(state, built, marks, g, 'x'));
+  if (file) oneOfEachFrame(raw);
   on('anchor', true, () => anchorSheet(state, built, marks, raw.length));
   // Manafe3 (0.16 merge): upstream's field connection detail sheets, on the set's paper
   { CUR = 'field'; usePaper(setPaper); for (const s of fieldSheets(state, built, marks)) { s.paper = SHEET.key; raw.push(s); } }
@@ -1481,12 +1542,13 @@ function makeSet(state, built, marks, date, ptb = null, setPaper = DEFAULT_PAPER
   for (const a of marks.assemblies) {
     const bu = built.byId.get(a.ids[0]);
     if (bu?.builtUp && m3pv.has(buildingOfMember(state.members.find((q) => q.id === bu.member)))) { on('assembly:' + a.mark, bu.length > 9000 ? 'A1' : 'A2', () => m3Preview(assemblySheet(built, marks, a))); continue; }   // Manafe3 (F2 batch 1)
-    if (bu?.builtUp && state.members.find((q) => q.id === bu.member)?.bu?.fileSizes) { on('assembly:' + a.mark, 'A2', () => m3Preview(assemblySheet(built, marks, a), M3_IFC_STAMP)); continue; }   // Manafe3 (imported assemblies): as in the file
+    if (bu?.builtUp && state.members.find((q) => q.id === bu.member)?.bu?.fileSizes) { on('assembly:' + a.mark, a.length > 9000 || memberLength(state, bu) > 9000 ? 'A1' : 'A2', () => m3Preview(assemblySheet(built, marks, a, 0, fileWords(state, built, a), true), M3_IFC_STAMP)); continue; }   // Manafe3 (imported assemblies): as in the file
     if (bu?.builtUp) { builtUpLeftOut.push(a.mark); continue; }
     const read = state.members.some((q) => q.m3ifc) && a.ids.some((id) => built.parts.some((p) => p.attachTo === id && state.members.find((q) => q.id === p.member)?.m3ifc));   // Manafe3 (imported assemblies)
-    on('assembly:' + a.mark, false, () => { const sh = assemblySheet(built, marks, a); return read ? m3Preview(sh, M3_IFC_STAMP) : sh; });
+    on('assembly:' + a.mark, false, () => { const sh = assemblySheet(built, marks, a, 0, file ? fileWords(state, built, a) : null); return read ? m3Preview(sh, M3_IFC_STAMP) : sh; });
   }
   for (const st of state.stairs || []) if (st.gen && built.byId.has(st.id + '.f1stringerL')) on('stair:' + st.id, false, () => stairSheet(state, built, marks, st, raw.length));   // 0.10 SU.1814c (Manafe3: through on(), the sheet's paper)
+  if (file) for (const r of raw) if (!r.m3preview) { usePaper(r.paper); m3Preview(r, M3_IFC_STAMP); }   // Manafe3 (imported buildings): every sheet says what it is
   const printSets = partPrints(built, marks);
   const sheets = raw.map((r, k) => {
     usePaper(r.paper); CUR = r.id;   // Manafe3: the title block on the sheet's own paper

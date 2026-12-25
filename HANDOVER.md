@@ -136,6 +136,8 @@ Record: `docs/reports/test-speedup.md`, `docs/reports/f2-prep.md`.
   **Also MERGED into fast-track 2026-12-24 on the user's word:** full column and rafter sheets for imported
   IFC buildings (`app/manafe3/ifc-assemble.js`, `docs/reports/ifc-import-drawings.md`); and the 10 failing cleats PL8 -> PL10 with 8 mm
   fillets, set by Connection parts (item 32, `docs/reports/f2-prep.md` section 18).
+  **2026-12-25 (branch claude/project-thread-8fz214, waiting for the user's word):** an imported building gets a full set: grid lines and levels
+  read from its columns, 3D views, frame sections, side elevations, base / mezzanine / crane / roof plans (`ifc-import-drawings.md`, "The whole set").
 - **F3 note (#12, user 2026-12-08):** the built-up assembly sheet must draw the tapered web and the stepped column top.
 - **Proved detailing-only:** the Design result (`check_building`, building1-sized) with the K1 / K2 detail on the generator
   output equals the plain run byte for byte (`test_design_result_identical_with_knee_detail`, negative control included).

@@ -55,6 +55,7 @@ import { CATALOG, getProfile, cleanCustom, plateName } from './profiles.js';
 import { m3Parse, m3Check, cfArea } from './manafe3/coldformed.js';   // Manafe3: lipped C/Z, rods, metric angles by name
 import { outlineSection, segmentFromPlates, joinSegments, clippedPlate, STEP_MAX } from './manafe3/ifc-solids.js';   // Manafe3: tapered members, sections and cut plates of other programs
 import { plateWeights } from './manafe3/builtup.js';
+import { frameGrid } from './manafe3/ifc-grid.js';   // Manafe3: grid lines and levels from the columns
 import { joinElements, shipWithHost } from './manafe3/ifc-assemble.js';   // Manafe3: what ships as one piece
 import { build } from './build.js';
 import { emptyState, Model, cleanText } from './model.js';
@@ -1002,6 +1003,16 @@ function convert(W, api, mid, fallbackName) {
   }
   // Manafe3: cleats and brackets go with the column or rafter they stand on (manafe3/ifc-assemble.js); not in a file of our own
   if (made.linked && !ownFile) model.change(t('ifcimp.undo'), (tx) => Object.assign(made, shipWithHost(tx, build(tx.s), weldOn)));
+  // Manafe3: a file with no grid gets the lines its main columns stand on (manafe3/ifc-grid.js): the elevations and dimensions need them
+  if (!ownFile && !model.state.grids.x.length && !model.state.grids.y.length && model.state.members.some((m) => m.bu)) {
+    const g = frameGrid(model.state.members, build(model.state).parts);
+    if (g) {
+      const lv = [...model.state.levels];
+      for (const l of g.levels) if (!lv.some((q) => Math.abs(q.z - l.z) < 100 || q.name === l.name)) lv.push(l);
+      model.change(t('ifcimp.undo'), (tx) => { tx.setGrids(g.grids); tx.setLevels(lv); });
+      warnings.push('The file has no grid lines: ' + (g.grids.x.length + g.grids.y.length) + ' were made through the main columns\' centres at the base, and the levels ' + g.levels.map((l) => l.name + ' +' + l.z).join(', ') + ' were read from the steel. CHECK the labels against your drawings.');   // i18n-ignore: Manafe3 words
+    }
+  }
   if (clippedN) warnings.push(t('ifcimp.warn.clipped', { n: clippedN }));
   if (plateGroups > builtUpN) warnings.push(t('ifcimp.warn.plate-groups', { n: plateGroups - builtUpN }));   // FX.1152
   // Manafe3; i18n-ignore: Manafe3 words (English for now)

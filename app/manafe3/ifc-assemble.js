@@ -1,7 +1,7 @@
 /* Manafe3 file. Copyright 2026 Ahmed Ali. Licensed under the Apache License, Version 2.0 (see LICENSE). (Not part of upstream DetailCraft.) */
 /**
  * ifc-assemble.js — what ships as one piece in a model read from another program's IFC (used by ifc-import.js). DOM-free.
- * Record: docs/reports/ifc-import-drawings.md; tests: tests/bin/test-manafe3-ifc-assemble.mjs.
+ * Record: docs/reports/ifc-import-drawings.md; tests: tests/bin/test-manafe3-ifc-solids.mjs (part 8).
  *
  *   joinElements(members) → { joined: [{ list: [first element's member, …], run, closed }], long }   (closed: the steps in depth closed where the elements meet)
  *       A column or rafter that the file writes as several elements, end to end, is one member. All of these must hold:
