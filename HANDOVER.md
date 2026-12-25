@@ -138,7 +138,7 @@ Record: `docs/reports/test-speedup.md`, `docs/reports/f2-prep.md`.
   fillets, set by Connection parts (item 32, `docs/reports/f2-prep.md` section 18).
   **MERGED into fast-track 2026-12-25 on the user's word:** an imported building gets a full set: grid lines and levels
   read from its columns, 3D views, frame sections, side elevations, base / mezzanine / crane / roof plans (`ifc-import-drawings.md`, "The whole set").
-  **2026-12-25 (branch claude/project-thread-8fz214, waiting for the user's word):** sheets a fitter can build from: exploded 3D, positions, order of
+  **MERGED into fast-track 2026-12-25 on the user's word:** sheets a fitter can build from: exploded 3D, positions, order of
   assembly, and every plate with its angles (`app/manafe3/fab-sheet.js`, same report, "Sheets to build from"). NEXT: holes, bolts and welds of an imported building need its connections designed.
 - **F3 note (#12, user 2026-12-08):** the built-up assembly sheet must draw the tapered web and the stepped column top.
 - **Proved detailing-only:** the Design result (`check_building`, building1-sized) with the K1 / K2 detail on the generator
