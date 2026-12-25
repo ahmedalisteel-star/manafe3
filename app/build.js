@@ -206,7 +206,7 @@ export function build(state, opts = {}) {
       id, member: id, conn: null, type: d.m.type, role: ROLE[d.m.type] && t(ROLE[d.m.type]), ifc: IFC_CLASS[d.m.type], name: d.m.name,
       profile: d.profile, profileName: d.profile.name, material: d.m.material, frame: f, voff: d.voff, length: f.len,
       start: o, end: add(o, mul(f.x, f.len)), position: d.m.position, rotation: d.m.rotation, phase: d.m.phase || 1,
-      holes: d.m.holes.map((h) => ({ face: h.face, x: h.x, y: h.y, d: h.d, id: h.id, ...(h.cone ? { cone: h.cone } : {}) })), cuts: d.m.cuts.map((c) => ({ ...c })),
+      holes: d.m.holes.map((h) => ({ face: h.face, x: h.x, y: h.y, d: h.d, id: h.id, ...(h.cone ? { cone: h.cone } : {}), ...(h.sl ? { sl: h.sl, sa: h.sa } : {}) })), cuts: d.m.cuts.map((c) => ({ ...c })),
       setback: { ...d.setback }, endCuts, attachTo: d.m.attach && drafts.has(d.m.attach) ? d.m.attach : null,
       ...(d.m.outline ? { outline: d.m.outline } : {}), ...(d.m.preps ? { preps: d.m.preps } : {}), ...(d.m.asmAs ? { asmAs: d.m.asmAs } : {}), ...(d.m.noLift ? { noLift: true } : {}), ...(d.m.role ? { builtRole: d.m.role } : {}),
     };
@@ -234,6 +234,7 @@ export function build(state, opts = {}) {
       if (!partsOf) { partsOf = new Map(); for (const q of parts) if (q.member) { const l = partsOf.get(q.member); if (l) l.push(q); else partsOf.set(q.member, [q]); } }
       const hp = partsOf.get(m.m3weldTo) || [];
       const w = hp.length ? weldTarget(part, hp, byId, FOOT_ROLES.has(m.m3role) ? 'cleat' : EDGE_ROLES.has(m.m3role) ? 'edge' : m.m3ifc ? 'any' : 'face') : { problem: 'gone' };   // Manafe3 (F2 batch 1): 'edge'; N6 (2026-12-23): FOOT_ROLES (+ the brace clip)
+      if (w.problem === 'off' && m.m3ifc && state.members.find((x) => x.id === m.m3weldTo)?.type === 'plate') { w.attachTo = m.m3weldTo; w.problem = null; part.m3gap = true; }   // Manafe3 (IFC fabrication data): the file welds it to that plate and ships them as one piece; the gap is the file's
       part.attachTo = w.attachTo || null;
       part.weldProblem = w.problem ? (w.problem === 'gone' ? weldProblem.gone(m.name || m.id, m.m3weldTo) : weldProblem.off(m.name || m.id, state.members.find((x) => x.id === m.m3weldTo)?.name || m.m3weldTo)) : undefined;
     }

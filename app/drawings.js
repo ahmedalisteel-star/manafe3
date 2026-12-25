@@ -48,6 +48,7 @@ import { webSpan, buStations, endWindows, inWindow, clipSeg, weldPlace, wholeWeb
 import { buildingOfMember } from './manafe3/peb-building.js';   // Manafe3 (F3)
 import { weldNotes, otherWelds } from './manafe3/welds.js';   // Manafe3 (F2 weld rows)
 import { f1SheetNotes, f1AsmNotes } from './manafe3/f1-outputs.js';   // Manafe3 (F1 step 6): the first GA sheet's notes; (F1 follow-up) an assembly sheet's flags
+import { boltSheet, anchorPlan, slotLine, slotWay } from './manafe3/bolt-sheet.js';   // Manafe3 (IFC fabrication data)
 import { fitSheet, plateSheets, sizeOf, corners as cutCorners, drawAngles } from './manafe3/fab-sheet.js';   // Manafe3 (imported buildings): the shop floor's sheets
 import { isoView, isoLines } from './manafe3/iso.js';   // Manafe3 (imported buildings): the 3D views
 import { fieldTypes } from './field-details.js';
@@ -699,7 +700,7 @@ export function assemblyGeometry(built, marks, mainId) {
   const dir = (a) => (face ? [dot(a, f.x), -dot(a, f.v), dot(a, f.u)] : [dot(a, f.x), dot(a, f.u), dot(a, f.v)]);
   const boxes = subs.filter((p) => !whole.webs.includes(p)).map((p) => ({ part: p, pts: boxCorners(p).map(loc), mark: marks.partMark.get(p.id), ...(whole.main.profile.kind === 'SPL' && p.profile.kind === 'I' ? { edges: [-1, 1].map((s) => [0, p.length].map((x) => loc(toWorld(p.frame, x, 0, s * (p.profile.depth / 2 - p.profile.tf), p.voff)))) } : {}), center: loc(toWorld(p.frame, p.length / 2, 0, 0, p.voff)) }));
   const holes = [];
-  for (const p of [main, ...subs]) for (const h of p.holes) { const g = holeGeom(p, h); holes.push({ part: p, c: loc(g.c), a: dir(g.axis), t: g.t, d: g.d }); }
+  for (const p of [main, ...subs]) for (const h of p.holes) { const g = holeGeom(p, h); holes.push({ part: p, c: loc(g.c), a: dir(g.axis), t: g.t, d: g.d, ...(h.sl ? { sl: h.sl, way: dir(slotWay(p, h)) } : {}) }); }
   const conns = new Set(subs.map((p) => p.conn).filter(Boolean));
   const bolts = built.bolts.filter((b) => conns.has(b.conn));
   const ids = new Set([mainId, ...subs.map((p) => p.id)]);
@@ -732,9 +733,9 @@ export function assemblySheet(built, marks, row, i, word = null, iso = false) { 
   const k = SHEET.k, W = SHEET.w, Hs = SHEET.h;
   const roomX = W - 28 - 62 * k - 68, roomV = 48 * k, roomU = 32 * k;
   // scales: length, then depth / width across where they would be too thin to read
-  const nx = pickScale(ex[1] - ex[0], roomX);
+  const nx = word !== null && !face && p.kind === 'PL' ? pickScale(Math.max((ex[1] - ex[0]) / roomX, (ev[1] - ev[0]) / roomV, (eu[1] - eu[0]) / roomU), 1) : pickScale(ex[1] - ex[0], roomX);   // Manafe3 (imported buildings): a clip of plates is as high and wide as it is long
   let nv = nx, nu = nx;
-  if ((ev[1] - ev[0]) / nx < 20) nv = pickScale(ev[1] - ev[0], roomV);
+  if ((ev[1] - ev[0]) / nx < (word && !face && k > 1 ? 40 : 20)) nv = pickScale(ev[1] - ev[0], roomV);
   if ((eu[1] - eu[0]) / nx < 15) nu = pickScale(eu[1] - eu[0], roomU);
   const X0 = 28, X = (x) => X0 + (x - ex[0]) / nx;
   // front view: x across, v up; on sheets bigger than A3 it hangs from the top (under the assembly's heading)
@@ -879,11 +880,6 @@ export function assemblySheet(built, marks, row, i, word = null, iso = false) { 
   S.T(t('sheet.view.top') + (nu === nx ? '' : '  ' + t('sheet.view.width', { scale: ratio(nu) })), X0, Yt(eu[1]) + 2, 2.4, { bold: true });
 
   if (iso && nx === nv) drawAngles(S, cutCorners(splPts).filter((q) => Math.abs(q.a - 180) > 10), ([x, v]) => [X(x), Yf(v)], { all: true });   // Manafe3 (imported buildings): the angles it is cut to
-  if (iso) {   // Manafe3 (imported buildings): the assembly in 3D, between the part list and the notes
-    const room = { x0: X0 + 112, x1: W - 180, y0: 24, y1: band - 4 }, f = main.frame, ax = (a, b, c) => [0, 1, 2].map((q) => f.x[q] * a + f.u[q] * b + f.v[q] * c);
-    drawIso(S, [main, ...boxes.map((b) => b.part), ...G.webs], room, { w: 0.18 }, { dir: ax(-0.45, -1, 0.5), up: f.v });
-    S.T('3D view (not to scale)', room.x0, band, 2.8, { bold: true });   // i18n-ignore: Manafe3 words
-  }
 
   // ---- Manafe3 (F3): the enlarged ends ----
   det.rows.forEach((w, i) => {
@@ -1000,8 +996,8 @@ export function assemblySheet(built, marks, row, i, word = null, iso = false) { 
   notes.push(...weldNotes(G.welds, marks.partMark, row.ids.length > 1 ? otherWelds(built.welds, marks.asmOf, row.ids) : []));   // Manafe3 (F2 weld rows; F3: one steel, but a check may fail on some of the pieces only)
   // holes per part, said once per part mark
   const perPart = new Map();
-  for (const h of holes) { const k = h.part.id + '|' + h.d; perPart.set(k, (perPart.get(k) || 0) + 1); }
-  for (const note of new Set([...perPart].map(([k, n]) => { const [id, d] = k.split('|'); return t(id === main.id ? 'sheet.holes' : 'sheet.holes.each', { n, d: +Number(d).toFixed(1), mark: marks.partMark.get(id) }); }))) notes.push(note);
+  for (const h of holes) { const k = h.part.id + '|' + h.d + '|' + (h.sl || ''); perPart.set(k, (perPart.get(k) || 0) + 1); }
+  for (const note of new Set([...perPart].map(([k, n]) => { const [id, d, sl] = k.split('|'); if (sl) return `${n} slots ${+Number(d).toFixed(1)} x ${+Number(sl).toFixed(1)} long in each ${marks.partMark.get(id)}.`; return t(id === main.id ? 'sheet.holes' : 'sheet.holes.each', { n, d: +Number(d).toFixed(1), mark: marks.partMark.get(id) }); }))) notes.push(note);
   notes.push(...assemblyNotes([main, ...G.subs].map((q) => ({ part: q, mark: marks.partMark.get(q.id) }))));   // FX.1153 / FX.1154
   notes.push(t('sheet.dims-from'));
   // above the title block (its top is at 52); what does not fit starts in a column of its own to the left, beside the part list
@@ -1013,6 +1009,11 @@ export function assemblySheet(built, marks, row, i, word = null, iso = false) { 
   const pitch = Math.min(4.4, Math.max(2.3, (band - foot) / each));
   S.T(t('sheet.notes'), x0, band + 2, 2.6, { bold: true });
   notes.forEach((n, i) => S.T(n, x0 + Math.floor(i / each) * colW, band - pitch * (i % each + 1), 2.1));
+  if (iso) {   // Manafe3 (imported buildings): the assembly in 3D, between the part list and the notes
+    const room = { x0: X0 + 112, x1: x0 - 8, y0: 24, y1: band - 4 }, f = main.frame, ax = (a, b, c) => [0, 1, 2].map((q) => f.x[q] * a + f.u[q] * b + f.v[q] * c);
+    drawIso(S, [main, ...boxes.map((b) => b.part), ...G.webs], room, { w: 0.18 }, { dir: ax(-0.45, -1, 0.5), up: f.v });
+    S.T('3D view (not to scale)', room.x0, band, 2.8, { bold: true });   // i18n-ignore: Manafe3 words
+  }
 
   S.T(t('sheet.asm.title', { mark: asmMark }), 22, Hs - 18, 4.2, { bold: true });
   S.T(t('sheet.asm.sub', { role: word || main.role, profile: main.profileName, length: fmt(L), n: G.subs.length, count: row.count }), 22, Hs - 24, 2.6);
@@ -1094,6 +1095,7 @@ function drawHoles(S, holes, i, j, k, Fi, Fj, r) {
     const c = [Fi(h.c[i]), Fj(h.c[j])];
     if (Math.abs(a[k]) > 0.99) {
       const rr = Math.max(0.5, h.d / 2 * r);
+      if (h.way) S.P(slotLine(h.sl, h.d).map(([x, y]) => [c[0] + (x * h.way[i] - y * h.way[j]) * r, c[1] + (x * h.way[j] + y * h.way[i]) * r]), { w: 0.3, closed: true }); else   // Manafe3 (IFC fabrication data): a slot
       S.C(c, rr, { w: 0.3 });
       S.P([[c[0] - rr - 1, c[1]], [c[0] + rr + 1, c[1]]], STYLE.center);
       S.P([[c[0], c[1] - rr - 1], [c[0], c[1] + rr + 1]], STYLE.center);
@@ -1405,7 +1407,7 @@ export function partPrints(built, marks) {
   const detail = new Map(), ga = new Map();
   for (const p of built.parts) {
     const body = [p.profileName, p.material, p.start.map(r), p.end.map(r), r(p.rotation || 0), r(p.voff || 0), r(p.length)];
-    detail.set('part:' + p.id, crc([...body, p.holes.map((h) => [h.face, r(h.x), r(h.y), r(h.d)]), (p.cuts || []).map((c) => [c.kind, c.end, c.side, r(c.length), r(c.depth)])]));
+    detail.set('part:' + p.id, crc([...body, p.holes.map((h) => [h.face, r(h.x), r(h.y), r(h.d), ...(h.sl ? [r(h.sl), r(h.sa)] : [])]), (p.cuts || []).map((c) => [c.kind, c.end, c.side, r(c.length), r(c.depth)])]));
     ga.set('part:' + p.id, crc([...body, marks.asmOf.get(p.id) === p.id ? marks.asmMark.get(p.id) || '' : '']));
   }
   for (const ft of built.footings || []) { const { id, ...f } = ft.f; const v = crc([f, marks.footingMark?.get(id) || '']); detail.set('footing:' + id, v); ga.set('footing:' + id, v); }
@@ -1505,6 +1507,18 @@ function m3Preview(sh, stamp = M3_PREVIEW_STAMP) {
   return sh;
 }
 
+/** Manafe3 (IFC fabrication data): the stamp of a file that has holes and weld sizes, and what its shop sheets say is still missing. */
+export const M3_IFC_FAB_STAMP = 'NOT FOR ISSUE - holes, bolts and plate welds are as the imported IFC file gives them; Manafe3 has not checked the design';   // i18n-ignore: Manafe3 words
+const FAB_MISSING = 'NOT IN THE IFC FILE: the weld between web and flanges. Get it from the designer before welding. CONFIRM what is marked ASSUMED.';   // i18n-ignore: Manafe3 words
+const M3_IFC_HOLES_STAMP = 'NOT FOR ISSUE - holes are as the imported IFC file gives them; weld sizes are not in it. Manafe3 has not checked the design';   // i18n-ignore: Manafe3 words
+const WELDS_MISSING = 'NOT IN THE IFC FILE: weld sizes. Get them from the designer before welding.';   // i18n-ignore: Manafe3 words
+const hasFab = (state) => state.members.some((m) => m.holes?.length), hasWelds = (state) => state.members.some((m) => m.m3fwelds);
+const ifcStamp = (state) => (!hasFab(state) ? M3_IFC_STAMP : hasWelds(state) ? M3_IFC_FAB_STAMP : M3_IFC_HOLES_STAMP);
+/** A plate's welds from the file in a few words: "8 both sides at flanges, 6 both sides at web". */
+function weldShort(rows) {
+  const where = (w) => (rows.length < 2 ? '' : /flange/i.test(w.where) ? ' at flanges' : /web/i.test(w.where) ? ' at web' : '');   // i18n-ignore: Manafe3 words
+  return [...new Set(rows.map((w) => `${w.size}${w.around ? ' all round' : w.both ? ' both sides' : ' one side'}${w.site ? ' FIELD' : ''}${where(w)}${/ASSUMED/.test(w.status) ? ' (ASSUMED)' : ''}`))].join(', ');   // i18n-ignore: Manafe3 words
+}
 /** Manafe3 (imported buildings): a model read from another program's IFC with built-up members in it. */
 const fromFile = (state) => state.members.some((q) => q.bu?.fileSizes);
 /** Manafe3 (imported buildings): the parts in a 3D view, at most `room` = { x0, y0, x1, y1 } on the paper. Returns the scale. */
@@ -1525,7 +1539,7 @@ function isoSheet(state, built) {
 }
 /** Manafe3 (imported buildings): what the file calls the members of an assembly mark: "Purlin", "Girt", … (its names without numbers and codes). */
 function fileWords(state, built, row) {
-  const seen = new Set(), known = [[/purlin/i, 'Purlin'], [/girt/i, 'Girt'], [/eave (strut|tie)/i, 'Eave strut'], [/bracing/i, 'Bracing'], [/strut/i, 'Strut'], [/joist/i, 'Joist'], [/runway/i, 'Crane runway beam'], [/rafter/i, 'Rafter'], [/gable post/i, 'Gable post'], [/mezzanine column/i, 'Mezzanine column'], [/mezzanine beam/i, 'Mezzanine beam'], [/column/i, 'Column']];   // i18n-ignore: Manafe3 words
+  const seen = new Set(), known = [[/purlin/i, 'Purlin'], [/girt/i, 'Girt'], [/eave (strut|tie)/i, 'Eave strut'], [/bracing/i, 'Bracing'], [/strut/i, 'Strut'], [/joist/i, 'Joist'], [/runway|crane beam/i, 'Crane runway beam'], [/crane bracket/i, 'Crane bracket'], [/rafter/i, 'Rafter'], [/gable post/i, 'Gable post'], [/mezz(anine)? column/i, 'Mezzanine column'], [/mezz(anine)? beam/i, 'Mezzanine beam'], [/column/i, 'Column']];   // i18n-ignore: Manafe3 words
   const byId = new Map(state.members.map((m) => [m.id, m.name || '']));
   for (const id of row.ids) { const n = byId.get(built.byId.get(id)?.member) || '', w = known.find(([re]) => re.test(n)); seen.add(w ? w[1] : ''); }
   return seen.size && !seen.has('') ? [...seen].sort().join(' / ') : null;
@@ -1543,6 +1557,11 @@ function makeSet(state, built, marks, date, ptb = null, setPaper = DEFAULT_PAPER
   for (const g of state.grids.y) on('elevation:y:' + g.label, true, () => elevationSheet(state, built, marks, g, 'y'));
   for (const g of state.grids.x) on('elevation:x:' + g.label, true, () => elevationSheet(state, built, marks, g, 'x'));
   if (file) oneOfEachFrame(raw);
+  if (file && built.bolts.some((b) => b.loose)) {   // Manafe3 (IFC fabrication data): the anchor rods and the bolts of the file
+    const list = built.bolts.filter((b) => b.loose).map((b) => ({ ...b, ...state.bolts.find((q) => q.id === b.loose) }));
+    const one = (id, title, draw) => on(id, 'A1', () => { const S = sheetBuilder(); frameOfSheet(S); return draw(S, list, { W: SHEET.w, H: SHEET.h, state, built, marks }) ? { id, kind: 'plan', title, scale: '-', S, sortKey: 0 } : null; });
+    one('anchor-rods', 'Anchor rods', anchorPlan); one('bolts', 'Bolt list', boltSheet);   // i18n-ignore: Manafe3 words
+  }
   on('anchor', true, () => anchorSheet(state, built, marks, raw.length));
   // Manafe3 (0.16 merge): upstream's field connection detail sheets, on the set's paper
   { CUR = 'field'; usePaper(setPaper); for (const s of fieldSheets(state, built, marks)) { s.paper = SHEET.key; raw.push(s); } }
@@ -1551,7 +1570,12 @@ function makeSet(state, built, marks, date, ptb = null, setPaper = DEFAULT_PAPER
   const m3pv = new Set(Object.keys(state.m3conn || {}));   // Manafe3 (F3): the buildings with their connection parts: every built-up member's sheet, on A2 (A1 when longer than 9 m)
   const shopFloor = (a) => {   // Manafe3 (imported buildings): how it goes together, and its plates to cut (manafe3/fab-sheet.js)
     const G = assemblyGeometry(built, marks, a.ids[0]), name = fileWords(state, built, a) || 'Assembly', id = 'assembly:' + a.mark;   // i18n-ignore: Manafe3 words
-    const o = () => ({ W: SHEET.w, H: SHEET.h, markOf: (q) => marks.partMark.get(q), name, mark: a.mark, count: a.count }), sheet = (S, key, title) => ({ id: id + ':' + key, kind: 'assembly', title: `${name} ${a.mark} - ${title}`, scale: '-', S, sortKey: 0 });
+    const o = () => ({ W: SHEET.w, H: SHEET.h, markOf: (q) => marks.partMark.get(q), name, mark: a.mark, count: a.count, ...fab }), sheet = (S, key, title) => ({ id: id + ':' + key, kind: 'assembly', title: `${name} ${a.mark} - ${title}`, scale: '-', S, sortKey: 0 });
+    const of = (k) => state.members.find((q) => q.id === built.byId.get(k)?.member), tags = a.ids.map((k) => of(k)?.m3tag).filter(Boolean);
+    const says = [...new Set([a.ids[0], ...G.subs.map((q) => q.id)].map((k) => of(k)?.m3say).filter(Boolean))];
+    const byPart = new Map();
+    for (const w of built.welds) if (w.m3 && !w.unknown && w.size) { const k = w.between[1]; if (!byPart.has(k)) byPart.set(k, []); byPart.get(k).push(w); }
+    const fab = hasFab(state) ? { weldOf: (k) => (byPart.has(k) ? weldShort(byPart.get(k)) : ''), missing: !hasWelds(state) ? WELDS_MISSING : G.main.profile.kind === 'SPL' ? FAB_MISSING : '', says, tags } : { tags: [] };
     const kept = OPT; OPT = { ...OPT, dimText: Math.max(OPT.dimText, 3.2) };   // read at arm's length
     if (G.main.profile.kind === 'SPL') on(id + ':fit', 'A1', () => { const S = sheetBuilder(); frameOfSheet(S); fitSheet(S, G, o()); return sheet(S, 'fit', 'fit-up'); });   // i18n-ignore: Manafe3 words
     const rows = new Map();
@@ -1563,14 +1587,14 @@ function makeSet(state, built, marks, date, ptb = null, setPaper = DEFAULT_PAPER
   for (const a of marks.assemblies) {
     const bu = built.byId.get(a.ids[0]);
     if (bu?.builtUp && m3pv.has(buildingOfMember(state.members.find((q) => q.id === bu.member)))) { on('assembly:' + a.mark, bu.length > 9000 ? 'A1' : 'A2', () => m3Preview(assemblySheet(built, marks, a))); continue; }   // Manafe3 (F2 batch 1)
-    if (bu?.builtUp && state.members.find((q) => q.id === bu.member)?.bu?.fileSizes) { on('assembly:' + a.mark, a.length > 9000 || memberLength(state, bu) > 9000 ? 'A1' : 'A2', () => m3Preview(assemblySheet(built, marks, a, 0, fileWords(state, built, a), true), M3_IFC_STAMP)); shopFloor(a); continue; }   // Manafe3 (imported assemblies): as in the file
+    if (bu?.builtUp && state.members.find((q) => q.id === bu.member)?.bu?.fileSizes) { on('assembly:' + a.mark, a.length > 9000 || memberLength(state, bu) > 9000 ? 'A1' : 'A2', () => m3Preview(assemblySheet(built, marks, a, 0, fileWords(state, built, a), true), ifcStamp(state))); shopFloor(a); continue; }   // Manafe3 (imported assemblies): as in the file
     if (bu?.builtUp) { builtUpLeftOut.push(a.mark); continue; }
     const read = state.members.some((q) => q.m3ifc) && a.ids.some((id) => built.parts.some((p) => p.attachTo === id && state.members.find((q) => q.id === p.member)?.m3ifc));   // Manafe3 (imported assemblies)
-    on('assembly:' + a.mark, false, () => { const sh = assemblySheet(built, marks, a, 0, file ? fileWords(state, built, a) : null); return read ? m3Preview(sh, M3_IFC_STAMP) : sh; });
+    on('assembly:' + a.mark, read && a.members.length > 8 ? 'A1' : false, () => { const sh = assemblySheet(built, marks, a, 0, file ? fileWords(state, built, a) || '' : null); return read ? m3Preview(sh, ifcStamp(state)) : sh; });
     if (read) shopFloor(a);
   }
   for (const st of state.stairs || []) if (st.gen && built.byId.has(st.id + '.f1stringerL')) on('stair:' + st.id, false, () => stairSheet(state, built, marks, st, raw.length));   // 0.10 SU.1814c (Manafe3: through on(), the sheet's paper)
-  if (file) for (const r of raw) if (!r.m3preview) { usePaper(r.paper); m3Preview(r, M3_IFC_STAMP); }   // Manafe3 (imported buildings): every sheet says what it is
+  if (file) for (const r of raw) if (!r.m3preview) { usePaper(r.paper); m3Preview(r, ifcStamp(state)); }   // Manafe3 (imported buildings): every sheet says what it is
   const printSets = partPrints(built, marks);
   const sheets = raw.map((r, k) => {
     usePaper(r.paper); CUR = r.id;   // Manafe3: the title block on the sheet's own paper

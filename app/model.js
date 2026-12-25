@@ -82,6 +82,7 @@ import { cleanSpl } from './manafe3/shaped-plate.js';   // Manafe3 (F2 #6): a pl
 import { cleanTemplate, withTemplate, MAX_TEMPLATES } from './conn-templates.js';   // 0.14 MW.502: connection templates kept in the project
 import { cleanOutline, fitOutline, isRectangle } from './plate.js';   // FX.852: plates with any outline
 import { cleanWeldQc, cleanSpot, cleanTreatments, CLASSES, MAX_SPOTS } from './weld-list.js';   // MW.659: execution class, treatment, spot welds
+import { cleanFileWelds } from './manafe3/ifc-fab.js';   // Manafe3 (IFC fabrication data)
 import { cleanPrep, cleanCone, prepProblem, coneProblem, coneWall, MAX_PREPS } from './prep.js';   // FX.1153/FX.1154: weld edge preparation and cone holes
 import { cleanBuiltup } from './builtup.js';   // FX.852: the tapered welded I-beam
 import { frame, add, mul } from './geom.js';
@@ -562,6 +563,9 @@ class Tx {
     if (m.m3pt === true) mem.m3pt = true;   // Manafe3 (item 14): a cap plate bolted to its end rafter, designed
     if (m.m3nd === true) mem.m3nd = true;   // Manafe3 (F1 step 6): a generated plate the engine does not design (NOT DESIGNED)
     if (m.m3ifc === true) mem.m3ifc = true;   // Manafe3 (imported assemblies): linked by the IFC import; the file does not give its weld
+    if (cleanFileWelds(m.m3fwelds)) mem.m3fwelds = cleanFileWelds(m.m3fwelds);   // Manafe3 (IFC fabrication data): the welds the file gives this plate
+    if (m.m3tag) mem.m3tag = cleanText(m.m3tag, 30);   // and the piece's mark in the file
+    if (m.m3say) mem.m3say = cleanText(m.m3say, 240);   // what its sheet must say of it
     if (cleanSpl(m.m3spl)) mem.m3spl = cleanSpl(m.m3spl);   // Manafe3 (F2 #6)
     shapeFields(mem, m);   // FX.852
     if (mem.attach && !this._mem(mem.attach)) delete mem.attach;
@@ -1025,7 +1029,8 @@ function cleanBolt(b) {
   const n = Math.hypot(...ax);
   if (n < 1e-9) return null;
   const r = (v) => Math.round(v * 1000) / 1000;
-  return { d: r(d), length: r(L), grade: cleanText(b.grade, 20), kind: b.kind === 'ANCHORBOLT' ? 'ANCHORBOLT' : 'BOLT', head: head.map(r), axis: ax.map((v) => Math.round(v / n * 1e6) / 1e6), phase: cleanPhase(b.phase) || 1 };
+  return { d: r(d), length: r(L), grade: cleanText(b.grade, 20), kind: b.kind === 'ANCHORBOLT' ? 'ANCHORBOLT' : 'BOLT', head: head.map(r), axis: ax.map((v) => Math.round(v / n * 1e6) / 1e6), phase: cleanPhase(b.phase) || 1,
+    ...(b.joint ? { joint: cleanText(b.joint, 30) } : {}), ...(b.nw ? { nw: cleanText(b.nw, 90) } : {}) };   // Manafe3 (IFC fabrication data): the joint and the nut and washer the file names
 }
 /** One issue record (untrusted). */
 function cleanIssue(x) {
@@ -1111,6 +1116,7 @@ function cleanHole(h) {
   const out = { face: h.face, x, y, d };
   const cone = cleanCone(h.cone);   // FX.1154: optional; a cone that does not fit this hole is dropped, never kept
   if (cone && cone.D > d) out.cone = cone;
+  if (Number(h.sl) > d && Number(h.sl) <= 500) { out.sl = Number(h.sl); out.sa = ((Number(h.sa) || 0) % 180 + 180) % 180; }   // Manafe3 (IFC fabrication data): a slot, d wide and sl long over all, sa degrees from the part's length
   return out;
 }
 /** FX.1153: a plate's edge preparations from an untrusted file: only on plates, one per edge, ids made unique. */
@@ -1182,6 +1188,9 @@ export function readModel(text) {
       if (m.m3pt === true) mem.m3pt = true;   // Manafe3 (item 14)
       if (m.m3nd === true) mem.m3nd = true;   // Manafe3 (F1 step 6)
       if (m.m3ifc === true) mem.m3ifc = true;   // Manafe3 (imported assemblies)
+      if (cleanFileWelds(m.m3fwelds)) mem.m3fwelds = cleanFileWelds(m.m3fwelds);   // Manafe3 (IFC fabrication data)
+      if (typeof m.m3tag === 'string' && m.m3tag) mem.m3tag = cleanText(m.m3tag, 30);
+      if (typeof m.m3say === 'string' && m.m3say) mem.m3say = cleanText(m.m3say, 240);
       if (cleanSpl(m.m3spl)) mem.m3spl = cleanSpl(m.m3spl);   // Manafe3 (F2 #6)
       shapeFields(mem, m);   // FX.852
       checkMember(mem, s.profiles);

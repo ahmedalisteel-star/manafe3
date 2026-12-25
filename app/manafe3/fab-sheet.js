@@ -14,6 +14,7 @@
  */
 import { add, mul, dot, sub, norm, cross } from '../geom.js';
 import { isoView, isoLines } from './iso.js';
+import { slotLine } from './bolt-sheet.js';
 import { alongPiece, buStations } from './bu-sheet.js';
 
 const STEP = 6, THIN = { w: 0.18 }, DASH = { w: 0.13, dash: [2, 1.2] }, OUT = { w: 0.35 }, THICK = { w: 0.6 };
@@ -46,8 +47,10 @@ function platesOf(part) {
   const p = part.profile;
   if (p.kind === 'SPL' || p.kind === 'PL') return [{ ...flat(part), n: 1, name: '', holes: part.holes || [] }];
   if (p.kind !== 'I' || !/^W\d+x\d+(\.\d+)?-F/.test(part.profileName)) return [];   // a rolled section is not cut from plate
-  const r = (l, w, t, n, name) => ({ pts: [[0, 0], [l, 0], [l, w], [0, w]], x0: 0, y0: 0, t, n, name, holes: [] });
-  return [r(part.length, p.depth - 2 * p.tf, p.tw, 1, ' web'), r(part.length, p.width, p.tf, 2, ' flange')];   // i18n-ignore: Manafe3 words
+  const at = (f) => (part.holes || []).filter((h) => h.face === f), r = (l, w, t, n, name, holes) => ({ pts: [[0, 0], [l, 0], [l, w], [0, w]], x0: 0, y0: -w / 2, t, n, name, holes });
+  const [web, a, b] = [at('web'), at('top'), at('bottom')], same = a.length === b.length && a.every((h) => b.some((q) => Math.abs(q.x - h.x) < 0.5 && Math.abs(q.y - h.y) < 0.5 && q.d === h.d));
+  const fl = same ? [r(part.length, p.width, p.tf, 2, ' flange', a)] : [r(part.length, p.width, p.tf, 1, ' top flange', a), r(part.length, p.width, p.tf, 1, ' bottom flange', b)];
+  return [r(part.length, p.depth - 2 * p.tf, p.tw, 1, ' web', web), ...fl];   // i18n-ignore: Manafe3 words
 }
 const boxOf = (q) => [Math.max(...q.pts.map((r) => r[0])), Math.max(...q.pts.map((r) => r[1]))];
 const words = (t, [a, b]) => `PL ${+t.toFixed(1)}x${n0(Math.min(a, b))}x${n0(Math.max(a, b))}`;
@@ -90,7 +93,13 @@ const kindOf = (b, G) => {   // web | flange | end | fitting
   return (x1 <= 1 || x0 >= G.main.length - 1 || (b.part.m3ends)) || (x1 - x0 < 150 && v1 - v0 > 250 && (x0 < 100 || x1 > G.main.length - 100)) ? 'end' : 'fitting';
 };
 
-export function fitSheet(S, G, { W, H, markOf, name, mark, count }) {
+/** What the shop must know of the file: its mark for these pieces, what it leaves out, what to check. */
+function fileLines(S, { missing = MISSING, says = [], tags = [], H }, y = 24) {
+  const marks = [...new Set(tags)];
+  if (marks.length) S.T(`Mark in the IFC file: ${marks.slice(0, 14).map((q) => { const n = tags.filter((r) => r === q).length; return n > 1 ? `${q} (x ${n})` : q; }).join(', ')}${marks.length > 14 ? ' …' : ''}`, 22, H - 29.5, 2.8);   // i18n-ignore: Manafe3 words
+  [missing, ...says].filter(Boolean).forEach((q, i) => S.T(q, 22, y + i * 4.6, i || !missing ? 2.6 : 3, { bold: true }));
+}
+export function fitSheet(S, G, { W, H, markOf, name, mark, count, weldOf = null, ...file }) {
   const f = G.main.frame, L = G.main.length, dirOf = (x, u, v) => add(add(mul(f.x, x), mul(f.u, u)), mul(f.v, v));
   const own = G.firstWeb, joints = G.webJoints.map((q) => q[0]);
   const rows = [{ part: own, kind: 'web', x: 0 }, ...G.webs.map((p, i) => ({ part: p, kind: 'web', x: joints[i] })), ...G.boxes.map((b) => ({ part: b.part, kind: kindOf(b, G), box: b, x: Math.min(...b.pts.map((q) => q[0])) }))];
@@ -127,12 +136,13 @@ export function fitSheet(S, G, { W, H, markOf, name, mark, count }) {
     const m = markOf(r.part.id), first = !seen.has(m), c = T(mid(r.moved)), n = total.get(m);
     seen.set(m, 1);
     const text = first ? `${m}  ${sizeOf(r.part)}${n > 1 ? `   x ${n}` : ''}` : m, h = first ? 3 : 2.6, dy = r.kind === 'flange' && r.d[2] < 0 ? -1 : 1;
-    const o = { align: 'center', bold: first }, wide = text.length * h * 0.3;
+    const o = { align: 'center', bold: first }, wide = text.length * h * 0.3, weld = first && weldOf ? weldOf(r.part.id) : '';
     const spots = [6, 9, 12, 15, 18, 22, 26, 30, 36, 42].flatMap((q) => [dy, -dy].flatMap((s) => [0, 14, -14, 28, -28, 42, -42].map((x) => [c[0] + x, c[1] + s * q - (s < 0 ? h : 0)])));
-    const box = ([x, y]) => ({ x0: x - wide - 1, x1: x + wide + 1, y0: y - 1, y1: y + h + 1 }), crossed = (b) => lines.some(([p, q]) => cuts(p, q, b));
+    const box = ([x, y]) => ({ x0: x - Math.max(wide, weld.length * 0.72 + 3) - 1, x1: x + Math.max(wide, weld.length * 0.72 + 3) + 1, y0: y - (weld ? 4.6 : 1), y1: y + h + 1 }), crossed = (b) => lines.some(([p, q]) => cuts(p, q, b));
     const at = r.kind === 'web' ? [c[0], c[1] - 1.5] : spots.find((q) => S.open(box(q)) && !crossed(box(q))) || spots.find((q) => S.open(box(q))) || spots[0];
-    if (r.kind !== 'web') { S.C(c, 0.5, { w: 0.18, fill: true }); S.P([c, [Math.max(at[0] - wide, Math.min(at[0] + wide, c[0])), at[1] > c[1] ? at[1] - 0.8 : at[1] + h + 0.6]], THIN); }
+    if (r.kind !== 'web') { S.C(c, 0.5, { w: 0.18, fill: true }); S.P([c, [Math.max(at[0] - wide, Math.min(at[0] + wide, c[0])), at[1] > c[1] ? at[1] - (weld ? 4.2 : 0.8) : at[1] + h + 0.6]], THIN); }
     S.label(text, at[0], at[1], h, o);
+    if (weld) S.label('weld ' + weld, at[0], at[1] - 3.4, 2.4, { align: 'center' });   // i18n-ignore: Manafe3 words
   }
 
   // ---- where each piece sits ----
@@ -170,18 +180,18 @@ export function fitSheet(S, G, { W, H, markOf, name, mark, count }) {
   }
 
   // ---- the same in a table ----
-  const tx = W * 0.6 + 12, cols = [0, 17, 78, 104, 130, 160, 190], head = ['Piece', 'Size', 'from', 'to', 'flange to', 'flange to', 'Side'], head2 = ['', '', 'end of web', '', 'top edge', 'low edge', ''];   // i18n-ignore: Manafe3 words
+  const tx = W * 0.6 + 12, cols = [0, 14, 66, 86, 104, 130, 153, 172], head = ['Piece', 'Size', 'from', 'to', 'flange to', 'flange to', 'Side', ...(weldOf ? ['Weld (fillet, leg in mm)'] : [])], head2 = ['', '', 'end of web', '', 'top edge', 'low edge', '', ''];   // i18n-ignore: Manafe3 words
   let y = 283;
   S.T('Position of each piece (mm)', tx, 287, 3, { bold: true });   // i18n-ignore: Manafe3 words
   for (const l of [head, head2]) { y -= 4; l.forEach((q, i) => S.T(q, tx + cols[i], y, 2.3, { bold: true })); }
-  S.P([[tx, y - 1.5], [tx + 205, y - 1.5]], THIN);
+  S.P([[tx, y - 1.5], [tx + (weldOf ? 292 : 205), y - 1.5]], THIN);
   const list = rows.filter((r) => r.box && r.kind !== 'flange').sort((a, b) => a.x - b.x), pitch = Math.min(5, 170 / Math.max(1, list.length));
   y -= 1;
   for (const r of list) {
     y -= pitch;
     const xs = span(r.box.pts.map((q) => q[0])), vs = span(r.box.pts.map((q) => q[2])), us = r.box.center[1];
     const above = vs[0] > face - 1;
-    [markOf(r.part.id), sizeOf(r.part), n0(xs[0]), n0(xs[1]), above ? 'on flange' : vs[1] > face + 1 ? n0(vs[1] - face) + ' above' : n0(face - vs[1]), above ? '' : n0(face - vs[0]), Math.abs(us) <= 20 ? 'centre' : us * side > 0 ? 'near' : 'far'].forEach((q, i) => S.T(q, tx + cols[i], y, 2.3));   // i18n-ignore: Manafe3 words
+    [markOf(r.part.id), sizeOf(r.part), n0(xs[0]), n0(xs[1]), above ? 'on flange' : vs[1] > face + 1 ? n0(vs[1] - face) + ' above' : n0(face - vs[1]), above ? '' : n0(face - vs[0]), Math.abs(us) <= 20 ? 'centre' : us * side > 0 ? 'near' : 'far', ...(weldOf ? [weldOf(r.part.id) || 'not in the file'] : [])].forEach((q, i) => S.T(q, tx + cols[i], y, 2.3));   // i18n-ignore: Manafe3 words
   }
   S.T('Flange = the outer face of the straight flange (at the top of the view). Near = the side towards you in the 3D view.', tx, y - 7, 2);   // i18n-ignore: Manafe3 words
 
@@ -197,7 +207,7 @@ export function fitSheet(S, G, { W, H, markOf, name, mark, count }) {
     S.T(title, a + 12, 154, 2.8, { bold: true }); S.T(marks.join(', '), a + 12, 149.5, 2.6);
     draw(now.map((r) => r.part), { x0: a + 2, x1: a + wide - 8, y0: 34, y1: 142 }, (k) => now[k].kind === kind);
   });
-  S.T(MISSING, 22, 24, 3, { bold: true });
+  fileLines(S, { ...file, H });
 }
 
 /** The plates of an assembly on as many sheets as they need. newSheet() → S. → [S, …]. parts: [{ part, mark, n }], count: assemblies to make. */
@@ -206,17 +216,21 @@ export function plateSheets(newSheet, parts, o) {
   if (first.length > 1) for (const k of [1, 2]) { const l = pack(newSheet, parts, o, k); if (l.length === 1) return l; }   // a little smaller, when that saves a sheet
   return first;
 }
-function pack(newSheet, parts, { W, H, name, mark, count }, smaller) {
+function pack(newSheet, parts, { W, H, name, mark, count, ...file }, smaller) {
   const cells = parts.flatMap(({ part, mark: m, n }) => platesOf(part).map((q) => ({ ...q, part, size: boxOf(q), mark: m, n: n * q.n })));
   if (!cells.length) return [];
   const long = Math.max(...cells.map((c) => c.size[0])), fits = SCALES.findIndex((s) => long / s <= W - 110), nl = SCALES[fits < 0 ? SCALES.length - 1 : Math.min(fits + smaller, SCALES.length - 1)];
   for (const c of cells) {
-    c.s = c.size[0] > 1000 ? nl : SCALES.find((s) => Math.max(...c.size) / s <= 80) || 10;
+    c.shape = !(c.size[0] > 1000) && corners(c.pts).some((q) => Math.abs(q.a - 90) > 0.1);   // a small plate with cut corners
+    c.s = c.size[0] > 1000 ? nl : SCALES.find((s) => Math.max(...c.size) / s <= (c.shape ? 130 : 80)) || 10;
     c.poly = c.size[0] > 1000 && c.pts.length > 3 && corners(c.pts).some((q) => Math.abs(q.a - 90) > 0.1);
     c.title = `${c.mark}${c.name}   t = ${+c.t.toFixed(1)}`;
     c.sub = `${words(c.t, c.size)}   ${c.n} per piece x ${count} = ${c.n * count}   ${c.part.material}`;   // i18n-ignore: Manafe3 words
     c.w = Math.max(c.size[0] / c.s + 34, c.title.length * 3, c.sub.length * 1.6 + 14) + 6;
-    c.h = c.size[1] / c.s + 42 + (c.poly ? 13 : 0) + (c.holes.length ? 8 : 0);
+    // holes across a long flange, too close for figures at the sheet's scale: one row of them again, larger
+    const ys = [0, c.size[1], ...c.holes.map((h) => h.y - c.y0)].sort((a, b) => a - b).filter((v, i, q) => !i || v - q[i - 1] > 0.5);
+    c.strip = c.size[0] > 1000 && !c.poly && ys.length > 2 && ys.some((v, i) => i && (v - ys[i - 1]) / c.s < 7) ? SCALES.find((s) => c.size[1] / s <= 45) : 0;
+    c.h = c.size[1] / c.s + 42 + (c.poly ? 13 : c.shape ? 18 : 0) + (c.holes.length ? 8 : 0) + (c.strip ? c.size[1] / c.strip + 14 : 0);
   }
   const out = [];
   let S = null, x = 0, y = 0, high = 0;
@@ -224,8 +238,8 @@ function pack(newSheet, parts, { W, H, name, mark, count }, smaller) {
     S = newSheet(); out.push(S);
     S.T(`${name} ${mark} - plates to cut${out.length > 1 ? ` (${out.length})` : ''}`, 22, H - 18, 4.2, { bold: true });   // i18n-ignore: Manafe3 words
     S.T('t = thickness. Sizes in mm, angles inside the corner. Rectangles are square (90\u00b0). Check a web on its two diagonals.', 22, H - 24, 2.8);   // i18n-ignore: Manafe3 words
-    S.T(MISSING, 22, 24, 3, { bold: true });
-    x = 22; y = H - 34; high = 0;
+    fileLines(S, { ...file, H });
+    x = 22; y = H - (file.tags?.length ? 38 : 34); high = 0;
   };
   open();
   for (const c of cells.sort((a, b) => (b.size[0] > 1000) - (a.size[0] > 1000) || b.poly - a.poly || b.size[0] - a.size[0])) {
@@ -239,21 +253,59 @@ function pack(newSheet, parts, { W, H, name, mark, count }, smaller) {
   return out;
 }
 
+/** The holes and slots of a plate, drawn: [[x, y, d, sl], …] from its lower left corner. */
+function holesIn(S, c, M) {
+  const hs = c.holes.map((h) => [h.x - c.x0, h.y - c.y0, h.d, h.sl || 0, h.sa || 0]);
+  for (const [x, y, d, sl, sa] of hs) {
+    if (!sl) { S.C(M([x, y]), Math.max(0.5, d / 2 / c.s), { w: 0.3 }); continue; }
+    const a = sa * Math.PI / 180;
+    S.P(slotLine(sl, d).map(([p, q]) => M([x + p * Math.cos(a) - q * Math.sin(a), y + p * Math.sin(a) + q * Math.cos(a)])), { w: 0.3, closed: true });
+  }
+  return hs;
+}
+function holeWords(hs) {
+  const g = new Map();
+  for (const h of hs) { const k = h[3] ? `slot ${+h[2].toFixed(1)} x ${+h[3].toFixed(1)}` : `dia ${+h[2].toFixed(1)}`; g.set(k, (g.get(k) || 0) + 1); }   // i18n-ignore: Manafe3 words
+  return 'holes: ' + [...g].map(([k, n]) => `${n} x ${k}`).join(', ');   // i18n-ignore: Manafe3 words
+}
 function cell(S, c, x0, y1) {
   S.T(c.title, x0, y1 - 5, 5, { bold: true });
   S.T(c.sub + `   1:${c.s}`, x0, y1 - 10.5, 3);
-  const ox = x0 + 14, oy = y1 - 18 - (c.poly ? 13 : 0) - c.size[1] / c.s, M = ([x, y]) => [ox + x / c.s, oy + y / c.s], [L, B] = c.size, X = (x) => M([x, 0])[0], Y = (y) => M([0, y])[1];
+  const ox = x0 + 14, oy = y1 - 18 - (c.poly ? 13 : c.shape ? 18 : 0) - c.size[1] / c.s, M = ([x, y]) => [ox + x / c.s, oy + y / c.s], [L, B] = c.size, X = (x) => M([x, 0])[0], Y = (y) => M([0, y])[1];
   S.P(c.pts.map(M), { w: 0.5, closed: true });
   S.region('part:' + c.part.id, c.pts.map(M));
   const uniq = (l) => [...l].sort((a, b) => a - b).filter((v, i, q) => !i || v - q[i - 1] > 0.5);
   const cs = corners(c.pts), half = (x) => { const v = c.pts.filter((q) => Math.abs(q[0] - x) < 1).map((q) => q[1]); return v.length ? (Math.min(...v) + Math.max(...v)) / 2 : B / 2; };
   if (!c.poly && cs.every((q) => Math.abs(q.a - 90) < 0.1)) {
-    const hs = c.holes.map((h) => [h.x - c.x0, h.y - c.y0, h.d]);
-    for (const [x, y, d] of hs) S.C(M([x, y]), Math.max(0.5, d / 2 / c.s), { w: 0.3 });
+    const hs = holesIn(S, c, M);
     S.chainH(uniq([0, L, ...hs.map((h) => h[0])]), X, oy - 6, oy - 1, -7, 'plate');
-    S.chainV(uniq([0, B, ...hs.map((h) => h[1])]), Y, ox - 5, ox - 1, -7, 'plate');
-    if (hs.length) S.T(`holes: ${[...new Set(hs.map((h) => +h[2].toFixed(1)))].map((d) => hs.filter((h) => +h[2].toFixed(1) === d).length + ' x dia ' + d).join(', ')}`, ox, oy - 19, 2.3);   // i18n-ignore: Manafe3 words
+    if (c.strip) S.dimV(Y(0), Y(B), ox - 6, ox - 1, B, 'plate', -1); else S.chainV(uniq([0, B, ...hs.map((h) => h[1])]), Y, ox - 5, ox - 1, -7, 'plate');
+    if (hs.length) S.T(holeWords(hs), ox, oy - 19, 2.6);
+    if (c.strip) {
+      const x = Math.min(...hs.map((h) => h[0])), row = hs.filter((h) => Math.abs(h[0] - x) < 1), s = c.strip, w = 90 / s, cx = ox + 34, by = oy - 26 - B / s, Q = (p) => [cx + (p[0] - x) / s, by + p[1] / s];
+      S.P([Q([x - w * s / 2, 0]), Q([x + w * s / 2, 0])], { w: 0.5 }); S.P([Q([x - w * s / 2, B]), Q([x + w * s / 2, B])], { w: 0.5 });
+      for (const [hx, hy, d] of row) S.C(Q([hx, hy]), d / 2 / s, { w: 0.35 });
+      S.chainV(uniq([0, B, ...row.map((h) => h[1])]), (v) => Q([0, v])[1], cx - w / 2 - 6, cx - w / 2 - 1, -7, 'plate');
+      const rows = [...new Set(hs.map((h) => Math.round(h[0])))].map((v) => hs.filter((h) => Math.abs(h[0] - v) < 1).map((h) => Math.round(h[1]) + '/' + h[2]).sort().join());
+      S.T(`${new Set(rows).size > 1 ? 'First row of holes' : 'Every row of holes'}, larger  1:${s}`, cx + w / 2 + 5, by + B / s / 2, 3, { bold: true });   // i18n-ignore: Manafe3 words
+    }
     return;
+  }
+  if (c.shape && c.pts.length > 2) {   // cut corners: how much each side keeps, and the angles that are not square
+    const hs = holesIn(S, c, M);
+    S.chainH(uniq([0, L, ...hs.map((h) => h[0])]), X, oy - 6, oy - 1, -7, 'plate');
+    const px = uniq([0, L, ...cs.map((q) => q.p[0])]), py = uniq([0, B, ...cs.map((q) => q.p[1]), ...hs.map((h) => h[1])]);
+    if (px.length > 2) for (let i = 1; i < px.length; i++) S.dimH(X(px[i - 1]), X(px[i]), Y(B) + 7, Y(B) + 1, px[i] - px[i - 1], 'plate');
+    S.chainV(py, Y, ox - 5, ox - 1, -7, 'plate');
+    drawAngles(S, cs, M, { r: 3, h: 2.6 });
+    if (hs.length) S.T(holeWords(hs), ox, oy - 19, 2.6);
+    return;
+  }
+  if (c.holes.length) {   // holes in a web: each from the end of the plate and from the straight side
+    const hs = holesIn(S, c, M);
+    S.T(holeWords(hs), ox, oy - 19, 2.6);
+    for (const [x, y] of hs) S.label(`${n0(x)} / ${n0(B - y)}`, M([x, y])[0] + 2, M([x, y])[1] + 1, 2.4);
+    S.T('at a hole: from the left end / from the top side', ox + 60, oy - 19, 2.4);   // i18n-ignore: Manafe3 words
   }
   const low = cs.filter((q) => q.p[1] < half(q.p[0]) || (q.p[1] < B / 2 && q.p[1] <= half(q.p[0]))).map((q) => q.p), top = cs.filter((q) => !low.includes(q.p)).map((q) => q.p);
   S.chainH(uniq([0, L, ...low.map((q) => q[0])]), X, oy - 6, oy - 1, -7, 'plate');

@@ -118,7 +118,12 @@ export function weldTarget(part, hostParts, byId, role = 'cleat') {
   if (role === 'any') {   // a part the IFC import linked: a plate by its face, else by its edge; any other section by one of its ends
     if (part.type === 'plate') { const r = weldTarget(part, hostParts, byId, 'face'); if (!r.problem) return r; const e = weldTarget(part, hostParts, byId, 'edge'); if (!e.problem) return e; }
     const near = [part.start, part.end].map((P) => nearest(P, hostParts)).filter((n) => n && n.d <= FOOT_TOL).sort((a, b) => a.d - b.d)[0];
-    return near ? { attachTo: mainPart(near.q, byId).id } : { problem: 'off' };
+    if (near) return { attachTo: mainPart(near.q, byId).id };
+    if (part.type !== 'plate') return { problem: 'off' };
+    // a plate set at an angle (a gusset along a rod): it stands on the corner of one of its edges
+    const b = (part.profile.b ?? part.profile.width) / 2, corners = part.outline?.pts ? part.outline.pts.map(([x, u]) => [x, u]) : [[0, -b], [0, b], [part.length, -b], [part.length, b]], t2 = (part.profile.t ?? 0) / 2;
+    const hit = corners.flatMap(([x, u]) => [-t2, 0, t2].map((v) => nearest(part.frame.o.map((s, i) => s + x * part.frame.x[i] + u * part.frame.u[i] + v * part.frame.v[i]), hostParts))).filter((n) => n && n.d <= FOOT_TOL).sort((p, q) => p.d - q.d)[0];
+    return hit ? { attachTo: mainPart(hit.q, byId).id } : { problem: 'off' };
   }
   let best = null;
   if (role === 'cleat') {

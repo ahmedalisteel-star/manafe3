@@ -19,6 +19,7 @@
  *       TAPER_TOL is one segment; otherwise a shop joint (no end plates: one shipping piece). A step of up to STEP_MAX
  *       mm where two segments meet is closed to the deeper side and counted in `closed`; the depths at the two ends of the
  *       member are the file's. Planes that cut an end become bu.trim / bu.trimEnd; `unread` counts cuts that could not be kept.
+ *       `short` = mm the file's steel stops short of the plane that cuts its end (it is taken to the plane; the importer says so).
  *       bu.fileSizes = true: sizes read from a file, so the shop minimums (web 6, flange 8) are not applied (builtup.js).
  *   clippedPlate(prism) → { loop: [world…], normal, thickness } | null
  *       A convex prism cut by planes, when what is left is a flat plate: its outline at mid-thickness.
@@ -29,6 +30,7 @@ import { MIN_WEB_T, MIN_FLANGE_T } from './builtup.js';
 
 export const TAPER_TOL = 3;   // mm: how far a depth between two segments may be from one straight taper
 export const STEP_MAX = 5;    // mm: the largest step in depth closed where two segments meet
+const SHORT = 100;            // mm: how far a member's end may stop short of the plane that cuts it
 const GAP = 2;                // mm along the line between two segments
 const LINE = 0.5;             // mm: the same line, the same face
 const CORNER = 0.3;           // mm: an outline's corner against the section's
@@ -202,14 +204,21 @@ function oneMember(g, R) {
   let x0 = segs[0].x0, x1 = segs[segs.length - 1].x1;
   // the planes that cut the two ends, as x = c + k·v from the member's line
   const ends = [null, null];
+  let short = 0;
   g.forEach((s, i) => {
     for (const c of s.clips || []) {
       const nx = dot(c.n, R.X), side = nx > 0 ? 0 : 1, sign = side ? -1 : 1;
       if (Math.abs(nx) < 0.3 || Math.abs(dot(c.n, R.U)) > 0.01) { unread++; continue; }   // not across the member
       const f = { c: dot(sub(c.p, world(0)), c.n) / nx, k: -dot(c.n, R.V) / nx };
       const deep = Math.max(...(side ? [s.top1, s.bot1] : [s.top0, s.bot0]).map((v) => (f.c + f.k * (v - v0) - (side ? s.x1 : s.x0)) * sign));
-      if (deep <= 0.01) continue;   // it does not touch the steel
+      if (deep <= 0.01) {   // it does not touch the steel, or
+        // it only touches a corner of the member's own end: the file cuts the end on this plane but stops the steel short of it. The end is taken to the plane, and said
+        const face = (side ? [s.top1, s.bot1] : [s.top0, s.bot0]).map((v) => (f.c + f.k * (v - v0) - (side ? s.x1 : s.x0)) * sign), gap = -Math.min(...face);
+        if (deep > -1 && gap > 1 && gap <= SHORT && i === (side ? g.length - 1 : 0) && !ends[side]) { ends[side] = f; short = Math.max(short, gap); }
+        continue;
+      }
       if (i !== (side ? g.length - 1 : 0)) { unread++; continue; }
+      if (ends[side] && Math.abs(f.c - ends[side].c) < 0.01 && Math.abs(f.k - ends[side].k) < 1e-4) continue;   // the same plane twice
       if (ends[side]) { unread++; if ((f.c - ends[side].c) * sign <= 0) continue; }
       ends[side] = f;
     }
@@ -231,7 +240,7 @@ function oneMember(g, R) {
   const bu = { segments: rows, fileSizes: true };
   if (f0 && Math.abs(f0.k) > 1e-4) bu.trim = { a: 0, k: f0.k };
   if (f1 && Math.abs(f1.k) > 1e-4) bu.trimEnd = { by: 0, k: f1.k };
-  return { start: world(x0), end: world(x1), U: R.U, V: R.V, bu, closed, unread, small };
+  return { start: world(x0), end: world(x1), U: R.U, V: R.V, bu, closed, unread, small, ...(short ? { short: r3(short) } : {}) };
 }
 
 // ---- a plate left by planes ------------------------------------------------------------------------------------------

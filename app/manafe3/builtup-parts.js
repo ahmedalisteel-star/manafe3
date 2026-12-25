@@ -119,7 +119,7 @@ export function builtUpParts(m) {
       const webFrame = { o, x: F.x, u: F.u, v: F.v, len: L };   // = frame(o, o + L·x, m.rotation)
       const voff = (prof.vmin + prof.vmax) / 2;
       const main = k === 0;
-      const at = (h) => polygonHas(w.outline, h.x, h.y), holes = webHoles.filter((h) => !inWeb.has(h) && at(h)).map((h) => { inWeb.add(h); return { face: 'web', x: r3(h.x - xa), y: r3(h.y - voff), d: h.d }; });
+      const at = (h) => polygonHas(w.outline, h.x, h.y), holes = webHoles.filter((h) => !inWeb.has(h) && at(h)).map((h) => { inWeb.add(h); return { face: 'web', x: r3(h.x - xa), y: r3(h.y - voff), d: h.d, ...(h.sl ? { sl: h.sl, sa: h.sa } : {}) }; });
       parts.push({
         ...common, material: w.grade, id: m.id + '.s' + w.n + '.web', type: main ? (m.type === 'brace' ? 'brace' : m.type) : 'plate', role: ROLE[m.type] || 'Web', ifc: 'IfcPlate',
         name: m.name ? `${m.name} s${w.n}` : `s${w.n}`,
@@ -165,7 +165,7 @@ export function builtUpParts(m) {
         // F2 batch 1: the member's holes in this flange plate (x along its mid-line from a, y across = u)
         const lo = Math.min(fl.a[0], fl.c[0]) - 1e-6, hi = Math.max(fl.a[0], fl.c[0]) + 1e-6;
         const holes = flangeHoles.filter((h) => (h.face === 'top') === (side === 'top') && !placed.has(h) && h.x >= lo && h.x <= hi)
-          .map((h) => { placed.add(h); return { face: 'plate', x: r3((h.x - fl.a[0]) / (fl.c[0] - fl.a[0]) * fl.length), y: h.y, d: h.d }; });
+          .map((h) => { placed.add(h); return { face: 'plate', x: r3((h.x - fl.a[0]) / (fl.c[0] - fl.a[0]) * fl.length), y: h.y, d: h.d, ...(h.sl ? { sl: h.sl, sa: h.sa } : {}) }; });
         parts.push({
           ...common, material: r0.grade, id, type: 'plate', role, ifc: 'IfcPlate', name: role,
           profile: p, profileName: p.name, frame: frame(a, c, rot), voff: 0, length: fl.length, start: a, end: c, look,

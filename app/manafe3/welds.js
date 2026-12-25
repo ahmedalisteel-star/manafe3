@@ -13,6 +13,7 @@
  *   Every attached generated plate without a row gets a blank one, every plate piece butt-welded in a shop joint a CJP row, and
  *   every loose plate washer its blank field weld, so that nothing welded is missing from the lists.
  */
+import { weldStatus } from './ifc-fab.js';
 import { PLATE_ROLES, NOT_DESIGNED } from './attach.js';
 
 export const BLANK = 'size BLANK';
@@ -105,7 +106,12 @@ export function m3Welds(state, parts, byId) {
   const read = new Set(state.members.filter((m) => m.m3ifc || m.bu?.fileSizes).map((m) => m.id));
   const blank = (h, note) => ({ h, kind: 'fillet', size: null, length: null, status: NOT_IN_FILE, note, unknown: true });
   let basePlates = null;
+  const given = new Map(state.members.filter((m) => m.m3fwelds).map((m) => [m.id, m.m3fwelds]));   // the welds the imported file gives
   for (const p of parts) {
+    if (p.attachTo && given.has(p.member) && !p.builtUp) {
+      for (const g of given.get(p.member)) out.push({ ...row({ h: p.member, kind: 'fillet', size: g.s, length: g.l ?? null, both: g.b, site: g.f, status: weldStatus(g), note: g.n }, [p.attachTo, p.id]), ...(g.a ? { around: true } : {}) });
+      continue;
+    }
     if (p.member && read.has(p.member) && p.attachTo && !has.has(p.id)) { out.push(row(blank(p.member, p.cjp ? 'joint of the two lengths' : p.builtUp ? 'flange to web' : 'to its member'), [p.attachTo, p.id])); continue; }
     if (p.cjp && p.attachTo) out.push(row({ h: p.member, kind: 'cjp', size: null, length: p.profile.kind === 'SPL' ? p.profile.depth : p.profile.b, status: NOT_DESIGNED, note: CJP_NOTE }, [p.attachTo, p.id]));
     const m = p.member && roles.get(p.member);
@@ -123,7 +129,7 @@ export function m3Welds(state, parts, byId) {
 export function weldWords(w) {
   if (w.unknown) return 'weld';
   const s = w.kind === 'cjp' ? 'CJP groove weld' : w.size == null ? `fillet weld, ${BLANK}` : `${w.size} mm fillet weld`;
-  return s + (w.both ? ' both sides' : '') + (w.site ? ', FIELD' : '');
+  return s + (w.both ? ' both sides' : '') + (w.around ? ' all round' : '') + (w.site ? ', FIELD' : '');
 }
 /** The weld list's last column: the design state and the place. */
 export const weldName = (w) => (w.m3 ? [w.status, w.site ? 'FIELD WELD' : '', w.both ? 'both sides' : '', w.where].filter(Boolean).join('; ') : '');

@@ -52,13 +52,13 @@ function variantsFor(profile) {
 function turnHole(h, v, L) {
   let { face, x, y } = h;
   const flips = { rv: [true, true, false], ru: [true, false, true], rx: [false, true, true] }[v];
-  if (!flips) return { face, x, y, d: h.d };
+  if (!flips) return { face, x, y, d: h.d, sl: h.sl, sa: h.sa };
   const [rev, fu, fv] = flips;
   if (rev) x = L - x;
   if (face === 'web') { if (fv) y = -y; }
   else if (face === 'plate') { if (fu) y = -y; }
   else { if (fu) y = -y; if (fv) face = face === 'top' ? 'bottom' : 'top'; }
-  return { face, x, y, d: h.d };
+  return { face, x, y, d: h.d, sl: h.sl, sa: rev !== (face === 'web' ? fv : fu) ? (180 - h.sa) % 180 : h.sa };   // Manafe3 (changed file): a slot turns with its part
 }
 function turnCut(c, v) {
   const flips = { rv: [true, false], ru: [true, true], rx: [false, true] }[v];
@@ -107,7 +107,7 @@ function shapeOf(p, tol) {
 function partSig(p, v, tol) {
   if (p.outline) return JSON.stringify(['plate', 'outline', r(p.profile.t, 0.1), p.material.toUpperCase(), shapeOf(p, tol).sig]);
   const L = p.length;
-  const holes = p.holes.map((h) => turnHole(h, v, L)).map((h) => [h.face, r(h.x, tol), r(h.y, tol), r(h.d, 0.1)]).sort(cmpArr);
+  const holes = p.holes.map((h) => turnHole(h, v, L)).map((h) => [h.face, r(h.x, tol), r(h.y, tol), r(h.d, 0.1), ...(h.sl ? [r(h.sl, 0.1), Math.round(h.sa) % 180] : [])]).sort(cmpArr);
   const cuts = p.cuts.map((c) => turnCut(c, v)).map((c) => [c.kind, c.end, c.side, r(c.length, tol), r(c.depth, tol)]).sort(cmpArr);
   const ends = endTrims(p, v, tol);
   const shape = p.profile.outline ? [p.profile.outline.map(([x, y]) => [r(x, tol), r(y, tol)]), ...(p.profile.bevel ? [p.profile.bevel.map((s) => (s ? [r(s[0], tol), r(s[1], tol)] : 0))] : [])] : [];   // Manafe3 (F2 #6): and its shaped ends   // Manafe3: a shaped plate's outline is part of what it is
