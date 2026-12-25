@@ -42,6 +42,20 @@ elevation.
 The labels 1-9 and A-B are ours: compare with your drawings. Columns that do not stand on lines parallel to X and Y get no grid.
 A building imported before this must be imported again.
 
+## Sheets to build from (2026-12-25)
+User: better, but a fabricator cannot build from them; the reader is a fitter with the cut plates in front of him who barely reads a drawing.
+`app/manafe3/fab-sheet.js` adds, for every piece with welded plates (41 sheets -> 56):
+
+| Sheet | What it says |
+|---|---|
+| fit-up (tapered columns and rafters) | the pieces pulled apart in 3D, each with mark, thickness x width x length and number; distances from the end of the web as on a tape, and from the flange's face; the same in a table; four pictures of the order of assembly (suggested) |
+| plates | every plate flat, one scale both ways: sides, inside angles in degrees, the diagonals of a web, length along the slope, thickness, number per piece and in all |
+| assembly | + cut angles, + size beside each flange's mark |
+
+All of it is measured on the file's steel. **Not in the file, so not drawn and said on every sheet:** holes (and so their spacing and edge distances), bolts,
+weld sizes, the side girts' cleats on the columns. When a file has holes, the plate sheet dimensions them.
+A crane bracket has one mark for its three plates (web, two flanges).
+
 ## To confirm by the user
 - Joining is read from the file's shape, not stated by it: check that no field splice is wanted at 6 000 (columns) and 4 484 (rafters).
 - Brackets and cleats are taken as shop welded.

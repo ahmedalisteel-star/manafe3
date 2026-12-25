@@ -14,6 +14,7 @@
  *     must NOT be joined (general names, a splice plate, over 12 m)
  *  9. the drawing set of a building whose file has no grid (ifc-grid.js, iso.js): grid lines, levels, 3D view, roof plan, one sheet for
  *     equal frames, names; skew columns get no grid, a hidden part is not in the 3D view (negative controls)
+ * 10. the shop floor's sheets (fab-sheet.js): sizes, angles, diagonals and positions by hand; nothing said of holes and welds but that they are missing
  *  7. files in metres and in millimetres give the same model; rotated placements; save / open; Manafe3's IFC out and back in
  */
 import fs from 'node:fs';
@@ -370,6 +371,38 @@ function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
   const sk = await read(make({ skew: 700 }));
   ok(!sk.state.grids.x.length && !sk.state.grids.y.length && !sk.report.warnings.some((q) => /no grid lines/.test(q)), '9: columns not on lines: no grid is made up', sk.state.grids);
   ok(frameGrid(S.members.filter((m) => m.type !== 'column'), r.b.parts) === null, '9: no columns, no grid');
+}
+
+// ---- 10. the shop floor's sheets --------------------------------------------------------------------------------------
+{
+  const { drawingSet } = await mod('drawings.js');
+  const { corners, sizeOf, MISSING } = await mod('manafe3/fab-sheet.js');
+  const F = file(), I = (d, tf = 10) => F.I(d, 250, 5, tf, -d / 2);
+  // web 250 -> 700 over 6000 (flanges 10): bottom slope atan(450 / 6000) = 4.289 deg; base plate 25; a gusset and a seat on the web at z 2000
+  F.el('IFCCOLUMN', 'F1 Column L', [F.taper(I(270), I(720), [-135, 0, 0], [0, 0, 1], [0, 1, 0], 6000), F.ext(F.rect(350, 366), [0, 0, -25], [0, 0, -1], [0, 1, 0], 25, [0, 0, -1])]);
+  F.el('IFCMEMBER', 'girt', [F.ext(F.poly([[1.5, -100], [-65, -100], [-65, -80], [-62, -80], [-62, -97], [-1.5, -97], [-1.5, 100], [65, 100], [65, 80], [62, 80], [62, 97], [1.5, 97]], 'Z 200x65x20x3'), [0, -250, 1980], [1, 0, 0], [0, 1, 0], 5000),
+    F.ext(F.rect(100, 200), [65, -138, 2000], [0, -1, 0], [0, 0, 1], 12), F.ext(F.rect(125, 8), [65, -2.5, 2000], [0, -1, 0], [0, 0, 1], 135.5)]);
+  const r = await read(F), S = r.state, M = markParts(r.b, S), set = drawingSet(S, r.b, M, { date: '', m3: {} });
+  const mark = M.asmMark.get(r.by('F1 Column L').id + '.s1.web'), sheet = (k) => set.sheets.find((q) => q.id === 'assembly:' + mark + ':' + k), txt = (q) => q.items.filter((i) => i.k === 'text').map((i) => String(i.s));
+  const fit = sheet('fit'), pl = sheet('plates');
+  ok(fit && pl, '10: a fit-up sheet and a plate sheet', set.sheets.map((q) => q.id));
+  const p = txt(pl), f = txt(fit), has = (l, re) => l.some((q) => re.test(q));
+  ok(['94.3\u00b0', '85.7\u00b0', '90\u00b0'].every((a) => p.includes(a)), '10: the web is cut at 94.3 and 85.7 degrees', p);
+  // by hand: sqrt(6000^2 + 250^2) = 6005.2, sqrt(6000^2 + 700^2) = 6040.7, sqrt(6000^2 + 450^2) = 6016.9
+  ok(has(p, /^diagonal 6005$/) && has(p, /^diagonal 6041$/) && has(p, /^6017 along the slope$/), '10: the diagonals and the sloped side', p);
+  ok(has(p, /t = 5$/) && has(p, /^PL 5x700x6000 /) && has(p, /^PL 10x250x6000 /) && has(p, /^PL 10x250x6017 /) && has(p, /^PL 25x350x366 /) && has(p, /^PL 12x100x200 /) && has(p, /^PL 8x125x136 /), '10: every plate with its thickness and size', p);
+  const plates = r.b.parts.filter((q) => M.asmOf.get(q.id) === r.by('F1 Column L').id + '.s1.web'), titles = p.filter((q) => /   t = /.test(q));
+  ok(titles.length === new Set(plates.map((q) => M.partMark.get(q.id))).size && plates.every((q) => titles.some((t) => t.startsWith(M.partMark.get(q.id) + ' '))), '10: no plate left out', [titles, plates.length]);
+  // the seat: z 1950 ... 2050 from the web's end; 100 below ... : its edges stand at x -35 and 165, the flange's face at -135
+  const at = f.findIndex((q) => q === 'PL 12x100x200'), row = f.slice(at, at + 5);
+  ok(row.join() === 'PL 12x100x200,1950,2050,100,300', '10: where the seat sits: 1950 to 2050 along, 100 to 300 from the flange', row);
+  ok(['1', '2', '3', '4'].every((n) => f.includes(n)) && has(f, /^Fit the flanges to the web$/), '10: the order in pictures');
+  ok([p, f].every((l) => l.includes(MISSING) && !has(l, /NaN|undefined/) && !has(l, /holes: |dia /)), '10: holes and welds are said to be missing, none is made up');
+  ok(sizeOf(plates.find((q) => q.profileName === 'PL25x350')) === 'PL 25x350x366', '10: size words');
+  // NEGATIVE CONTROLS: a square has only right angles; a point on a line and a 4 mm step are no corners; the inside angles add up
+  ok(corners([[0, 0], [500, 0], [1000, 0], [1000, 300], [0, 300]]).every((q) => near(q.a, 90, 1e-6)) && corners([[0, 0], [500, 0], [1000, 0], [1000, 300], [0, 300]]).length === 4, '10: a point on a side is no corner');
+  const up = [[0, 0], [1000, 0], [1400, 700], [300, 500]], sum = (l) => corners(l).reduce((s, q) => s + q.a, 0);
+  ok(near(sum(up), 360, 1e-6) && near(sum([...up].reverse()), 360, 1e-6), '10: inside angles, either way round');
 }
 
 console.log(`test-manafe3-ifc-solids: ${pass} passed, ${fail} failed`);

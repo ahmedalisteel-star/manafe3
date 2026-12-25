@@ -4,7 +4,7 @@
  * Record: docs/reports/ifc-import-drawings.md; tests: tests/bin/test-manafe3-ifc-solids.mjs (part 9).
  *
  *   isoView(parts, { dir, up }) → { solids, bbox }     every part as flat-faced prisms, projected (view mm; third = nearness to the viewer)
- *   isoLines(view, s, { px }) → [[x, y], [x, y]][]    the visible pieces of the edges at scale 1:s (view mm). Faces go in a depth
+ *   isoLines(view, s, { px }) → [[x, y], [x, y]][] (.i = the part's place in the list)    the visible pieces of the edges at scale 1:s (view mm). Faces go in a depth
  *       picture of px paper mm a point, and each edge is walked over it: a point is hidden when every pixel round it is nearer.
  *   Edges of one part closer than MIN_GAP on paper are drawn once (a purlin's lip at 1:200 is not a second line).
  */
@@ -71,7 +71,7 @@ export function isoLines(view, s, { px = 0.12 } = {}) {
       if (kept.some(([c, d]) => (near(a, c) && near(b, d)) || (near(a, d) && near(b, c)))) return;
       const n = Math.max(1, Math.ceil(L)), at = (t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
       let from = null, shown = 0;
-      const close = (t) => { if (from !== null && (t - from) * L * px >= MIN_LEN) { out.push([at(from), at(t)].map((q) => [(q[0] - 2) * u + bbox.x0, (q[1] - 2) * u + bbox.y0])); shown += t - from; } from = null; };
+      const close = (t) => { if (from !== null && (t - from) * L * px >= MIN_LEN) { const l = [at(from), at(t)].map((q) => [(q[0] - 2) * u + bbox.x0, (q[1] - 2) * u + bbox.y0]); l.i = flat.indexOf(list); out.push(l); shown += t - from; } from = null; };
       for (let k = 0; k <= n; k++) { const q = at(k / n); if (seen(q[0], q[1], q[2])) { if (from === null) from = k / n; } else close((k - 1) / n); }
       close(1);
       if (shown > 0.5) kept.push([a, b]);
