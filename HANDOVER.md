@@ -20,6 +20,11 @@ Everything NOT FOR ISSUE: analysis only, no member design.
 
 ## Next task
 
+**Imported IFC buildings can be completed for the shop (2026-12-26; on `claude/project-thread-v8etpk`, merge waits for the user's word).** PEB › "Complete for fabrication…":
+detailing gaps closed with referenced assumptions, structural ones as proposals a named design engineer approves, the rest as questions. 22 x 48 sample: 50 bolt clashes,
+10 short ends and 108 missing welds → 0. Record and limits: `docs/reports/ifc-complete.md`. Tests: `test-manafe3-complete.mjs`, `engine/tests/test_complete.py`.
+Open: the engineer's word on P1 (brace ends) and P2 (flange braces); the four questions on the sheet; a file from Tekla or Revit to try.
+
 **IFC files made for fabrication are read in full (2026-12-25; MERGED into fast-track on the user's word).** Holes in tapered members, slots,
 weld sizes, bolts and anchor rods from another program's IFC, and a complete shop set from them (test file: 203 sheets, 3 772 holes, 1 822 bolts + 128 rods, every bolt in its holes).
 Members the file writes turned over are turned back and said. Four faults of the sheets corrected 2026-12-26 (general notes sheet, C / Z sizes, long position tables, lipped-C holes): merged into `fast-track` (user, 2026-12-26).

@@ -32,12 +32,16 @@ export function weldRows(props) {
 }
 export function cleanFileWelds(raw) {
   const out = (Array.isArray(raw) ? raw : []).slice(0, 12).filter((r) => r && Number(r.s) > 0 && Number(r.s) <= 50).map((r) => ({
-    s: Number(r.s), ...(Number(r.l) > 0 && Number(r.l) < 1e6 ? { l: Number(r.l) } : {}), ...(r.b === true ? { b: true } : {}), ...(r.a === true ? { a: true } : {}), ...(r.f === true ? { f: true } : {}), ...(/^[\w -]{1,16}$/.test(r.e || '') ? { e: r.e } : {}),
+    s: Number(r.s), ...(Number(r.l) > 0 && Number(r.l) < 1e6 ? { l: Number(r.l) } : {}), ...(r.b === true ? { b: true } : {}), ...(r.a === true ? { a: true } : {}), ...(r.by === true ? { by: true } : {}), ...(r.g === true ? { g: true } : {}), ...(r.f === true ? { f: true } : {}), ...(/^[\w -]{1,16}$/.test(r.e || '') ? { e: r.e } : {}),
     n: String(r.n || '').replace(/[\u0000-\u001f<>]/g, ' ').slice(0, 160) }));
   return out.length ? out : null;
 }
 export const FROM_FILE = 'as in the IFC file', ASSUMED = 'ASSUMED in the IFC file: CONFIRM';   // i18n-ignore: Manafe3 words
-export const weldStatus = (r) => (/ASSUMED/i.test(r.n) ? ASSUMED : FROM_FILE);
+/** by: Manafe3 chose or confirmed the size (complete.js); g: a groove weld, complete penetration (its s is not a size). */
+export const BY_MANAFE3 = 'ASSUMED by Manafe3';   // i18n-ignore: Manafe3 words
+export const weldStatus = (r) => (r.by ? BY_MANAFE3 : /ASSUMED/i.test(r.n) ? ASSUMED : FROM_FILE);
+/** The weld of a built-up member's web to its flanges, sized by complete.js: { s } or { s: 0, cjp: true }. */
+export const cleanWebWeld = (r) => (!r || typeof r !== 'object' ? null : r.cjp === true ? { s: 0, cjp: true } : Number(r.s) > 0 && Number(r.s) <= 50 ? { s: Number(r.s) } : null);
 
 export function slotOf(pts) {
   let far = null;

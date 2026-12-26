@@ -13,7 +13,7 @@
  *   Every attached generated plate without a row gets a blank one, every plate piece butt-welded in a shop joint a CJP row, and
  *   every loose plate washer its blank field weld, so that nothing welded is missing from the lists.
  */
-import { weldStatus } from './ifc-fab.js';
+import { weldStatus, BY_MANAFE3 } from './ifc-fab.js';
 import { PLATE_ROLES, NOT_DESIGNED } from './attach.js';
 
 export const BLANK = 'size BLANK';
@@ -107,11 +107,15 @@ export function m3Welds(state, parts, byId) {
   const blank = (h, note) => ({ h, kind: 'fillet', size: null, length: null, status: NOT_IN_FILE, note, unknown: true });
   let basePlates = null;
   const given = new Map(state.members.filter((m) => m.m3fwelds).map((m) => [m.id, m.m3fwelds]));   // the welds the imported file gives
+  const webWeld = new Map(state.members.filter((m) => m.m3wf).map((m) => [m.id, m.m3wf]));
   for (const p of parts) {
     if (p.attachTo && given.has(p.member) && !p.builtUp) {
-      for (const g of given.get(p.member)) out.push({ ...row({ h: p.member, kind: 'fillet', size: g.s, length: g.l ?? null, both: g.b, site: g.f, status: weldStatus(g), note: g.n }, [p.attachTo, p.id]), ...(g.a ? { around: true } : {}) });
+      for (const g of given.get(p.member)) out.push({ ...row({ h: p.member, kind: g.g ? 'cjp' : 'fillet', size: g.g ? null : g.s, length: g.l ?? null, both: g.b && !g.g, site: g.f, status: weldStatus(g), note: g.n }, [p.attachTo, p.id]), ...(g.a ? { around: true } : {}) });
       continue;
     }
+    const wf = p.builtUp && !p.cjp && p.attachTo && webWeld.get(p.member);   // complete.js
+    if (wf) { out.push(row({ h: p.member, kind: wf.cjp ? 'cjp' : 'fillet', size: wf.cjp ? null : wf.s, length: p.length, both: !wf.cjp, status: BY_MANAFE3, note: 'flange to web' }, [p.attachTo, p.id])); continue; }
+    if (p.builtUp && p.cjp && p.attachTo && webWeld.has(p.member)) { out.push(row({ h: p.member, kind: 'cjp', size: null, length: p.profile.b || p.profile.depth, status: BY_MANAFE3, note: 'joint of the two lengths' }, [p.attachTo, p.id])); continue; }
     if (p.member && read.has(p.member) && p.attachTo && !has.has(p.id)) { out.push(row(blank(p.member, p.cjp ? 'joint of the two lengths' : p.builtUp ? 'flange to web' : 'to its member'), [p.attachTo, p.id])); continue; }
     if (p.cjp && p.attachTo) out.push(row({ h: p.member, kind: 'cjp', size: null, length: p.profile.kind === 'SPL' ? p.profile.depth : p.profile.b, status: NOT_DESIGNED, note: CJP_NOTE }, [p.attachTo, p.id]));
     const m = p.member && roles.get(p.member);

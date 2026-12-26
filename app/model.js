@@ -82,7 +82,8 @@ import { cleanSpl } from './manafe3/shaped-plate.js';   // Manafe3 (F2 #6): a pl
 import { cleanTemplate, withTemplate, MAX_TEMPLATES } from './conn-templates.js';   // 0.14 MW.502: connection templates kept in the project
 import { cleanOutline, fitOutline, isRectangle } from './plate.js';   // FX.852: plates with any outline
 import { cleanWeldQc, cleanSpot, cleanTreatments, CLASSES, MAX_SPOTS } from './weld-list.js';   // MW.659: execution class, treatment, spot welds
-import { cleanFileWelds } from './manafe3/ifc-fab.js';   // Manafe3 (IFC fabrication data)
+import { cleanFileWelds, cleanWebWeld } from './manafe3/ifc-fab.js';   // Manafe3 (IFC fabrication data)
+import { cleanComplete } from './manafe3/complete.js';   // Manafe3 (complete.js)
 import { cleanPrep, cleanCone, prepProblem, coneProblem, coneWall, MAX_PREPS } from './prep.js';   // FX.1153/FX.1154: weld edge preparation and cone holes
 import { cleanBuiltup } from './builtup.js';   // FX.852: the tapered welded I-beam
 import { frame, add, mul } from './geom.js';
@@ -564,6 +565,7 @@ class Tx {
     if (m.m3nd === true) mem.m3nd = true;   // Manafe3 (F1 step 6): a generated plate the engine does not design (NOT DESIGNED)
     if (m.m3ifc === true) mem.m3ifc = true;   // Manafe3 (imported assemblies): linked by the IFC import; the file does not give its weld
     if (cleanFileWelds(m.m3fwelds)) mem.m3fwelds = cleanFileWelds(m.m3fwelds);   // Manafe3 (IFC fabrication data): the welds the file gives this plate
+    if (cleanWebWeld(m.m3wf)) mem.m3wf = cleanWebWeld(m.m3wf);   // Manafe3 (complete.js): the assumed weld of an imported member's web to its flanges
     if (m.m3tag) mem.m3tag = cleanText(m.m3tag, 30);   // and the piece's mark in the file
     if (m.m3say) mem.m3say = cleanText(m.m3say, 240);   // what its sheet must say of it
     if (cleanSpl(m.m3spl)) mem.m3spl = cleanSpl(m.m3spl);   // Manafe3 (F2 #6)
@@ -1189,6 +1191,7 @@ export function readModel(text) {
       if (m.m3nd === true) mem.m3nd = true;   // Manafe3 (F1 step 6)
       if (m.m3ifc === true) mem.m3ifc = true;   // Manafe3 (imported assemblies)
       if (cleanFileWelds(m.m3fwelds)) mem.m3fwelds = cleanFileWelds(m.m3fwelds);   // Manafe3 (IFC fabrication data)
+      if (cleanWebWeld(m.m3wf)) mem.m3wf = cleanWebWeld(m.m3wf);   // Manafe3 (complete.js)
       if (typeof m.m3tag === 'string' && m.m3tag) mem.m3tag = cleanText(m.m3tag, 30);
       if (typeof m.m3say === 'string' && m.m3say) mem.m3say = cleanText(m.m3say, 240);
       if (cleanSpl(m.m3spl)) mem.m3spl = cleanSpl(m.m3spl);   // Manafe3 (F2 #6)
@@ -1286,6 +1289,7 @@ export function readModel(text) {
     if (list.length && txt.length < 2000000) s.m3buildings = JSON.parse(txt);
   }
   if (j.m3drawings && typeof j.m3drawings === 'object' && !Array.isArray(j.m3drawings)) { const txt = JSON.stringify(j.m3drawings); if (txt.length < 500000) s.m3drawings = JSON.parse(txt); }   // Manafe3 (field fixes 18, 19, 24): drawing settings, cleaned by drawings.js on use
+  { const c = cleanComplete(j.m3complete); if (c) s.m3complete = c; }   // Manafe3 (complete.js): what was assumed, proposed and asked for an imported building
   if (j.m3units && typeof j.m3units === 'object' && !Array.isArray(j.m3units)) s.m3units = { system: cleanText(j.m3units.system, 10), bar: cleanText(j.m3units.bar, 2), concrete: cleanText(j.m3units.concrete, 10) };   // Manafe3 (field fix 14): the job's footing units
   if (j.m3fbolts && typeof j.m3fbolts === 'object' && !Array.isArray(j.m3fbolts)) { const txt = JSON.stringify(j.m3fbolts); if (txt.length < 200000) s.m3fbolts = JSON.parse(txt); }   // Manafe3 (2026-12-23): each PEB building's flange-brace bolt ids (peb-building.js)
   { const mw = cleanWelds(j.m3welds); if (mw) s.m3welds = mw; }   // Manafe3 (F2 weld rows): the engine's welds, per building (welds.js)

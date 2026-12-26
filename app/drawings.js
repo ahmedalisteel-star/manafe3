@@ -51,6 +51,8 @@ import { f1SheetNotes, f1AsmNotes } from './manafe3/f1-outputs.js';   // Manafe3
 import { boltSheet, anchorPlan, slotLine, slotWay } from './manafe3/bolt-sheet.js';   // Manafe3 (IFC fabrication data)
 import { fitSheet, plateSheets, sizeOf, corners as cutCorners, drawAngles } from './manafe3/fab-sheet.js';   // Manafe3 (imported buildings): the shop floor's sheets
 import { notesSheet } from './manafe3/notes-sheet.js';   // Manafe3 (IFC fabrication data): the general notes
+import { fixLines } from './manafe3/complete.js';   // Manafe3 (complete.js)
+import { assumedSheet, proposalSheet } from './manafe3/complete-sheet.js';   // Manafe3 (complete.js)
 import { isoView, isoLines } from './manafe3/iso.js';   // Manafe3 (imported buildings): the 3D views
 import { fieldTypes } from './field-details.js';
 import { viewOf } from './solidview.js';
@@ -68,6 +70,7 @@ const ratio = (n) => '1:' + n;
 const fmt = (v) => String(Math.round(v));
 const PLAN_BAND = 1000;   // an elevation's depth is a setting now (elevdepth.js, DC.132)
 let AREA = { x0: 15, x1: 405, y0: 58, y1: 270 };        // drawing area above the title block band
+let FIXED = null;   // Manafe3 (complete.js): assembly ids → what was completed on their pieces, for their sheets
 let F1NOTES = null;   // Manafe3 (changed file, MANAFE3-CHANGES.md; F1 step 6): the first GA sheet's notes (manafe3/f1-outputs.js)
 const F1NOTES_W = 135, F1WRAP = 62;                       // mm of the sheet kept for them; characters per line
 /**
@@ -979,24 +982,27 @@ export function assemblySheet(built, marks, row, i, word = null, iso = false) { 
   widths.forEach((wd, ci) => { colX.push(right.has(ci) ? cxx + wd : cxx); cxx += wd + 3; });
   const listRight = cxx - 3;
   let y = band;
+  const bl = new Map();
+  for (const b of G.bolts) { const k = [b.kind, b.d, b.length, b.grade].join('|'); bl.set(k, (bl.get(k) || 0) + 1); }
+  const rowH = Math.min(4.6, (band - 3 - 21 - (bl.size ? 7 : 0)) / (rowsT.length + bl.size));   // Manafe3 (changed file, 2026-12-26): a long part list closes up instead of running off the sheet
+  const under = rowH < 4.6 ? rowH * 0.28 : 1.3;
   S.T(t('sheet.parts.title', { count: row.count }), 22, y + 2, 2.6, { bold: true });
   y -= 3;
   rowsT.forEach((r, ri) => {
-    y -= 4.6;
+    y -= rowH;
     r.forEach((c, ci) => {
       const xx = colX[ci];
       S.T(c, xx, y, 2.2, { bold: ri === 0 || ri === rowsT.length - 1, align: right.has(ci) ? 'right' : 'left' });
     });
-    if (ri === 0 || ri === rowsT.length - 2) S.P([[20, y - 1.3], [listRight, y - 1.3]], STYLE.thin);
+    if (ri === 0 || ri === rowsT.length - 2) S.P([[20, y - under], [listRight, y - under]], STYLE.thin);
   });
-  const bl = new Map();
-  for (const b of G.bolts) { const k = [b.kind, b.d, b.length, b.grade].join('|'); bl.set(k, (bl.get(k) || 0) + 1); }
   if (bl.size) {
     y -= 7;
     S.T(t('sheet.loose.title'), 22, y, 2.4, { bold: true });
-    for (const [k, n] of bl) { y -= 4.4; const [kind, d, len, grade] = k.split('|'); S.T(t(kind === 'ANCHORBOLT' ? 'sheet.loose.rod' : 'sheet.loose.bolt', { n, d, length: len, grade }), 22, y, 2.2); }
+    for (const [k, n] of bl) { y -= Math.min(4.4, rowH); const [kind, d, len, grade] = k.split('|'); S.T(t(kind === 'ANCHORBOLT' ? 'sheet.loose.rod' : 'sheet.loose.bolt', { n, d, length: len, grade }), 22, y, 2.2); }
   }
   const notes = [...f1AsmNotes([main, ...G.subs], marks.partMark)];   // Manafe3 (changed file, F1 follow-up 2026-12-03): NOT ATTACHED / NOT DESIGNED parts (0.16 merge: the notes block placed by upstream)
+  if (FIXED) notes.push(...FIXED(row.ids).map((q) => q + '.'));   // Manafe3 (complete.js)
   const count = (list) => { const m = new Map(); for (const x of list) m.set(x, (m.get(x) || 0) + 1); return m; };
   const to = ' ' + t('sheet.weld.to') + ' ';
   for (const [weld, n] of count(G.welds.filter((w) => !w.m3).map((w) => t('sheet.weld', { size: w.size, where: w.where.toLowerCase(), between: w.between.map((id) => marks.partMark.get(id)).join(to) }))))
@@ -1391,10 +1397,11 @@ export function modelRef(state) {
 /** Every GA plan and elevation, then every assembly drawing, with title blocks. */
 export function drawingSet(state, built, marks, { date = '', paper = DEFAULT_PAPER, hiddenLines = true, titleBlock: ptb = null, m3 = null } = {}) {   // ptb: the project's title block (0.10); m3: Manafe3's drawing settings
   OPT = m3 ? cleanDrawingSettings(m3) : UPSTREAM;   // Manafe3 (field fixes 18, 19, 24)
+  FIXED = state.m3complete ? (ids) => fixLines(state, built.parts.filter((p) => p.member && ids.includes(marks.asmOf.get(p.id))).map((p) => p.member)) : null;   // Manafe3 (complete.js)
   F1NOTES = f1SheetNotes(state, built, marks);   // Manafe3 (F1 step 6)
   usePaper(paper);
   HIDDEN = hiddenLines;
-  try { return makeSet(state, built, marks, date, ptb, paper); } finally { OPT = UPSTREAM; CUR = null; usePaper(DEFAULT_PAPER); HIDDEN = true; F1NOTES = null; }
+  try { return makeSet(state, built, marks, date, ptb, paper); } finally { OPT = UPSTREAM; CUR = null; usePaper(DEFAULT_PAPER); HIDDEN = true; F1NOTES = null; FIXED = null; }
 }
 /** The sheet's content hash (issues.js): CRC-32 of what is drawn, before the title block and revision table. */
 function contentHash(items) {
@@ -1520,8 +1527,10 @@ export const M3_IFC_FAB_STAMP = 'NOT FOR ISSUE - holes, bolts and plate welds ar
 const FAB_MISSING = 'NOT IN THE IFC FILE: the weld between web and flanges. Get it from the designer before welding. CONFIRM what is marked ASSUMED.';   // i18n-ignore: Manafe3 words
 const M3_IFC_HOLES_STAMP = 'NOT FOR ISSUE - holes are as the imported IFC file gives them; weld sizes are not in it. Manafe3 has not checked the design';   // i18n-ignore: Manafe3 words
 const WELDS_MISSING = 'NOT IN THE IFC FILE: weld sizes. Get them from the designer before welding.';   // i18n-ignore: Manafe3 words
+const webWeldLine = (state, main) => { const w = state.members.find((q) => q.id === main.member)?.m3wf; return w ? `Weld web to flanges: ${w.cjp ? 'complete penetration' : w.s + ' both sides'}, full length (ASSUMED by Manafe3, see the sheet "Assumptions and open points")` : FAB_MISSING; };   // Manafe3 (complete.js); i18n-ignore
 const hasFab = (state) => state.members.some((m) => m.holes?.length), hasWelds = (state) => state.members.some((m) => m.m3fwelds);
-const ifcStamp = (state) => (!hasFab(state) ? M3_IFC_STAMP : hasWelds(state) ? M3_IFC_FAB_STAMP : M3_IFC_HOLES_STAMP);
+const DONE_STAMP = 'NOT FOR ISSUE - from the imported IFC file, completed by Manafe3: see the sheet "Assumptions and open points". Manafe3 has not checked the design';   // i18n-ignore: Manafe3 words
+const ifcStamp = (state) => (state.m3complete ? DONE_STAMP : !hasFab(state) ? M3_IFC_STAMP : hasWelds(state) ? M3_IFC_FAB_STAMP : M3_IFC_HOLES_STAMP);
 /** A plate's welds from the file in a few words: "8 both sides at flanges, 6 both sides at web". */
 function weldShort(rows) {
   const where = (w) => (rows.length < 2 ? '' : /flange/i.test(w.where) ? ' at flanges' : /web/i.test(w.where) ? ' at web' : '');   // i18n-ignore: Manafe3 words
@@ -1562,6 +1571,12 @@ function makeSet(state, built, marks, date, ptb = null, setPaper = DEFAULT_PAPER
   const on = (id, ga, make) => { CUR = id; usePaper(OPT.sheets[id]?.paper || (typeof ga === 'string' ? ga : ga && OPT.gaPaper) || setPaper); const s = make(); if (s) { s.paper = SHEET.key; raw.push(s); } };
   if (file) on('view3d', true, () => isoSheet(state, built));
   if (file && hasFab(state)) on('notes', 'A1', () => { const S = sheetBuilder(); frameOfSheet(S); notesSheet(S, { W: SHEET.w, H: SHEET.h, state, built, holes: built.parts.flatMap((p) => (p.holes || []).map((h) => holeGeom(p, h))) }); return { id: 'notes', kind: 'plan', title: 'General notes', scale: '-', S, sortKey: 0 }; });   // Manafe3 (IFC fabrication data); i18n-ignore
+  if (state.m3complete) {   // Manafe3 (complete.js): what was assumed, and a sheet for each proposal
+    const o = () => ({ W: SHEET.w, H: SHEET.h, state, built, markOf: (id) => { const p = built.parts.find((q) => q.member === id); return p ? marks.asmMark.get(marks.asmOf.get(p.id)) || marks.partMark.get(p.id) : null; } });
+    const one = (id, title, draw) => on(id, 'A2', () => { const S = sheetBuilder(); frameOfSheet(S); draw(S); return { id, kind: 'plan', title, scale: '-', S, sortKey: 0 }; });
+    one('assumed', 'Assumptions and open points', (S) => assumedSheet(S, o()));   // i18n-ignore: Manafe3 words
+    for (const p of state.m3complete.proposals) one('proposal:' + p.id, `Proposal ${p.id}${p.approved ? '' : ', NOT APPROVED'}`, (S) => proposalSheet(S, p, o()));   // i18n-ignore: Manafe3 words
+  }
   [...state.levels].sort((a, b) => a.z - b.z).forEach((lv, i) => on('plan:' + lv.name, true, () => planSheet(state, built, marks, lv, i)));
   for (const g of state.grids.y) on('elevation:y:' + g.label, true, () => elevationSheet(state, built, marks, g, 'y'));
   for (const g of state.grids.x) on('elevation:x:' + g.label, true, () => elevationSheet(state, built, marks, g, 'x'));
@@ -1581,10 +1596,10 @@ function makeSet(state, built, marks, date, ptb = null, setPaper = DEFAULT_PAPER
     const G = assemblyGeometry(built, marks, a.ids[0]), name = fileWords(state, built, a) || 'Assembly', id = 'assembly:' + a.mark;   // i18n-ignore: Manafe3 words
     const o = () => ({ W: SHEET.w, H: SHEET.h, markOf: (q) => marks.partMark.get(q), name, mark: a.mark, count: a.count, ...fab }), sheet = (S, key, title) => ({ id: id + ':' + key, kind: 'assembly', title: `${name} ${a.mark} - ${title}`, scale: '-', S, sortKey: 0 });
     const of = (k) => state.members.find((q) => q.id === built.byId.get(k)?.member), tags = a.ids.map((k) => of(k)?.m3tag).filter(Boolean);
-    const says = [...new Set([a.ids[0], ...G.subs.map((q) => q.id)].map((k) => of(k)?.m3say).filter(Boolean))];
+    const says = [...new Set([a.ids[0], ...G.subs.map((q) => q.id)].map((k) => of(k)?.m3say).filter(Boolean)), ...(FIXED ? FIXED(a.ids) : [])];
     const byPart = new Map();
     for (const w of built.welds) if (w.m3 && !w.unknown && w.size) { const k = w.between[1]; if (!byPart.has(k)) byPart.set(k, []); byPart.get(k).push(w); }
-    const fab = hasFab(state) ? { weldOf: (k) => (byPart.has(k) ? weldShort(byPart.get(k)) : ''), missing: !hasWelds(state) ? WELDS_MISSING : G.main.profile.kind === 'SPL' ? FAB_MISSING : '', says, tags } : { tags: [] };
+    const fab = hasFab(state) ? { weldOf: (k) => (byPart.has(k) ? weldShort(byPart.get(k)) : ''), missing: !hasWelds(state) ? WELDS_MISSING : G.main.profile.kind === 'SPL' ? webWeldLine(state, G.main) : '', says, tags } : { tags: [] };
     const kept = OPT; OPT = { ...OPT, dimText: Math.max(OPT.dimText, 3.2) };   // read at arm's length
     if (G.main.profile.kind === 'SPL') on(id + ':fit', 'A1', () => { const S = sheetBuilder(); frameOfSheet(S); fitSheet(S, G, o()); return sheet(S, 'fit', 'fit-up'); });   // i18n-ignore: Manafe3 words
     const rows = new Map();

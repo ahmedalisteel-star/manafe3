@@ -7,6 +7,8 @@
     POST /peb/frame/defaults  {span} -> the built-up placeholder sizes from the span rules
     POST /peb/design  {building, loads, settings, action: check | size} -> {job}; GET /peb/design/{job} -> progress / result
                       (Phase 4 step 9: every member check, the sizing loop; NOT FOR ISSUE; nothing is stored)
+    POST /ifc/complete  {web_flange, plate_welds, rod_ends, flange_braces, bolted_flanges} -> assumed weld sizes and the numbers of
+                      the proposals for an imported IFC model (2026-12-26; NOT FOR ISSUE)
     /peb/frame takes section "builtup" (default, Phase 1) or "hot_rolled" (Phase 0), and optional sizes
 """
 
@@ -294,6 +296,26 @@ def peb_connections(req: ConnectionsRequest) -> dict:
 
 class DefaultsRequest(BaseModel):
     span: float
+
+
+class CompleteRequest(BaseModel):
+    """The facts of an imported IFC model (app/manafe3/complete.js); engine/connections/complete.py says what each row holds."""
+    web_flange: list[dict] = Field(default_factory=list, max_length=5000)
+    plate_welds: list[dict] = Field(default_factory=list, max_length=20000)
+    rod_ends: list[dict] = Field(default_factory=list, max_length=500)
+    flange_braces: list[dict] = Field(default_factory=list, max_length=500)
+    bolted_flanges: list[dict] = Field(default_factory=list, max_length=500)
+
+
+@app.post("/ifc/complete")
+def ifc_complete(req: CompleteRequest) -> dict:
+    """Sizes for what an imported IFC file leaves open and that need no design forces, and the numbers of the proposals a design
+    engineer has to approve. Nothing stored. NOT FOR ISSUE."""
+    from .connections.complete import complete
+    try:
+        return complete(req.model_dump())
+    except (KeyError, TypeError, ValueError, ZeroDivisionError) as e:
+        raise HTTPException(status_code=422, detail=f"{type(e).__name__}: {e}") from e
 
 
 @app.post("/peb/frame/defaults")
