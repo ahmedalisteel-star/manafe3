@@ -105,7 +105,7 @@ export function mountDesign({ model, edit, print, select, colorize, download }) 
       h('td', { text: v.id || '' }), h('td', { text: v.governing || '' }), h('td', { text: v.not_evaluated ? `${v.not_evaluated} NOT EVALUATED` : '' })));
     const sv = (s.service || []).flatMap((l) => (l.checks || []).map((c) => `lines ${l.lines.join(', ')}: ${c.name} ${fmt(c.demand, 1)} mm (${c.limit}, ratio ${fmt(c.ratio)})`));
     summary.replaceChildren(
-      h('div', { 'data-m3-d-weight': true, text: `Steel ${fmt(w.t, 2)} t, ${fmt(w.kg_m2, 1)} kg/m² of plan (${fmt(w.plan_m2, 0)} m²)` + (res.weight_before ? ` — before ${fmt(res.weight_before.t, 2)} t, ${fmt(res.weight_before.kg_m2, 1)} kg/m²` : '') }),
+      h('div', { 'data-m3-d-weight': true, text: `Steel ${fmt(w.t, 2)} t (members, centreline lengths, no cleats), ${fmt(w.kg_m2, 1)} kg/m² of plan (${fmt(w.plan_m2, 0)} m²)` + (res.weight_before ? ` — before ${fmt(res.weight_before.t, 2)} t, ${fmt(res.weight_before.kg_m2, 1)} kg/m²` : '') }),
       h('div', { text: `Largest governing ratio ${fmt(s.max_ratio)}; NOT EVALUATED ${s.not_evaluated}; members resting on unconfirmed items ${s.unverified_rows}` }),
       h('table', { class: 'table table-sm' }, h('thead', {}, h('tr', {}, ...['Member type', 'Max ratio', 'Member', 'Governing check', ''].map((t) => h('th', { text: t })))), h('tbody', {}, ...rows)),
       h('div', { text: 'Serviceability: ' + (sv.join(' · ') || '—') }),
@@ -162,12 +162,14 @@ export function mountDesign({ model, edit, print, select, colorize, download }) 
       cb.addEventListener('click', (e) => { e.stopPropagation(); if (cb.checked) ticked.add(key); else ticked.delete(key); });
       const tr = h('tr', { 'data-m3-d-row': r.id, style: 'cursor:pointer' }, h('td', {}, cb), h('td', { text: r.id }), h('td', { text: r.kind }), h('td', { text: r.section }),
         h('td', { style: `font-weight:600;color:${r.ratio === null ? '#8a8a8a' : r.ratio > 1 ? '#d62828' : r.ratio > 0.9 ? '#f08c00' : 'inherit'}`, text: fmt(r.ratio) }),
-        h('td', { text: r.strict_ratio == null ? '' : fmt(r.strict_ratio) }), h('td', { text: r.governing || '' }), h('td', { text: r.clause || '' }), h('td', { text: r.combo || '' }),
+        h('td', { text: r.strict_ratio == null ? '' : fmt(r.strict_ratio) }), h('td', { title: (r.fix_options || []).join('\n'), text: r.governing || '' }), h('td', { text: r.clause || '' }), h('td', { text: r.combo || '' }),
         h('td', { text: r.x == null ? '' : String(r.x) }), h('td', { text: r.code }), h('td', { title: (r.flags || []).join('\n'), text: r.verified ? 'yes' : 'NO' }));
       tr.addEventListener('click', () => {
         const ids = memberIdsOf(model().state, resBuilding, [r.id], runs.get(resBuilding)?.names);
         if (ids.length) select?.(ids.map((id) => ({ kind: 'member', id })));
-        note.textContent = ids.length ? `${r.id} selected in the model.` : `${r.id} is not in the model (changed since the run?).`;
+        note.textContent = ids.length ? `${r.id} selected in the model.` : r.kind === 'cleat'   // F1 step 6: a cleat row names the engine's cleat, not a model member
+          ? `${r.id} (cleat on ${r.cleat?.line || '?'} at x ${r.cleat?.x ?? '?'}): ${r.status ? r.status + ', ' : ''}${r.governing}`
+            + (r.fix_options?.length ? ` | fix options (not applied): ${r.fix_options.join('; ')}` : '') : `${r.id} is not in the model (changed since the run?).`;
       });
       return tr;
     }));

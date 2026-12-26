@@ -28,6 +28,7 @@ export const COMMANDS = [
   C('file.open', 'file', 'bi-folder2-open', T('open'), { defKeys: ['Ctrl+O'] }),
   C('file.import', 'file', 'bi-box-arrow-in-down', T('import')),
   C('file.save', 'file', 'bi-download', T('save'), { defKeys: ['Ctrl+S'] }),
+  C('file.close', 'file', 'bi-x-square', T('close')),   // 0.12 FX.666 (m-1711): close the open model
   C('file.save-older', 'file', 'bi-clock-history', T('save-older')),   // 0.11 DC.27
   C('file.sample', 'file', 'bi-buildings', T('sample')),
 
@@ -36,8 +37,13 @@ export const COMMANDS = [
   C('place.column', 'place', 'bi-grip-vertical', T('tool:column'), { defKeys: ['C'] }),
   C('place.brace', 'place', 'bi-slash-lg', T('tool:brace'), { defKeys: ['R'] }),
   C('place.plate', 'place', 'bi-square', T('tool:plate'), { defKeys: ['P'] }),
+  C('place.shape', 'place', 'bi-pentagon', M('data-place-menu', 'tool:shape')),   // FX.852: a plate by its outline
+  C('place.taper', 'place', 'bi-triangle-half', M('data-place-menu', 'tool:taper')),   // FX.852: tapered welded I-beam
+  C('place.bolt', 'place', 'bi-record-circle', M('data-place-menu', 'tool:bolt')),   // FX.852: one bolt placed freely
+  C('place.weld', 'place', 'bi-lightning-charge', M('data-place-menu', 'tool:weld')),   // FX.852: one spot weld placed freely
   C('place.footing', 'place', 'bi-bricks', T('tool:footing'), { defKeys: ['F'] }),
   C('place.stair', 'place', 'bi-bar-chart-steps', T('tool:stair'), { defKeys: ['S'] }),
+  C('place.plant', 'place', 'bi-diagram-3', T('plant')),   // 0.13 FX.745: Plant steel (pipe racks, platforms, guard rails, ladders)
   C('place.concrete', 'place', 'bi-grid-1x2', '[data-tab="rc"]'),   // 0.9 RC.1: the Concrete tab (beams, columns, slabs, walls and their bars)
 
   C('connect.endplates', 'connect', 'bi-layout-sidebar-inset', T('endplates')),
@@ -57,6 +63,7 @@ export const COMMANDS = [
   C('edit.duplicate', 'edit', 'bi-files', M('data-edit-menu', 'duplicate'), { defKeys: ['Ctrl+D'] }),
   C('edit.move', 'edit', 'bi-arrows-move', M('data-edit-menu', 'move'), { defKeys: ['M'] }),   // the M key (0.5 final sweep: Edit › More › Move)
   C('edit.delete', 'edit', 'bi-trash', M('data-edit-menu', 'delete'), { defKeys: ['Delete'], fixed: true }),
+  C('edit.my-objects', 'edit', 'bi-box-seam', M('data-edit-menu', 'my-objects'), { label: 'myobj.title' }),   // 0.12 PO.3: My objects
   C('edit.select-all', 'edit', 'bi-check2-all', M('data-edit-menu', 'select-all'), { defKeys: ['Ctrl+A'] }),
   C('edit.select-none', 'edit', 'bi-x-square', M('data-edit-menu', 'select-none'), { defKeys: ['Escape'], fixed: true }),
 
@@ -70,8 +77,11 @@ export const COMMANDS = [
   C('output.drawings', 'output', 'bi-files', T('drawings')),
   C('output.bending', 'output', 'bi-bezier2', M('data-output-menu', 'bending')),
   C('output.rc-sheets', 'output', 'bi-file-earmark-break', M('data-output-menu', 'rc-sheets')),   // 0.9 RC.1
+  C('output.rc-mesh', 'output', 'bi-grid-3x3', M('data-output-menu', 'rc-mesh')),   // MW.407
+  C('output.weldlist', 'output', 'bi-lightning-charge', M('data-output-menu', 'weldlist')),   // MW.659: the Welds tab (weld-ui.js)
   C('output.report', 'output', 'bi-clipboard-data', M('data-output-menu', 'report')),
   C('output.kiss', 'output', 'bi-file-earmark-arrow-down', M('data-output-menu', 'kiss')),
+  C('output.cutdxf', 'output', 'bi-scissors', M('data-output-menu', 'cutdxf')),   // FX.852
 
   // the stage's view bar
   C('view.3d', 'view', 'bi-box', '[data-view="3d"]'),
@@ -83,6 +93,7 @@ export const COMMANDS = [
   C('app.settings', 'app', 'bi-gear', '[data-settings-open]', { defKeys: ['Ctrl+,'], keyOnly: true }),
   C('app.palette', 'app', 'bi-search', '[data-palette-open]', { defKeys: ['Ctrl+K'], keyOnly: true }),
   C('app.help', 'app', 'bi-question-circle', '[data-help-open]', { defKeys: ['F1'], keyOnly: true }),
+  C('app.about', 'app', 'bi-info-circle', '[data-about-open]', { keyOnly: true }),   // ABT.1: opens the shell's About dialog
 ];
 export const GROUPS = ['file', 'place', 'connect', 'edit', 'output', 'view', 'app'];
 
@@ -94,7 +105,7 @@ const m = (label, items) => ({ label: 'input.m.' + label, items });
 const tab = (label, panels) => ({ label: 'input.m.' + label, panels: panels.map(([l, items, more]) => ({ label: 'input.m.' + l, items, ...(more ? { more } : {}) })) });
 const sm = (id) => ({ id, size: 'sm' });
 
-const FILE_MENU = ['file.new', 'file.open', 'file.import', 'file.sample', '-', 'file.save', 'file.save-older', '-', 'app.settings', 'app.palette', 'app.help'];
+const FILE_MENU = ['file.new', 'file.open', 'file.import', 'file.sample', '-', 'file.save', 'file.save-older', 'file.close', '-', 'app.settings', 'app.palette', 'app.help', 'app.about'];
 
 export const STYLES = {
   detailcraft: {
@@ -108,25 +119,25 @@ export const STYLES = {
     quick: ['file.new', 'file.open', 'file.save', 'output.drawings', 'edit.undo', 'edit.redo'],
     tabs: [
       tab('home', [
-        ['draw', ['place.beam', 'place.column', 'place.brace', 'place.plate', 'place.footing', 'place.stair', 'place.concrete']],
+        ['draw', ['place.beam', 'place.column', 'place.brace', 'place.plate', 'place.shape', 'place.taper', 'place.bolt', 'place.weld', 'place.footing', 'place.stair', 'place.concrete', 'place.plant']],
         ['modify', ['place.select', 'edit.move', 'edit.copy', 'edit.paste', 'edit.duplicate', 'edit.delete']],
         ['connections', ['connect.endplates', 'connect.baseplate', 'connect.sheartabs', 'connect.splice', 'connect.gusset', 'connect.mitre', 'connect.similar']],
-        ['clipboard', ['edit.cut', 'edit.paste-in-place', 'edit.select-all', 'edit.select-none']],
+        ['clipboard', ['edit.cut', 'edit.paste-in-place', 'edit.my-objects', 'edit.select-all', 'edit.select-none']],
       ]),
       tab('view', [['views', ['view.3d', 'view.plan', 'view.elevation', 'view.fit']]]),
-      tab('output', [['plot', ['output.drawings', 'output.shop', 'output.rc-sheets']], ['export', ['output.ifc', 'output.ids', 'output.usd', 'output.nc', 'output.nc-send', 'output.kiss']], ['reports', ['output.bom', 'output.bending', 'output.report']]]),
+      tab('output', [['plot', ['output.drawings', 'output.shop', 'output.rc-sheets']], ['export', ['output.ifc', 'output.ids', 'output.usd', 'output.nc', 'output.nc-send', 'output.cutdxf', 'output.kiss']], ['reports', ['output.bom', 'output.bending', 'output.rc-mesh', 'output.weldlist', 'output.report']]]),
     ],
     labels: { 'output.drawings': 'input.lbl.drafting.drawings' },
     keys: { ...CTRL_KEYS },
     typed: {
       'place.select': ['SELECT'], 'place.beam': ['BEAM', 'BM'], 'place.column': ['COLUMN', 'COL'], 'place.brace': ['BRACE', 'BR'],
-      'place.plate': ['PLATE', 'PL'], 'place.footing': ['FOOTING', 'FTG'], 'place.stair': ['STAIR'], 'place.concrete': ['CONCRETE', 'RCDETAIL'], 'output.rc-sheets': ['RCSHEETS', 'BBS'],
+      'place.plate': ['PLATE', 'PL'], 'place.shape': ['PLATEOUTLINE', 'PO'], 'place.taper': ['TAPERBEAM', 'TB'], 'place.bolt': ['BOLT', 'FREEBOLT'], 'place.weld': ['SPOTWELD', 'FREEWELD'], 'place.footing': ['FOOTING', 'FTG'], 'place.stair': ['STAIR'], 'place.concrete': ['CONCRETE', 'RCDETAIL'], 'output.rc-sheets': ['RCSHEETS', 'BBS'],
       'connect.endplates': ['ENDPLATE', 'EP'], 'connect.baseplate': ['BASEPLATE', 'BP'], 'connect.sheartabs': ['SHEARTAB', 'ST'],
       'connect.splice': ['SPLICE'], 'connect.gusset': ['GUSSET'], 'connect.mitre': ['MITRE', 'MITER'], 'connect.similar': ['SIMILAR', 'MATCH'],
       'edit.undo': ['U', 'UNDO'], 'edit.redo': ['REDO'], 'edit.copy': ['COPYCLIP', 'CP'], 'edit.paste': ['PASTECLIP'], 'edit.cut': ['CUTCLIP'],
       'edit.paste-in-place': ['PASTEORIG'], 'edit.duplicate': ['DUPLICATE', 'DUP'], 'edit.move': ['MOVE', 'M'], 'edit.delete': ['ERASE', 'E'], 'edit.select-all': ['SELECTALL', 'AI_SELALL'],
       'output.ifc': ['IFCOUT', 'IFC'], 'output.ids': ['IDS', 'IDSCHECK'], 'output.usd': ['USDOUT', 'USD'], 'output.nc': ['NC', 'DSTV'], 'output.bom': ['BOM'], 'output.shop': ['SHOP', 'SHOPDRAWING'],
-      'output.drawings': ['DRAWINGS', 'PLOT'], 'output.bending': ['BENDING'], 'output.report': ['REPORT'], 'output.kiss': ['KISS'],
+      'output.drawings': ['DRAWINGS', 'PLOT'], 'output.bending': ['BENDING'], 'output.report': ['REPORT'], 'output.weldlist': ['WELDLIST'], 'output.kiss': ['KISS'], 'output.cutdxf': ['CUTDXF'],
       'view.3d': ['3D'], 'view.plan': ['PLAN'], 'view.elevation': ['ELEVATION', 'ELEV'], 'view.fit': ['ZOOM', 'Z', 'ZE'],
       'file.new': ['NEW'], 'file.open': ['OPEN'], 'file.import': ['IMPORT', 'IFCIN'], 'file.save': ['SAVE', 'QSAVE'], 'file.sample': ['SAMPLE'],
       'app.settings': ['OPTIONS', 'SETTINGS'], 'app.help': ['HELP'],
@@ -139,11 +150,11 @@ export const STYLES = {
     menus: [m('file', FILE_MENU)],
     quick: ['file.open', 'file.save', 'edit.undo', 'edit.redo'],
     tabs: [
-      tab('modeling', [['select', ['place.select']], ['members', ['place.beam', sm('place.column'), sm('place.brace'), sm('place.plate')]], ['concrete', ['place.footing', 'place.concrete']], ['stairs', ['place.stair']]]),
+      tab('modeling', [['select', ['place.select']], ['members', ['place.beam', sm('place.column'), sm('place.brace'), sm('place.plate')]], ['plates', ['place.shape', 'place.taper', 'place.bolt', 'place.weld']], ['concrete', ['place.footing', 'place.concrete']], ['stairs', ['place.stair', 'place.plant']]]),
       tab('detailing', [['connections', ['connect.endplates', sm('connect.baseplate'), sm('connect.sheartabs'), { split: ['connect.splice', 'connect.gusset', 'connect.mitre'], size: 'sm' }]], ['apply', ['connect.similar']]]),
-      tab('edit', [['clipboard', ['edit.paste', sm('edit.cut'), sm('edit.copy'), sm('edit.delete')], ['edit.paste-in-place', 'edit.duplicate']], ['transform', ['edit.move']], ['selection', ['edit.select-all', 'edit.select-none']]]),
-      tab('drawings', [['drawings', ['output.drawings', 'output.shop', 'output.rc-sheets']], ['reports', ['output.bom', 'output.bending', 'output.report']]]),
-      tab('fabrication', [['nc', ['output.nc', 'output.nc-send', 'output.kiss']], ['exchange', ['output.ifc', 'output.ids', 'output.usd', 'file.import']]]),
+      tab('edit', [['clipboard', ['edit.paste', sm('edit.cut'), sm('edit.copy'), sm('edit.delete')], ['edit.paste-in-place', 'edit.duplicate']], ['transform', ['edit.move']], ['selection', ['edit.select-all', 'edit.select-none', 'edit.my-objects']]]),
+      tab('drawings', [['drawings', ['output.drawings', 'output.shop', 'output.rc-sheets']], ['reports', ['output.bom', 'output.bending', 'output.rc-mesh', 'output.weldlist', 'output.report']]]),
+      tab('fabrication', [['nc', ['output.nc', 'output.nc-send', 'output.cutdxf', 'output.kiss']], ['exchange', ['output.ifc', 'output.ids', 'output.usd', 'file.import']]]),
       tab('view', [['views', ['view.3d', 'view.plan', 'view.elevation']], ['navigate', ['view.fit']]]),
     ],
     labels: { 'place.select': 'input.lbl.steel.select' },
@@ -161,5 +172,9 @@ export const STORE = 'detailcraft.input';
 /** The page side (app-input-ui.js): the mouse goes to the view (input-mouse.js → view3d.js). detailcraft.js sets
  *  window.ccInputHooks = { status, busy }. */
 export function hooks() {
-  return { mouse: (mm) => setMouse(mm) };
+  return {
+    mouse: (mm) => setMouse(mm),
+    why: (c, b, generic) => (c.id === 'app.about' && !b && document.querySelector('[data-about]') ? '' : generic(c, b)),   // ABT.1: the shell's About button exists only inside the Help panel; the event opens the same dialog
+    prepare: (c) => { if (c.id === 'app.about' && !document.querySelector('[data-about-open]')) window.dispatchEvent(new CustomEvent('cc-about-open')); return ''; },
+  };
 }

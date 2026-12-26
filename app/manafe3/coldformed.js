@@ -63,7 +63,7 @@ export function cfArea({ H, B, D, t, r }) {
 }
 
 /** The sharp centreline of a lipped C / Z (C: web at −u, flanges to +u; Z: top flange to +u, bottom to −u). */
-function centreline(p) {
+export function centreline(p) {
   const { H, B, D, t } = p;
   const vt = H / 2 - t / 2, vb = -H / 2 + t / 2, lip = D - t / 2;
   if (p.kind === 'CFC') {

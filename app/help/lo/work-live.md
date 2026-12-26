@@ -1,13 +1,13 @@
 ---
-title: ອອກແບບໂຄງສ້າງໜຶ່ງຮ່ວມກັນດ້ວຍ Live TeamWork
-summary: ສິ່ງທີ່ປ່ຽນໃນ Manafe3 ເມື່ອທ່ານຢູ່ໃນເຊດຊັນ Live TeamWork ຈາກ Manafe3 Desktop: ສະມາຊິກ, ການເຊື່ອມຕໍ່ ແລະ ຮາກຖານຂອງທຸກຄົນໃນໂມເດວດຽວ, ການ undo ຂອງທ່ານເອງ, ແລະ ການເຂົ້າຮ່ວມຈາກເບຣາວເຊີໃນເຄືອຂ່າຍດຽວກັນ.
+title: ອອກແບບໂຄງສ້າງໜຶ່ງຮ່ວມກັນດ້ວຍ TeamWork
+summary: ສິ່ງທີ່ປ່ຽນໃນ Manafe3 ເມື່ອທ່ານຢູ່ໃນເຊດຊັນ TeamWork ຈາກ Manafe3 Desktop: ສະມາຊິກ, ການເຊື່ອມຕໍ່ ແລະ ຮາກຖານຂອງທຸກຄົນໃນໂມເດວດຽວ, ການ undo ຂອງທ່ານເອງ, ແລະ ການເຂົ້າຮ່ວມຈາກເບຣາວເຊີໃນເຄືອຂ່າຍດຽວກັນ.
 keywords: live, live teamwork, studio live, together, collaborate, session, share live, join, members, connections, cursor, pointer, see each other, names, color, selection, undo, host
 from: 22b1de62
 ---
 
 ## ສິ່ງທີ່ທ່ານຈະໄດ້ຮຽນຮູ້
 
-ສິ່ງທີ່ເກີດຂຶ້ນກັບໂມເດວໃນຂະນະທີ່ຫຼາຍຄົນອອກແບບພ້ອມກັນ. Manafe3 Desktop ເລີ່ມ ແລະ ເຂົ້າຮ່ວມເຊດຊັນ Live TeamWork (ແບ່ງປັນ, ເຂົ້າຮ່ວມ); ໜ້ານີ້ເວົ້າກ່ຽວກັບໂມເດວເອງ.
+ສິ່ງທີ່ເກີດຂຶ້ນກັບໂມເດວໃນຂະນະທີ່ຫຼາຍຄົນອອກແບບພ້ອມກັນ. Manafe3 Desktop ເລີ່ມ ແລະ ເຂົ້າຮ່ວມເຊດຊັນ TeamWork (ແບ່ງປັນ, ເຂົ້າຮ່ວມ); ໜ້ານີ້ເວົ້າກ່ຽວກັບໂມເດວເອງ.
 
 ## ທຸກຄົນເຮັດວຽກພ້ອມກັນ
 

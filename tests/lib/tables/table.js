@@ -7,7 +7,7 @@
  *
  * A TABLE (what a host makes from its model; BimCraft's schedules are this shape plus `cols` and `vals`):
  *   { key, title, head: [label…], cols: [{ id, kind, role?, order? }…], rows: [[text…]…], vals: [[number | null…]…],
- *     ids: [[element id…]…], cellIds?: [[ [id…] | null …]…], total: [text…] | null, note }
+ *     ids: [[element id…]…], cellIds?: [[ [id…] | null …]…], total: [text…] | null, totalVals?: [number | null…], note }
  *   kind   'text' | 'count' | 'length' | 'area' | 'volume' | 'money' | 'number'. count, length, area, volume and money add up
  *          (sum: false on a column keeps it out of the sums: a door's width is a length nobody adds up).
  *   role   'level' | 'type' | 'room': what the office standard may group by · order: the values in the order groups are shown
@@ -20,7 +20,7 @@
  *   A field that is not there is not stated: the office standard fills it, else the table's own (no grouping, its own total).
  *
  * THE OFFICE STANDARD (BK.149; a plain record a host reads from wherever the office keeps its defaults):
- *   { group: 'none' | 'level' | 'type' | 'room'?, totals: 'none' | 'grand' | 'groups'?, title: pattern with {schedule} {project}?,
+ *   { group: 'none' | 'level' | 'type' | 'room'?, totals: 'none' | 'grand' | 'groups'?, title: pattern with {schedule} {project} {@group.field} (a project information field, 0.13 MW.83)?,
  *     headings: 'asis' | 'upper' | 'title'? }
  *
  *   cleanLayout(raw) → layout (unknown fields dropped; never throws) · cleanStandard(raw) → standard
@@ -93,7 +93,7 @@ export function withStandard(layout, standard, table) {
 
 const titleCase = (s) => String(s).replace(/(^|[\s(/-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
 export const headingCase = (s, mode) => (mode === 'upper' ? String(s).toUpperCase() : mode === 'title' ? titleCase(s) : String(s));
-export const fillTitle = (pattern, vars = {}) => String(pattern).replace(/\{([a-zA-Z][a-zA-Z0-9]*)\}/g, (m, k) => (has(vars, k) ? String(vars[k]) : m)).replace(/\s+/g, ' ').trim();
+export const fillTitle = (pattern, vars = {}) => String(pattern).replace(/\{(@?[a-zA-Z][a-zA-Z0-9.]*)\}/g, (m, k) => (has(vars, k) ? String(vars[k]) : m)).replace(/\s+/g, ' ').trim();
 const natural = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true });
 const uniq = (lists) => { const s = new Set(); for (const l of lists) for (const id of l || []) s.add(id); return [...s]; };
 
@@ -131,7 +131,8 @@ export function applyLayout(table, layout = {}, { fmt = {}, words = {}, vars = {
     const keys = [...groups.keys()].sort((a, b) => (a === '' ? 1 : b === '' ? -1 : rank && rank.has(a) && rank.has(b) ? rank.get(a) - rank.get(b) : natural(a, b)));
     for (const k of keys) {
       const body = rowsOf(groups.get(k));
-      lines.push({ kind: 'group', label: label(g) + ': ' + (k === '' ? W.none : k), cells: [label(g) + ': ' + (k === '' ? W.none : k)], vals: [null], ids: uniq(body.map((l) => l.ids)), count: body.length });
+      const head = g.bare ? (k === '' ? g.none || W.none : k) : label(g) + ': ' + (k === '' ? W.none : k);   // MW.1147: a `bare` column heads its group by the value alone ('<code> <title>'), `none` is the word for the blank group
+      lines.push({ kind: 'group', label: head, cells: [head], vals: [null], ids: uniq(body.map((l) => l.ids)), count: body.length });
       lines.push(...body);
       if (totals === 'groups') { const s = sumLine('subtotal', W.subtotal, body); s.cells[0] = s.cells[0] === W.subtotal ? W.subtotal + ' (' + body.length + ')' : s.cells[0]; lines.push(s); }
     }
@@ -140,7 +141,7 @@ export function applyLayout(table, layout = {}, { fmt = {}, words = {}, vars = {
   if (totals === 'source' && table.total) {
     const cells = show.map((c) => table.total[c.i] ?? '');
     if (cells[0] === '') cells[0] = (!L.columns && !g) ? '' : W.total;
-    lines.push({ kind: 'total', cells, vals: show.map(() => null), ids: uniq(body.map((l) => l.ids)), count: body.length });
+    lines.push({ kind: 'total', cells, vals: show.map((c) => table.totalVals?.[c.i] ?? null), ids: uniq(body.map((l) => l.ids)), count: body.length });
   } else if (totals === 'grand' || totals === 'groups') {
     const s = sumLine('total', W.total, body);
     if (s.cells[0] === W.total) s.cells[0] = W.total + ' (' + body.length + ')';

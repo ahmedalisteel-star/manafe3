@@ -24,6 +24,11 @@
  *    keeps its names; negative control: the map by the names now gives the wrong colour).
  *    Re-check (user, 2026-11-29): with "hide generated" ticked the Clashes tab reads "(4 of 404)" (shown of all), on any
  *    tab; unticked "(404)". Negative control: renderReport without clash-ui's count (upstream's line) says "(404)".
+ *    Items 20 / 18 (2026-12-16): the flange braces seated on their webs and the wind-column-top braces off the cap plates:
+ *    404 -> 378 clashes in 13 -> 9 type groups; ticked: all 378 hidden, 0 shown (the cap plate × flange brace group is gone),
+ *    "(0 of 378)"; unticked "(378)".
+ *    N6 (2026-12-23, the flange-brace clips; every brace x frame / brace x brace clash gone): 378 -> 72 clashes in 9 -> 5 groups,
+ *    ticked all 72 hidden, 0 shown, "(0 of 72)"; unticked "(72)".
  * 4. File › New / Open (setModel → modelLoaded) on the REAL Design panel (design-ui.js on the minimal DOM, the engine
  *    stubbed): the stored runs, the 3D colours and the out-of-date banner go; a run still running when another model is
  *    opened is dropped. Negative control: design-ui.js without that guard in the mirror colours the new model.
@@ -110,22 +115,22 @@ function harness(mountClashFn) {
   ok(h.errors.length === 0 && h.run(), 'the clash tab renders with its Check now button', h.errors.map(String));
   h.run().dispatchEvent(new Event('click'));
   ok(h.errors.length === 0, 'Check now: no exception while rendering', h.errors.map(String));
-  ok(h.ST.clashRes?.clashes.length === 404 && h.ui.countClashes.textContent === '(404)', 'building 1: 404 clashes, tab count (404)', [h.ST.clashRes?.clashes.length, h.ui.countClashes.textContent]);
-  ok(h.rows().length === 404 && h.groups().length === 13, 'the list: 404 rows in 13 type groups', [h.rows().length, h.groups().length]);
+  ok(h.ST.clashRes?.clashes.length === 72 && h.ui.countClashes.textContent === '(72)', 'building 1: 72 clashes, tab count (72)', [h.ST.clashRes?.clashes.length, h.ui.countClashes.textContent]);
+  ok(h.rows().length === 72 && h.groups().length === 5, 'the list: 72 rows in 5 type groups', [h.rows().length, h.groups().length]);
   const box = h.hideBox();
   ok(box && box.tagName === 'INPUT' && 'clashHideGen' in box.dataset && box.checked === false, 'the hide-generated box is there, unticked');
   box.checked = true; box.dispatchEvent(new Event('change'));
-  ok(h.errors.length === 0 && h.rows().length === 4 && /400 hidden, 4 shown/.test(h.ui.report.textContent), 'ticked: 400 hidden, 4 shown (cap plate × flange brace)', [h.rows().length, h.errors.map(String)]);
-  ok(h.groups().length === 1 && h.groups()[0].dataset.clashGroup === 'cap_plate×flange_brace', 'the one group shown is cap plate × flange brace', h.groups().map((g) => g.dataset.clashGroup));
+  ok(h.errors.length === 0 && h.rows().length === 0 && /72 hidden, 0 shown/.test(h.ui.report.textContent), 'ticked: 72 hidden, 0 shown', [h.rows().length, h.errors.map(String)]);
+  ok(h.groups().length === 0, 'no group shown (the cap plate × flange brace group is gone: item 18)', h.groups().map((g) => g.dataset.clashGroup));
   ok(h.hideBox()?.checked === true, 'the box stays ticked after the redraw');
-  ok(h.ui.countClashes.textContent === '(4 of 404)', 'ticked: the Clashes tab reads "(4 of 404)"', h.ui.countClashes.textContent);
+  ok(h.ui.countClashes.textContent === '(0 of 72)', 'ticked: the Clashes tab reads "(0 of 72)"', h.ui.countClashes.textContent);
   h.ST.reportTab = 'problems'; h.renderReport();
-  ok(h.ui.countClashes.textContent === '(4 of 404)', 'on another tab too', h.ui.countClashes.textContent);
+  ok(h.ui.countClashes.textContent === '(0 of 72)', 'on another tab too', h.ui.countClashes.textContent);
   h.h0.withCount = false; h.renderReport();
-  ok(h.ui.countClashes.textContent === '(404)', 'negative control: without the count from clash-ui (the upstream line) the tab says "(404)" with the box ticked', h.ui.countClashes.textContent);
+  ok(h.ui.countClashes.textContent === '(72)', 'negative control: without the count from clash-ui (the upstream line) the tab says "(72)" with the box ticked', h.ui.countClashes.textContent);
   h.h0.withCount = true; h.ST.reportTab = 'clashes'; h.renderReport();
   const box2 = h.hideBox(); box2.checked = false; box2.dispatchEvent(new Event('change'));
-  ok(h.ui.countClashes.textContent === '(404)' && h.rows().length === 404, 'unticked: "(404)" and the whole list again', h.ui.countClashes.textContent);
+  ok(h.ui.countClashes.textContent === '(72)' && h.rows().length === 72, 'unticked: "(72)" and the whole list again', h.ui.countClashes.textContent);
   h.hideBox().checked = true; h.hideBox().dispatchEvent(new Event('change'));
 
   // 2. File › New: setModel drops the clash result (source line), and with it dropped the panel and the count are reset

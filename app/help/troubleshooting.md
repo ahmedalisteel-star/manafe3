@@ -123,7 +123,7 @@ Warnings do not stop a connection or footing from building; they ask you to chec
 
 | Message | Cause |
 |---|---|
-| Manafe3 opens its own models (.detailcraft.json). IFC import is not built yet. | The file is not a `.json` file |
+| Manafe3 opens its own models (.manafe3, or an older .detailcraft.json). IFC import is not built yet. | The file is not a `.manafe3` or `.json` file |
 | This is not a Manafe3 model (not JSON). | The file is damaged or is some other JSON |
 | This is not a Manafe3 model. | A JSON file from another program |
 | This model was saved by a newer Manafe3 (format 2). | Open it in the newer Manafe3 that saved it |

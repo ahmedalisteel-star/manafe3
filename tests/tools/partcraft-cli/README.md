@@ -23,9 +23,15 @@ an ambiguous `drive`, a script error) · **2** bad usage.
 | `build <part> --table t.csv --out-dir d [--format step]` | one file per design-table row, named by the row |
 | `script <in.pcscript> -o part.json` | script → part (a `step-file` is read beside the script) |
 | `to-script <part> -o x.pcscript [--exact]` | part → script (+ the STEP of each import beside it); `--exact` writes every digit |
+| `guides [<name>]` | the script technique guides (profile and extrude, patterns, holes and rounds, checking the result): no name lists them; a name prints the advice as `%` comments and an example, so `guides patterns > patterns.craft` then `run patterns.craft` works. The same text an assistant reads in the app. An unknown name exits 2 and lists the names |
 | `rollback <part> [<feature> \| --steps n]` | bar up one feature (default), n, or above a feature |
 | `forward <part> [--steps n \| --end]` | bar down |
+| `report <file> [--json]` | the Open report of any file PartCraft opens, with the format's support level (`open-any.mjs`) |
+| `drawing <part> --out f.dxf\|.svg\|.dwg` | one view alone at true size (`--view front\|top\|right\|left\|back\|bottom\|iso`, `--no-hidden`, `--tangent on\|thin\|off`, `--overwrite`); exit 1: no solid, unknown view, file exists |
+| `convert <in> <out>` | to `.step .stp .stl .3mf .glb .3dm .partcraft.json`; exit 1 unreadable or no body |
+| `formats [--json]` | every format and its support level (`dev/open-formats.js`) |
 | `check <part> [--strict] [--no-build]` | the operator-discipline lint (below) |
+| `check <part> --report <dir> [--size 800] [--no-step] [--no-pictures]` | the lint plus `report.json` (expect lines, closed/outward/self-cut test of the triangles, volume, area, centre of mass, size, parameters, kernel), `front.png` `top.png` `right.png` `iso.png` (software-rendered, the same on every machine) and `part.step`; exit 1 when a feature fails, an expect line is not met, the solid is not closed or cuts itself |
 
 ## check
 
@@ -34,6 +40,8 @@ kernel), parameter errors and cycles, equation errors. Warnings: under-defined s
 into features/dimensions that no parameter drives (only fields that matter in the feature's mode; a 360° full turn is
 not counted), parameters no equation uses, equations whose stored value is stale, suppressed features, the rollback bar
 not at the end. `--strict` makes every warning an error.
+
+`--report` tests the triangles only: closed (every edge shared by two oppositely wound triangles), outward (positive volume), no triangle edge through a triangle that does not touch it (not run above 20,000 triangles; flat overlaps are not tested). It does not call a part valid beyond that. Assemblies are refused (exit 2); the Exact Solids add-on is not loaded from the command line. Pictures are drawn by `report.mjs` (z-buffer, no GPU, no fonts, no dependency).
 
 ## Example
 

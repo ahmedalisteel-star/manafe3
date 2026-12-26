@@ -21,11 +21,24 @@
  * edge midpoints, points just inside each edge and an inner grid) at stations along the stretch where it can meet the other are tested inside the
  * other's true section (with its copes), and the other way round. depth = the largest distance from such a point
  * to the outside of the other part.
+ * Manafe3 (changed file, item 19, F2 batch 2): a thin element (a 2 mm purlin web) can hide an overlap between those samples
+ * (a point of a 2 mm sheet is never more than 1 mm inside it, and the stations can step over a 5 mm leg crossing it). When a
+ * pair has an element thinner than 2 (tol + 1) and the samples find nothing, a dense pass looks again (thinPass): stations
+ * 1 mm apart, points every 2 mm round the section and halfway across the material, kept only inside the other's box; a
+ * point inside both clashes when its depth in one plus its depth in the other is more than tol (two plates face to face
+ * overlapping by d give d; a 2 mm sheet through a 5 mm leg gives up to 3.5). Pairs the samples already find keep their depth.
+ * Holes and laps (2026-12-23): a point inside a part's own hole is not in its steel (a sag rod through its 14 mm hole is no clash); two
+ * generated purlin or girt pieces on one line lap on purpose (the sheets nest on site): counted apart as `laps`, never as clashes.
+ * The dense pass is ON by default since 2026-12-23 (`thin: false` turns it off): with those two rules building1 takes about 1.4 s.
  */
+import { holeGeom } from './drawings.js';   // Manafe3 (item 19)
+import { tessellate } from './plate.js';
 import { toLocal, toWorld, clipLoopV } from './geom.js';
 import { membersOf } from './connections.js';
 import { add3 as add, cross3 as cross, dot3 as dot, scale3 as mul, sub3 as sub } from './geom-vec.js';   // shared helpers (0.11 PERF.74; tools/perf/util-copies.mjs)
 import { pointInRing } from './geom2d.js';   // shared helpers (0.11 PERF.74)
+import { centreline } from './manafe3/coldformed.js';   // Manafe3 (item 19)
+import { outlineAt } from './manafe3/shaped-plate.js';   // Manafe3 (changed file, F2 #6)
 
 
 /** A solid to check: { ref, id, kind, phase, frame {o, x, u, v}, L, loops (section, centered), voff, cuts, box (obb) }. */
@@ -37,8 +50,15 @@ export function solids(state, built, phases) {
     if (p.concrete) continue;   // Manafe3 (changed file, field fix 15): a steel profile with a concrete material is not steel
     const w = p.profile.width, d = p.profile.depth;
     const c = add(p.frame.o, add(mul(p.frame.x, p.length / 2), mul(p.frame.v, p.voff)));
-    out.push({ ref: p.member ? { kind: 'member', id: p.member } : p.stair ? { kind: 'stair', id: p.stair } : { kind: 'conn', id: p.conn }, id: p.id, kind: 'steel', phase: p.phase || 1, conn: p.conn, member: p.member, stair: p.stair || null,
-      frame: p.frame, L: p.length, loops: p.profile.loops, voff: p.voff, cuts: p.cuts.filter((k) => k.kind === 'cope'), depth: d, lug: !!p.conn && p.id === p.conn + '.lug', segment: p.segment ?? null, outline: p.profile.kind === 'SPL' ? p.profile.outline : null, thick: p.profile.t,
+    if (p.outline) {   // FX.852: a shaped plate as a prism of its outline through its thickness: (u, v, x) → (x, u, v) stays right-handed
+      const o = add(p.frame.o, mul(p.frame.v, p.voff - d / 2));
+      out.push({ ref: p.member ? { kind: 'member', id: p.member } : { kind: 'conn', id: p.conn }, id: p.id, kind: 'steel', part: p, holes: p.holes, phase: p.phase || 1, conn: p.conn, member: p.member, stair: null,
+        frame: { o, x: p.frame.v, u: p.frame.x, v: p.frame.u }, L: d, loops: [p.outline.pts, ...(p.outline.inner || [])].map((l) => tessellate(l)), voff: 0, cuts: [], depth: w, lug: false,
+        box: { c, ax: [p.frame.v, p.frame.x, p.frame.u], h: [d / 2, p.length / 2, w / 2] } });
+      continue;
+    }
+    out.push({ ref: p.member ? { kind: 'member', id: p.member } : p.stair ? { kind: 'stair', id: p.stair } : { kind: 'conn', id: p.conn }, id: p.id, kind: 'steel', part: p, holes: p.holes, phase: p.phase || 1, conn: p.conn, member: p.member, stair: p.stair || null,
+      frame: p.frame, L: p.length, loops: p.profile.loops, voff: p.voff, cuts: p.cuts.filter((k) => k.kind === 'cope'), depth: d, lug: !!p.conn && p.id === p.conn + '.lug', segment: p.segment ?? null, outline: p.profile.kind === 'SPL' ? p.profile.outline : null, thick: p.profile.t, bevelP: p.profile.bevel ? p.profile : null,
       box: { c, ax: [p.frame.x, p.frame.u, p.frame.v], h: [p.length / 2, w / 2, d / 2] } });
   }
   for (const f of state.footings) {
@@ -126,8 +146,8 @@ function edgeDist(p, loop) {
 }
 /** Manafe3 (changed file, field fix 11): a shaped plate (a tapered web, a cut flange) at station x is the strip between its
  *  outline's edges there — not its bounding box (which reaches the deepest end's depth all along). Centred like loops. */
-function stripAt(S, x) {
-  const vs = [], o = S.outline;
+function stripAt(S, x, u = 0) {
+  const vs = [], o = S.bevelP ? outlineAt(S.bevelP, u) : S.outline;   // Manafe3 (F2 #6): a shaped end moves with u
   for (let i = 0, j = o.length - 1; i < o.length; j = i++) {
     const [xa, va] = o[j], [xb, vb] = o[i];
     if ((x < Math.min(xa, xb)) || (x > Math.max(xa, xb))) continue;
@@ -155,6 +175,13 @@ export function depthIn(S, w) {
   const d0 = w[0] - o[0], d1 = w[1] - o[1], d2 = w[2] - o[2];
   const x = d0 * f.x[0] + d1 * f.x[1] + d2 * f.x[2];
   if (x <= 0 || x >= S.L) return 0;
+  if (S.bevelP) {   // Manafe3 (changed file, F2 #6): a plate with shaped ends: the outline at this u, its depth = to the nearest face
+    const u = d0 * f.u[0] + d1 * f.u[1] + d2 * f.u[2], h = S.thick / 2;
+    if (Math.abs(u) >= h) return 0;
+    const ol = outlineAt(S.bevelP, u), q = [x, d0 * f.v[0] + d1 * f.v[1] + d2 * f.v[2]];
+    if (!inPoly(q, ol)) return 0;
+    return Math.min(h - Math.abs(u), edgeDist(q, ol));
+  }
   const loops = S.outline || S.cuts.length ? loopsAt(S, x) : S.loops;   // Manafe3 (0.11 merge): a shaped plate's strip at x, never its box
   if (!loops.length) return 0;
   const p = [d0 * f.u[0] + d1 * f.u[1] + d2 * f.u[2], d0 * f.v[0] + d1 * f.v[1] + d2 * f.v[2] - S.voff];
@@ -185,11 +212,13 @@ function samples(A, t0, t1, tol) {
   for (let k = 0; k <= n; k++) {
     const x = t0 + (t1 - t0) * k / n;
     if (A.outline) {   // Manafe3 (changed file, field fixes 11-13): a shaped plate is sampled on its own strip at each station (corners, edges, a 3 x 9 grid)
-      const [r] = stripAt(A, x); if (!r) continue;
-      const [u0, v0] = r[0], [u1, v1] = r[2], s2 = Math.min(step, (u1 - u0) / 2, (v1 - v0) / 2);
-      for (let i = 0; i <= 2; i++) for (let j = 0; j <= 8; j++) {
-        const u = i === 0 ? u0 + s2 : i === 2 ? u1 - s2 : (u0 + u1) / 2, v = j === 0 ? v0 + s2 : j === 8 ? v1 - s2 : v0 + (v1 - v0) * j / 8;
-        pts.push(toWorld(A.frame, x, u, v, A.voff));
+      const [r] = stripAt(A, x); if (!r && !A.bevelP) continue;
+      const h = A.thick / 2, s0 = Math.min(step, h);
+      for (let i = 0; i <= 2; i++) {
+        const u = i === 0 ? -h + s0 : i === 2 ? h - s0 : 0;
+        const [ri] = A.bevelP ? stripAt(A, x, u) : [r]; if (!ri) continue;   // Manafe3 (F2 #6): a shaped end's strip at this u
+        const [, v0] = ri[0], [, v1] = ri[2], s2 = Math.min(step, (v1 - v0) / 2);
+        for (let j = 0; j <= 8; j++) { const v = j === 0 ? v0 + s2 : j === 8 ? v1 - s2 : v0 + (v1 - v0) * j / 8; pts.push(toWorld(A.frame, x, u, v, A.voff)); }
       }
       continue;
     }
@@ -228,6 +257,135 @@ function sectionPoints(A, tol) {
   A._sec = sec; A._secTol = tol;
   return sec;
 }
+/** Manafe3 (item 19): is world point w in one of S's holes? */
+function inHole(S, w) {
+  if (!S.holes?.length) return false;
+  if (!S._holes) S._holes = S.holes.map((h) => holeGeom(S.part, h));
+  for (const g of S._holes) {
+    const d = sub(w, g.c), a = dot(d, g.axis);
+    if (Math.abs(a) <= g.t / 2 + 1 && dot(d, d) - a * a <= g.d * g.d / 4) return true;
+  }
+  return false;
+}
+/** Manafe3 (item 19): a cold-formed section as the boxes of its web, flanges and lips; anything else as its own box. If no two of them overlap by
+ *  more than tol, the parts only touch: no dense pass (a cleat flat on a purlin's web would cost most of its time). */
+function elements(S) {
+  if (S._el) return S._el;
+  const p = S.part?.profile;
+  if (!p || (p.kind !== 'CFC' && p.kind !== 'CFZ')) return (S._el = [S.box]);
+  const f = S.frame, pts = centreline(p), out = [];
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]), e = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
+    const along = add(mul(f.u, e[0]), mul(f.v, e[1])), across = add(mul(f.u, -e[1]), mul(f.v, e[0]));
+    out.push({ c: toWorld(f, S.L / 2, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, S.voff), ax: [f.x, along, across], h: [S.L / 2, L / 2 + p.t / 2, p.t / 2] });
+  }
+  return (S._el = out);
+}
+/** Manafe3 (item 19): two pieces of one generated Z line at a lap: the same section on the same axis, overlapping, neither within the other. */
+function isLap(A, B, roles) {
+  const ra = roles.get(A.member);
+  if (!ra || ra !== roles.get(B.member) || A.member === B.member || A.part.profileName !== B.part.profileName || !/^Z/.test(A.part.profileName)) return false;
+  const f = A.frame, g = B.frame, d = sub(g.o, f.o), x0 = dot(d, f.x);
+  if (dot(f.x, g.x) < 0.999999 || dot(f.v, g.v) < 0.999999 || Math.abs(dot(d, f.u)) > 0.5 || Math.abs(dot(d, f.v)) > 0.5) return false;
+  const x1 = x0 + B.L, over = Math.min(A.L, x1) - Math.max(0, x0);
+  return over > 0 && over < Math.min(A.L, B.L) - 1;
+}
+/** Manafe3 (item 19): the thinnest material across a solid's section (mm), from each edge's middle straight across. */
+function thinOf(S) {
+  if (S._thin !== undefined) return S._thin;
+  let best = Infinity;
+  if (S.outline) best = S.thick;
+  else for (const loop of S.loops) for (let i = 0; i < loop.length; i++) {
+    const a = loop[i], b = loop[(i + 1) % loop.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (L < 1e-9) continue;
+    const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], n = [-(b[1] - a[1]) / L, (b[0] - a[0]) / L];
+    for (const sg of [1, -1]) { const q = [m[0] + sg * n[0] * 0.01, m[1] + sg * n[1] * 0.01]; if (!inPoly(q, S.loops[0])) continue; const t = rayExit(m, [sg * n[0], sg * n[1]], S.loops); if (t < best) best = t; }
+  }
+  S._thin = best;
+  return best;
+}
+/** Manafe3 (item 19): points round a section loop every `step` mm, each with the point halfway across the material. */
+function densePoints(S, step) {
+  if (S._dense) return S._dense;
+  const out = [];
+  for (const loop of S.loops) for (let i = 0; i < loop.length; i++) {
+    const a = loop[i], b = loop[(i + 1) % loop.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (L < 1e-9) continue;
+    const n = [-(b[1] - a[1]) / L, (b[0] - a[0]) / L], k = Math.max(1, Math.ceil(L / step));
+    for (let j = 0; j < k; j++) {
+      const m = [a[0] + (b[0] - a[0]) * (j + 0.5) / k, a[1] + (b[1] - a[1]) * (j + 0.5) / k];
+      out.push(m);
+      for (const sg of [1, -1]) { const d = [sg * n[0], sg * n[1]], q = [m[0] + d[0] * 0.01, m[1] + d[1] * 0.01]; if (!inPoly(q, S.loops[0])) continue; const t = rayExit(m, d, S.loops); if (t < Infinity) out.push([m[0] + d[0] * t / 2, m[1] + d[1] * t / 2]); }
+    }
+  }
+  // a 5 mm grid over (u, v), so a station looks only at the points inside the other's slice
+  const G = 5, cells = new Map();
+  for (const q of out) { const k = Math.floor(q[0] / G) + ',' + Math.floor(q[1] / G); const l = cells.get(k); if (l) l.push(q); else cells.set(k, [q]); }
+  S._dense = { G, cells };
+  return S._dense;
+}
+/** Manafe3 (item 19): is world point w inside the box B (grown by g)? */
+function inBox(B, w, g) {
+  const d = sub(w, B.c);
+  for (let k = 0; k < 3; k++) if (Math.abs(dot(d, B.ax[k])) > B.h[k] + g) return false;
+  return true;
+}
+/** Manafe3 (item 19): the dense pass for P's points in Q (see the header): the deepest { depth, at } or null. Only where Q's
+ *  box cuts P's section plane (its 12 edges give the slice's (u, v) box at each station) and only points strictly inside
+ *  Q's box (a face that merely touches costs nothing). */
+function thinPass(P, Q, tol) {
+  const r = reach(P, Q);
+  if (!r) return null;
+  const B = Q.box, f = P.frame, corners = [];
+  for (const sx of [-1, 1]) for (const su of [-1, 1]) for (const sv of [-1, 1]) {
+    const w = add(B.c, add(mul(B.ax[0], sx * B.h[0]), add(mul(B.ax[1], su * B.h[1]), mul(B.ax[2], sv * B.h[2])))), d = sub(w, f.o);
+    corners.push([dot(d, f.x), dot(d, f.u), dot(d, f.v) - P.voff]);
+  }
+  const edges = [];
+  for (let i = 0; i < 8; i++) for (const bit of [1, 2, 4]) if (!(i & bit)) edges.push([corners[i], corners[i | bit]]);
+  const xs = corners.map((c) => c[0]), x0 = Math.max(r[0], Math.min(...xs)), x1 = Math.min(r[1], Math.max(...xs));
+  if (x1 <= x0) return null;
+  let best = null;
+  const deepest = (thinOf(P) + thinOf(Q)) / 2 - 0.05;
+  // parallel prisms do not change along their shared length: 3 stations are enough there (lapped purlins); else 1 mm
+  const parallel = !P.outline && !Q.outline && Math.abs(dot(P.frame.x, Q.frame.x)) > 0.99999;
+  const n = parallel ? 2 : Math.min(4000, Math.ceil(x1 - x0));
+  for (let k = 0; k <= n; k++) {
+    const x = x0 + (x1 - x0) * k / Math.max(n, 1);
+    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+    for (const [a, b] of edges) {
+      const fa = a[0] - x, fb = b[0] - x;
+      if (fa * fb > 0 || fa === fb) continue;
+      const t = fa / (fa - fb), u = a[1] + (b[1] - a[1]) * t, v = a[2] + (b[2] - a[2]) * t;
+      if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v;
+    }
+    if (u0 > u1) continue;
+    let pts;
+    if (P.outline) {   // a shaped plate: its strip at x (and at each u for shaped ends), across u at -h, 0, +h, along v every 2 mm
+      pts = [];
+      const h = P.thick / 2;
+      for (const u of [-h, 0, h]) { const [st] = stripAt(P, x, u); if (!st) continue; const va = st[0][1], vb = st[2][1], m = Math.max(1, Math.ceil((vb - va) / 2)); for (let j = 0; j <= m; j++) pts.push([u, va + (vb - va) * j / m]); }
+    } else {
+      const { G, cells } = densePoints(P, 2);
+      pts = [];
+      const a0 = Math.floor(u0 / G), a1 = Math.floor(u1 / G), b0 = Math.floor(v0 / G), b1 = Math.floor(v1 / G);
+      if ((a1 - a0 + 1) * (b1 - b0 + 1) > cells.size) { for (const l of cells.values()) pts.push(...l); }
+      else for (let a = a0; a <= a1; a++) for (let b = b0; b <= b1; b++) { const l = cells.get(a + ',' + b); if (l) pts.push(...l); }
+    }
+    for (const [u, v] of pts) {
+      if (u < u0 || u > u1 || v < v0 || v > v1) continue;
+      const w = toWorld(f, x, u, v, P.voff);
+      if (!inBox(B, w, -0.01)) continue;
+      const dq = depthIn(Q, w);
+      if (!(dq > 0) || inHole(Q, w) || inHole(P, w)) continue;
+      const d = dq + depthIn(P, w);
+      if (d > tol && (!best || d > best.depth)) best = { depth: d, at: w };
+    }
+    if (best && best.depth >= deepest) return best;   // no deeper overlap is possible
+  }
+  return best;
+}
+
 /** The stretch of A (along its axis) whose box can reach B's box: [t0, t1] or null. */
 function reach(A, B) {
   // B's box corners in A's frame; A's x-range clipped to them, padded by A's own half size
@@ -251,14 +409,19 @@ function intended(state, built) {
     if (ids.length === 2) pair(ids[0], ids[1]);
     for (const p of byConn.get(c.id) || []) for (const id of ids) pair(p.id, id);
   }
+  // FX.852: the parts of one welded assembly (a built-up member, an imported one) are meant to meet
+  const welded = new Map();
+  for (const p of built.parts) if (p.member && p.attachTo) { const l = welded.get(p.attachTo); if (l) l.push(p.id); else welded.set(p.attachTo, [p.attachTo, p.id]); }
+  for (const l of welded.values()) for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length; j++) pair(l[i], l[j]);
   return ok;
 }
 
-export function clashCheck(state, built, { tol = 1, phases = null } = {}) {
+export function clashCheck(state, built, { tol = 1, phases = null, thin = true } = {}) {   // Manafe3 (item 19): thin = the dense pass, on since 2026-12-23 (0.4 s more on building1)
   const t0 = Date.now();
   const S = solids(state, built, phases);
   const skip = intended(state, built);
-  const clashes = [];
+  const clashes = [], laps = [];
+  const roles = new Map(state.members?.filter((m) => m.gen && /purlin|girt/.test(m.m3role || '')).map((m) => [m.id, m.m3role]) || []);   // Manafe3 (item 19)
   let pairs = 0;
   for (const [i, j] of solidIndex(S, { margin: tol + 1 }).pairs()) {
     const A = S[i], B = S[j];
@@ -269,6 +432,7 @@ export function clashCheck(state, built, { tol = 1, phases = null } = {}) {
     if (A.member && A.member === B.member && A.segment === B.segment) continue;   // Manafe3 (field fix 16): the plates of one built-up segment (welded together; a splice between segments still shows)
     if ((A.kind === 'concrete' && B.lug) || (B.kind === 'concrete' && A.lug)) continue;
     if (!obbOverlap(A.box, B.box, tol)) continue;
+    if (roles.size && isLap(A, B, roles)) { laps.push({ a: A.ref, b: B.ref, aPart: A.id, bPart: B.id }); continue; }   // Manafe3 (item 19)
     pairs++;
     let best = null;
     for (const [P, Q] of [[A, B], [B, A]]) {
@@ -276,12 +440,16 @@ export function clashCheck(state, built, { tol = 1, phases = null } = {}) {
       if (!r) continue;
       for (const w of samples(P, r[0], r[1], tol)) {
         const d = depthIn(Q, w);
-        if (d > tol && (!best || d > best.depth)) best = { depth: d, at: w };
+        if (d > tol && (!best || d > best.depth) && !inHole(Q, w) && !inHole(P, w)) best = { depth: d, at: w };   // Manafe3 (item 19): + inHole
       }
     }
-    if (best) clashes.push({ a: A.ref, b: B.ref, aPart: A.id, bPart: B.id, depth: Math.round(best.depth * 10) / 10, at: best.at.map((v) => Math.round(v * 10) / 10), kind: A.kind === 'concrete' || B.kind === 'concrete' ? 'concrete' : 'steel' });
+    // Manafe3 (item 19): a thin element can hide an overlap from the samples: look again, densely, only then
+    if (thin && !best && A.kind === 'steel' && B.kind === 'steel' && Math.min(thinOf(A), thinOf(B)) < 2 * (tol + 1) && elements(A).some((p) => elements(B).some((q) => obbOverlap(p, q, tol)))) {
+      for (const [P, Q] of [[A, B], [B, A]]) { const b2 = thinPass(P, Q, tol); if (b2 && (!best || b2.depth > best.depth)) best = { ...b2, thin: true }; }
+    }
+    if (best) clashes.push({ a: A.ref, b: B.ref, aPart: A.id, bPart: B.id, depth: Math.round(best.depth * 10) / 10, at: best.at.map((v) => Math.round(v * 10) / 10), kind: A.kind === 'concrete' || B.kind === 'concrete' ? 'concrete' : 'steel', ...(best.thin ? { pass: 'thin' } : {}) });   // Manafe3 (item 19): found by the dense pass
   }
   clashes.sort((a, b) => b.depth - a.depth);
-  return { clashes, pairs, checked: S.length, ms: Date.now() - t0 };
+  return { clashes, laps, pairs, checked: S.length, ms: Date.now() - t0 };
 }
 

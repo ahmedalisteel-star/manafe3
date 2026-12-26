@@ -171,7 +171,7 @@ section('Model: one edit path, undo, files');
   ok(!warnings.length && JSON.stringify(m2.state) === JSON.stringify(m.state), 'save → open: identical model, no warnings');
   ok(!m2.dirty && !m2.canUndo, 'an opened model starts clean, no undo history');
   ok(JSON.parse(text).format === 'detailcraft' && JSON.parse(text).version === 2, 'file carries format + version (2 since phases, 0.4 D13)');
-  ok(throws(() => Md.readModel('{"format":"detailcraft","version":3}'), /newer/), 'a newer file version is refused plainly');
+  ok(throws(() => Md.readModel(JSON.stringify({ format: 'detailcraft', version: Md.VERSION_RULES + 1 })), /newer/), 'a newer file version is refused plainly');
   ok(throws(() => Md.readModel('not json'), /not a Manafe3 model/), 'not JSON → plain refusal');
   ok(throws(() => Md.readModel('{"format":"other","version":1}'), /not a Manafe3 model/), 'another format → refusal');
   const bad = JSON.parse(text);
@@ -334,6 +334,69 @@ const marks = Mk.markParts(built);
 }
 
 // ---------------------------------------------------------------------------
+section('Marks that stay once issued (kept-marks.js)');
+{
+  const K = await load('kept-marks.js'), Dr = await load('drawings.js'), Is = await load('issues.js');
+  const m = new Md.Model(Md.starterState('Kept')), ids = {};
+  const beam = (tx, profile, L, y, x = 0) => tx.addMember({ type: 'beam', profile, start: [x, y, 4000], end: [x + L, y, 4000] });
+  m.change('set', (tx) => { ids.a = beam(tx, 'W16x26', 6000, 0); ids.b = beam(tx, 'W16x26', 5000, 3000); ids.c = beam(tx, 'W16x26', 5000, 6000); ids.d = beam(tx, 'W16x26', 4000, 9000); });
+  const now = (s = m.state) => { const b = build(s), k = Mk.markParts(b, { kept: s.keptMarks }); k.footingMark = Mk.markFootings(s.footings, { kept: s.keptMarks }); return { b, k, of: (id) => k.partMark.get(id) + ' ' + k.asmMark.get(id), all: ['a', 'b', 'c', 'd'].map((q) => k.partMark.get(ids[q])).join() }; };
+  const first = now();
+  ok(first.all === 'b1,b2,b2,b3', 'to start, by length', first.all);
+  m.change('longer', (tx) => { ids.z = beam(tx, 'W16x26', 7000, 12000); });
+  ok(now().all === 'b2,b3,b3,b4', 'without kept marks a longer beam moves them all');
+  m.undo();
+  // issue the sheet of B2 only: its marks are kept, the others still move
+  const set = Dr.drawingSet(m.state, first.b, first.k, {}), sh = set.sheets.find((s) => s.id === 'assembly:B2');
+  const list = Is.planIssue(set.sheets, [], [sh.id], { date: '2026-12-17', note: 'For approval' }), rec = K.keptFrom(first.k, m.state.footings, [sh]);
+  ok(rec.map((r) => r.id).sort().join() === 'asm:B2,part:b2' && rec.every((r) => r.ids.length === 2), 'what a sheet shows is what is kept', rec.map((r) => r.id).join());
+  m.change('issue', (tx) => { tx.addIssues(list); tx.keepMarks(rec); });
+  m.change('longer', (tx) => { ids.z = beam(tx, 'W16x26', 7000, 12000); });
+  ok(now().all === 'b3,b2,b2,b4' && now().k.partMark.get(ids.z) === 'b1', 'b2 stays, the numbers go round it', now().all);
+  // keep them all; a new piece then takes a new number, and a number is never given again
+  m.change('keep', (tx) => tx.keepMarks(K.keptFrom(now().k, m.state.footings)));
+  const was = now().all;
+  m.change('shorter', (tx) => { ids.n = beam(tx, 'W12x26', 3000, 15000); ids.same = beam(tx, 'W16x26', 4000, 18000); });
+  ok(now().all === was && now().k.partMark.get(ids.n) === 'b5' && now().k.partMark.get(ids.same) === 'b4', 'a new piece is b5, one more like b4 is b4');
+  m.change('remove', (tx) => { tx.removeMembers([ids.a]); });
+  m.change('another', (tx) => { ids.e = beam(tx, 'W18x35', 6500, 21000); });
+  ok(![...now().k.partMark.values()].includes('b3'), 'the mark of a piece that is gone is not given to another');
+  // one of two alike changed: it becomes a new piece; both changed the same way: a revision that keeps the mark
+  const hole = (id, x) => m.change('hole', (tx) => tx.addHole(id, { face: 'web', x, y: 0, d: 22 }));
+  hole(ids.b, 300);
+  const one = now();
+  ok(one.k.partMark.get(ids.c) === 'b2' && !['b1', 'b2', 'b3', 'b4'].includes(one.k.partMark.get(ids.b)), 'one changed: the other keeps b2, the changed one gets a new mark', one.of(ids.b));
+  hole(ids.c, 300);
+  const both = now(), sheets = Dr.drawingSet(m.state, both.b, both.k, {}).sheets, st = Is.sheetStatus(sheets, m.state.issues).get('assembly:B2');
+  ok(both.of(ids.b) === 'b2 B2' && both.of(ids.c) === 'b2 B2' && st.issued && st.changed && st.rev === 'A', 'both changed: still B2, and its sheet says it changed since rev A', both.of(ids.b));
+  ok(both.k.parts.map((p) => p.mark).join() === [...both.k.parts.map((p) => p.mark)].sort((x, y) => x.localeCompare(y, 'en', { numeric: true })).join(), 'the list is in the order of the marks');
+  const used = both.k.assemblies.map((a) => a.mark); ok(new Set(used).size === used.length, 'no two pieces share a mark');
+  // in the file, in undo, and let go
+  const back = Md.readModel(JSON.stringify(m.state));
+  ok(JSON.stringify(back.state.keptMarks) === JSON.stringify(m.state.keptMarks) && now(back.state).all === now().all, 'kept marks survive save and open');
+  const bad = Md.readModel(JSON.stringify({ ...m.state, keptMarks: [{ id: 'part:b1', m: 'b2' }, null, { id: 'asm:B9', m: 'B9', s: 'x' }, 7] }));
+  ok(!bad.state.keptMarks, 'records that make no sense are dropped');
+  m.change('free', (tx) => tx.releaseMarks());
+  ok(!m.state.keptMarks && now().k.parts[0].mark === 'b1', 'renumbered afresh'); m.undo(); ok(now().of(ids.b) === 'b2 B2', 'and back with undo');
+  // per phase: a second phase does not rename what was kept, and footings are kept too
+  const q = new Md.Model(Md.starterState('Phases')); let p1, p2, f1, f2;
+  q.change('set', (tx) => { p1 = beam(tx, 'W16x26', 6000, 0); f1 = tx.addFooting({ at: [0, 0], L: 2000, B: 2000 }); });
+  const v = (s) => { const b = build(s), k = Mk.markParts(b, { perPhase: true, kept: s.keptMarks }); k.footingMark = Mk.markFootings(s.footings, { perPhase: true, kept: s.keptMarks }); return k; };
+  q.change('keep', (tx) => tx.keepMarks(K.keptFrom(v(q.state), q.state.footings)));
+  q.change('two', (tx) => { p2 = beam(tx, 'W16x26', 6000, 3000); tx.addPhase('2'); tx.setPhaseOf([{ kind: 'member', id: p2 }], 2); f2 = tx.addFooting({ at: [3000, 0], L: 2500, B: 2000 }); });
+  const k2 = v(q.state);
+  ok(k2.partMark.get(p1) === 'b1' && k2.partMark.get(p2) === '2-b1' && k2.footingMark.get(f1) === 'F1' && k2.footingMark.get(f1) !== k2.footingMark.get(f2), 'a second phase: b1 stays b1, the new one is 2-b1', [...k2.partMark.values(), ...k2.footingMark.values()].join());
+}
+
+// ---------------------------------------------------------------------------
+section('NC files of custom sections');
+{
+  const Nc = await load('nc1.js'), m = new Md.Model(Md.starterState('Custom')), id = [];
+  m.change('set', (tx) => { for (const c of [{ kind: 'C', name: 'C 6x2x1/8', d: 152.4, bf: 50.8, tw: 3.2, tf: 3.2 }, { kind: 'I', name: 'I custom', d: 200, bf: 100, tw: 6, tf: 9, r: 0 }, { kind: 'L', name: 'L custom', b: 60, t: 6 }, { kind: 'RHS', name: 'Box 4x6', h: 152.4, b: 101.6, t: 3.2 }]) { tx.addProfile(c); id.push(tx.addMember({ type: 'beam', profile: c.name, start: [0, id.length * 500, 0], end: [3000, id.length * 500, 0] })); } });
+  const b = build(m.state);
+  ok(id.every((i) => { const p = b.byId.get(i), t = Nc.writeNc1(p, { mark: 'x' }); return !/NaN|undefined/.test(t) && Nc.readNc1(t).blocks.length > 0; }), 'each kind writes a file, a channel without a fillet too');
+}
+
 section('Clipboard: copy, paste, marks, undo, tampered clipboards');
 {
   const Cb = await load('clipboard.js');
@@ -555,6 +618,43 @@ section('Move, rotate, mirror a selection; one property on many members; window 
     ok(ea.filter((r) => r.kind === 'member').length === 6 && ea.every((r) => r.kind !== 'member' || S.members.find((x) => x.id === r.id).start[1] === 0), 'elevation on grid A (±1 m): only grid A\'s 3 columns, 2 beams and the brace', String(ea.length));
     ok(Ws.clipSeg([0, 0, 0], [0, 0, 4000], planL1).map((p) => p[2]).join() === '0,1500' && Ws.clipSeg([0, 0, 2000], [0, 0, 4000], planL1) === null, 'clipSeg keeps the part below the plan cut');
   }
+}
+
+// ---------------------------------------------------------------------------
+section('Assembly marks: a welded part turned another way');
+{
+  // two W16x26 beams, each with one part welded on by `put`: do they share an assembly mark?
+  const same = (one, two, { twoBack = false } = {}) => {
+    const m = new Md.Model(Md.starterState('Turned')), beams = [];
+    m.change('Two beams', (tx) => [one, two].forEach((o, k) => {
+      const back = k === 1 && twoBack, L = 6000, y = k * 3000;
+      const W = (p) => (back ? [L - p[0], y - p[1], p[2]] : [p[0], y + p[1], p[2]]);   // the second beam drawn from its other end, with all on it
+      const beam = tx.addMember({ type: 'beam', profile: 'W16x26', start: W([0, 0, 4000]), end: W([L, 0, 4000]) });
+      const id = tx.addMember({ type: o.type || 'plate', profile: o.p, start: W(o.s), end: W(o.e), rotation: o.r || 0, position: 'middle' });
+      for (const h of o.h || []) tx.addHole(id, { face: 'plate', ...h });
+      tx.setAttach([id], beam, 6);
+      beams.push(beam);
+    }));
+    const b = build(m.state), mk = Mk.markParts(b), [p1, p2] = beams.map((id) => b.parts.find((x) => x.attachTo === id));
+    if (mk.partMark.get(p1.id) !== mk.partMark.get(p2.id)) throw new Error('the two welded parts must share a part mark for this check');
+    return mk.asmMark.get(beams[0]) === mk.asmMark.get(beams[1]);
+  };
+  const z = 3900, u = 70;
+  const clip = (r, rev = false) => ({ type: 'beam', p: 'L3x3x1/4', s: [rev ? 1300 : 1000, u, z], e: [rev ? 1000 : 1300, u, z], r });
+  const flat = { p: 'PL10x150', s: [1000, 10, z], e: [1300, 10, z], r: 90 }, flatBack = { ...flat, s: flat.e, e: flat.s };
+  const hole = [{ x: 50, y: 0, d: 22 }];
+  ok([90, 180, 270].every((r) => !same(clip(0), clip(r))), 'a clip angle with its legs turned another way: another assembly mark');
+  ok(!same(flat, { p: 'PL10x150', s: [1150, 10, z - 150], e: [1150, 10, z + 150], r: 90 }), 'a 150 x 300 plate standing up or lying along the beam: two marks');
+  ok(!same({ ...flat, h: hole }, { ...flatBack, h: hole }), 'a plate with its hole at the other end: two marks');
+  // the same steel, however it was drawn: still one mark
+  ok(same(clip(0), clip(0)) && same(flat, flat) && same({ ...flat, h: hole }, { ...flat, h: hole }), 'the same part the same way: one mark');
+  ok(same(flat, flatBack) && same({ ...flat, h: hole }, { ...flatBack, h: [{ x: 250, y: 0, d: 22 }] }), 'a plate drawn from its other end: one mark');
+  ok([clip(0), clip(90), flat, { ...flat, h: hole }].every((o) => same(o, o, { twoBack: true })), 'the whole beam drawn from its other end: one mark');
+  ok([90, 180, 270].some((r) => same(clip(0), clip(r, true))), 'an equal-leg angle drawn from its other end: one mark');
+  const sq = { p: 'PL10x150', s: [1075, 10, z], e: [1225, 10, z], r: 90 }, sqUp = { ...sq, s: [1150, 10, z - 75], e: [1150, 10, z + 75] }, mid = [{ x: 75, y: 0, d: 22 }], off = [{ x: 40, y: 0, d: 22 }];
+  ok(same(sq, sqUp) && same({ ...sq, h: mid }, { ...sqUp, h: mid }) && !same({ ...sq, h: off }, { ...sqUp, h: off }), 'a square plate turned a quarter: one mark, unless its hole moves');
+  const bar = (p, r) => ({ type: 'beam', p, s: [1000, 100, z], e: [1300, 100, z], r });
+  ok(same(bar('HSS4X4X1/4', 0), bar('HSS4X4X1/4', 90)) && !same(bar('HSS6X4X1/4', 0), bar('HSS6X4X1/4', 90)) && same(bar('Pipe4STD', 0), bar('Pipe4STD', 37)), 'a square tube turned a quarter and a pipe turned at all: one mark; a 6 x 4 tube: two');
 }
 
 // ---------------------------------------------------------------------------
@@ -786,7 +886,7 @@ section('Drawing issue log: revisions, revision table, needs re-issue (D17)');
   m.change('Issue', (tx) => tx.addIssues(Is.planIssue(s1.sheets, m.state.issues, s1.sheets.map((x) => x.id), { date: '2026-10-13', note: 'Issued for approval' })));
   const s2 = setOf();
   const st1 = Is.sheetStatus(s2.sheets, m.state.issues);
-  ok(m.undoStack.length === steps + 1 && m.state.issues.length === 12 && [...st1.values()].every((x) => x.issued && x.rev === 'A' && !x.changed), 'Issue all: 12 sheets at rev A in one undo step, all current');
+  ok(m.undoStack.length === steps + 1 && m.state.issues.length === 13 && [...st1.values()].every((x) => x.issued && x.rev === 'A' && !x.changed), 'Issue all: 13 sheets at rev A in one undo step, all current');
   ok(s2.sheets.every((sh, i) => sh.hash === s1.sheets[i].hash), 'issuing (title block rev, revision table) does not itself change any content hash');
   const b1 = s2.sheets.find((x) => x.id === 'assembly:B1');
   const words = b1.items.filter((i) => i.k === 'text').map((i) => i.s);
@@ -874,6 +974,8 @@ section('Column base details: grout gap, stiffeners, shear lug, plate washers (D
   const Cl = await load('clash.js');
   ok(Cn.DG1_TABLE_2_3.length === 8 && Cn.dg1Row(19.05).washer === 2 * 25.4 && near(Cn.dg1Row(19.05).hole, (1 + 5 / 16) * 25.4) && Cn.dg1Row(20).rod === 0.875 * 25.4 && Cn.dg1Row(25.4).washerT === 0.375 * 25.4 && Cn.dg1Row(70) === null,
     'AISC DG1 Table 2.3: 3/4 in. rod → 1-5/16 hole, 2 in. washer; an M20 rod takes the 7/8 in. row; 1 in. → 3/8 thick; none past 2-1/2 in.');
+  const holes = [[0.75, 1 + 5 / 16], [0.875, 1 + 9 / 16], [1, 1 + 13 / 16], [1.25, 2 + 1 / 16], [1.5, 2 + 5 / 16], [1.75, 2.75], [2, 3.25], [2.5, 3.75]];
+  ok(holes.every(([d, h]) => near(Cn.dg1Row(d * 25.4).hole, h * 25.4)), 'AISC DG1 Table 2.3: the hole for every rod, 3-3/4 in. for a 2-1/2 in. rod');
   const m = sampleModel();
   const bp = m.state.connections.find((c) => c.type === 'baseplate');
   const before = build(m.state);
@@ -951,6 +1053,13 @@ section('Bolted splices with cover plates, beam and column (D21)');
   const col = b.parts.filter((x) => x.conn === ids.sc);
   ok(col.length === 4 && near(b.byId.get(ids.c1).length + b.byId.get(ids.c2).length, 7000 - P.jointGap, 0.01) && col.every((x) => Math.abs(x.frame.x[2]) > 0.999), 'column splice: 4 vertical plates, the two lifts 10 apart');
   ok(b.problems.some((x) => x.ref === ids.sx && x.hard), 'a splice between different sizes is refused (W16x26 to W12x50)');
+  const webPitchX = (v, cols) => {   // the beam splice's pitch warnings with the web bolt columns v apart (the model itself is left as it was)
+    const st = structuredClone(m.state);
+    Object.assign(st.connections.find((c) => c.id === ids.s).params, { webPitchX: v, webCols: cols });
+    return build(st).problems.filter((x) => x.ref === ids.s && /pitch/i.test(x.text)).map((x) => x.text);
+  };
+  ok(webPitchX(40, 2).length === 1 && /40 mm.*48\.4 mm/.test(webPitchX(40, 2)[0]), 'web bolt columns 40 apart: under 2.2 x the 22 hole = 48.4, warned', webPitchX(40, 2).join(' | '));
+  ok(!webPitchX(50, 2).length && !webPitchX(40, 1).length, 'columns 50 apart, or one column only: no warning');
   const mk = Mk.markParts(b);
   ok(pl.every((x) => mk.asmOf.get(x.id) === ids.a), 'the plates ship with the first piece (its assembly)');
   const cl = Cl.clashCheck(m.state, b).clashes.filter((c) => [c.a.id, c.b.id].some((r) => [ids.s, ids.sc, ids.a, ids.b, ids.c1, ids.c2].includes(r)));
@@ -1019,6 +1128,15 @@ section('Brace gussets: angles and flats bolted, tubes slotted (D22)');
   ok(Cl.clashCheck(A.mm.state, A.b).clashes.length === 0, 'no clashes');
   const nc = Nc.readNc1(Nc.writeNc1(ab, { order: 'T', mark: 'a1', count: 1 }));
   const bo = nc.blocks.filter((x) => x.type === 'BO').flatMap((x) => x.rows);
+  {   // FX: header lines are positional. A blank line is an empty field (drawing or phase left empty), never dropped.
+    const L = Nc.writeNc1(ab, { order: 'T', mark: 'a1', count: 1 }).split('\r\n');
+    const at = L.findIndex((l) => l === 'ST') + (L[1].startsWith('**') ? 3 : 2);   // the drawing line
+    const blanked = L.slice(); blanked[at] = '';
+    const rb = Nc.readNc1(blanked.join('\r\n')).header;
+    ok(rb.drawing === '' && rb.piece === nc.header.piece && rb.code === nc.header.code && rb.quantity === nc.header.quantity && near(rb.length, nc.header.length, 1e-9)
+      && rb.profile === nc.header.profile && near(rb.kgPerM, nc.header.kgPerM, 1e-9), 'NC read: an empty header line is an empty field; the fields after it keep their places');
+    ok(Nc.readNc1('\r\n' + L.join('\r\n')).header.code === nc.header.code && Nc.readNc1(L.join('\n')).blocks.at(-1).type === 'EN', 'NC read: a leading blank line and LF line ends still read');
+  }
   ok(bo.length === 3 && bo.every((r) => r.face === 'u' && near(r.nums[1], L4.b / 2, 0.01)), 'NC: the angle\'s holes on DSTV face u (its leg along v), y = 50.8 from the heel');
   const A90 = mk('L4X4X3/8', 90);
   ok(A90.b.byId.get(A90.ids.b).holes.every((h) => h.face === 'bottom') && !A90.b.problems.some((x) => x.hard), 'rotation 90: the other leg (along u) is bolted');
@@ -1067,6 +1185,35 @@ section('Hidden lines on drawings (D12)');
   }
 
 // ---------------------------------------------------------------------------
+section('Marks on crowded plans: clear of the steel and of each other, with a leader where there is no room');
+{
+  const { textWidth } = await load('pdf.js');
+  const plan = (add) => {
+    const m = new Md.Model(Md.starterState('Crowded')); m.change('Add', add);
+    const b = build(m.state), k = Mk.markParts(b); k.footingMark = Mk.markFootings(m.state.footings);
+    return { b, k, sh: Dw.drawingSet(m.state, b, k, { date: '2026-10-13' }).sheets.find((x) => x.kind === 'plan') };
+  };
+  const marksOf = (sh) => sh.items.filter((i) => i.k === 'text' && / (W8x13|HSS4x4x1\/4)$/.test(i.s));
+  const boxOf = (i) => { const w = textWidth(i.s, i.h), x0 = i.align === 'center' ? i.x - w / 2 : i.align === 'right' ? i.x - w : i.x; return { x0, x1: x0 + w, y0: i.y, y1: i.y + 0.72 * i.h }; };
+  const overlaps = (list) => { const q = list.filter((i) => !i.rot).map(boxOf); let n = 0; for (let i = 0; i < q.length; i++) for (let j = i + 1; j < q.length; j++) if (q[i].x0 < q[j].x1 && q[j].x0 < q[i].x1 && q[i].y0 < q[j].y1 && q[j].y0 < q[i].y1) n++; return n; };
+  // the edges of beams along x are level lines: one between a level mark's foot and head cuts it
+  const cut = (sh) => marksOf(sh).map(boxOf).filter((b) => sh.items.some((i) => i.k === 'path' && i.pts.some((p, j) => { const q = i.pts[(j + 1) % i.pts.length]; return Math.abs(p[1] - q[1]) < 1e-6 && p[1] > b.y0 && p[1] < b.y1 && Math.min(p[0], q[0]) < b.x1 && Math.max(p[0], q[0]) > b.x0; }))).length;
+  const dots = (sh) => sh.items.filter((i) => i.k === 'circle' && i.fill);
+  const row = (n, step, L) => (tx) => { for (let i = 0; i < n; i++) tx.addMember({ type: 'beam', profile: 'W8x13', start: [500, 600 + i * step, 4000], end: [500 + L + i, 600 + i * step, 4000] }); };
+  const a = plan(row(10, 260, 1800)).sh;
+  ok(marksOf(a).length === 10 && overlaps(marksOf(a)) === 0 && cut(a) === 0 && dots(a).length === 0, 'beams 260 apart at ' + a.scale + ': each mark fits between its beam and the next, no edge through it, no leader');
+  const r = plan(row(14, 120, 1000)), c = r.sh, n = Number(c.scale.slice(2));
+  ok(marksOf(c).length === 14 && new Set(marksOf(c).map((i) => i.s)).size === 14 && overlaps(marksOf(c)) === 0 && cut(c) === 0, 'beams 120 apart: 14 marks, none on another or on an edge');
+  const lead = dots(c).map((d) => ({ d, line: c.items.find((i) => i.k === 'path' && i.pts.length === 2 && i.pts[0][0] === d.c[0] && i.pts[0][1] === d.c[1]) }));
+  const ys = r.b.parts.map((p) => p.start[1]), y0 = Math.min(...dots(c).map((d) => d.c[1])), base = ys.map((y) => y / n);
+  ok(lead.length > 0 && lead.every((q) => q.line && Math.hypot(q.line.pts[1][0] - q.d.c[0], q.line.pts[1][1] - q.d.c[1]) <= 40 + 1e-6), lead.length + ' of them stand off with a leader, 40 mm at most');
+  ok(lead.every((q) => base.some((y) => base.some((z) => Math.abs((q.d.c[1] - y0) - (y - z)) < 1e-6))) && new Set(lead.map((q) => Math.round(q.d.c[1] * 1000))).size === lead.length, 'each leader starts on a beam of its own');
+  // two braces that cross: a leader never starts where it could mean either
+  const x = plan((tx) => { row(12, 120, 1000)(tx); tx.addMember({ type: 'brace', profile: 'HSS4x4x1/4', start: [500, 600, 4000], end: [1500, 1900, 4000] }); tx.addMember({ type: 'brace', profile: 'HSS4x4x1/4', start: [500, 1900, 4000], end: [1500, 600, 4000] }); }).sh;
+  ok(marksOf(x).length === 14 && overlaps(marksOf(x)) === 0, 'with two crossing braces on top: every mark still there, none on another');
+}
+
+// ---------------------------------------------------------------------------
 section('Anchor bolt plan with rod schedule (D18)');
 {
   const mkOf = (st) => { const b = build(st); const k = Mk.markParts(b); k.footingMark = Mk.markFootings(st.footings); return [b, k]; };
@@ -1080,6 +1227,23 @@ section('Anchor bolt plan with rod schedule (D18)');
   ok(sh.rods.plates.length === 7 && sh.rods.plates.slice(1).map((r) => r[0]).join() === 'A/1,A/2,A/3,B/1,B/2,B/3' && sh.rods.plates.slice(1).every((r) => r[2] === 'BP1' && r[4] === '4 R1' && r[5] === '+25'), 'base plate schedule: six grids, pattern BP1, 4 R1 each, top of plate +25');
   const words = sh.items.filter((i) => i.k === 'text').map((i) => i.s);
   ok(words.includes('350') && words.includes('300') && words.includes('BP1  1:10') || words.some((w) => /^BP1  1:\d+$/.test(w)), 'a typical BP1 detail with its rod spacing 350 × 300 dimensioned');
+  // diagonals to square the layout
+  const xs = m.state.grids.x.map((g) => g.at), ys = m.state.grids.y.map((g) => g.at), dg = Dw.anchorDiagonals(m.state.grids);
+  const want = xs.slice(1).flatMap((x, i) => ys.slice(1).map((y, j) => String(Math.round(Math.hypot(x - xs[i], y - ys[j])))));
+  const turned = sh.items.filter((i) => i.k === 'text' && i.rot && Math.abs(i.rot - Math.PI / 2) > 0.01);
+  ok(dg.bays.length === want.length && JSON.stringify(turned.map((i) => i.s).sort()) === JSON.stringify([...want].sort()), 'each bay has the length of its diagonals on one of them (' + want.join(', ') + ')');
+  const n = Number(sh.scale.slice(2)), slanted = sh.items.filter((i) => i.k === 'path' && i.pts.length === 2 && i.dash && Math.abs(i.pts[0][0] - i.pts[1][0]) > 5 && Math.abs(i.pts[0][1] - i.pts[1][1]) > 5);
+  ok(slanted.length === 2 * want.length && slanted.every((i) => dg.bays.some((q) => near(Math.hypot(i.pts[1][0] - i.pts[0][0], i.pts[1][1] - i.pts[0][1]) * n, q.d * 0.84, 0.5))), 'two lines per bay, to scale');
+  const D = Math.hypot(xs[xs.length - 1] - xs[0], ys[ys.length - 1] - ys[0]);
+  ok(dg.overall.from === 'A/1' && dg.overall.to === 'B/3' && near(dg.overall.d, D, 1e-9) && words.some((w) => w.includes('A/1 to B/3: ' + Math.round(D))), 'a note gives the diagonal from corner to corner, A/1 to B/3');
+  const shuffled = Dw.anchorDiagonals({ x: [{ label: '2', at: 4000 }, { label: '1', at: 0 }], y: [{ label: 'B', at: 3000 }, { label: 'A', at: 0 }] });
+  ok(shuffled.bays.length === 1 && shuffled.bays[0].d === 5000 && shuffled.overall.from === 'A/1' && shuffled.overall.d === 5000, 'grids in any order: a 4000 × 3000 bay measures 5000 across');
+  ok(Dw.anchorDiagonals({ x: [{ label: '1', at: 0 }], y: [{ label: 'A', at: 0 }, { label: 'B', at: 3000 }] }) === null, 'no bay without two grids each way');
+  const far = sampleModel();
+  far.change('Far', (tx) => tx.setGrids({ ...far.state.grids, x: [...far.state.grids.x, { label: '9', at: 400000 }] }));
+  const [fb, fk] = mkOf(far.state), fs9 = Dw.drawingSet(far.state, fb, fk, { date: '2026-10-13' }).sheets.find((x) => x.kind === 'anchor');
+  ok(!fs9.items.some((i) => i.k === 'text' && i.rot && Math.abs(i.rot - Math.PI / 2) > 0.01 && Math.abs(i.rot) > 0.01 && i.s === want[0]), 'bays too small on the paper leave their diagonals out, and the note stays');
+  ok(fs9.items.some((i) => i.k === 'text' && /Corner to corner, A\/1 to B\/9/.test(i.s)), 'the note reaches the last grid');
   // a second pattern, a column off the grid
   const col = m.state.connections.find((c) => c.type === 'baseplate');
   m.change('Rods', (tx) => tx.updateConnection(col.id, { sx: 250, rodD: 24 }));
@@ -1118,6 +1282,47 @@ section('Cut-list nesting into stock lengths with kerf (D24)');
   const T = N.cutListTables(r);
   ok(T.summary.length === 1 + 3 + 1 && T.summary[0][0] === 'Profile' && T.summary[T.summary.length - 1][0] === 'Total' && T.summary[T.summary.length - 1][3] === String(r.totals.bars), 'cut list tables: a summary row per profile and a total (bars to buy ' + r.totals.bars + ')');
   ok(T.bars.length === 1 + r.totals.bars && T.bars.slice(1).every((row) => /^(\S+ \d+)( \+ \S+ \d+)*$/.test(row[3])), 'one row per bar, its cuts as "mark length + …"');
+}
+
+// ---------------------------------------------------------------------------
+section('Cut list with shop splices (nest-splice.js)');
+{
+  const N = await load('nest.js'), Sp = await load('nest-splice.js');
+  const pc = (length, count, o = {}) => ({ mark: 'a' + length, profile: 'W8x13', material: 'A992', length, count, ...o });
+  const cut = (pieces, o = {}) => N.nestBars(pieces, { stock: [6000], kerf: 5, splice: { min: 1000 }, ...o });
+  const all = (r) => r.groups.flatMap((g) => g.bars.flatMap((b) => b.cuts));
+  // every piece is there in full, nothing shorter than the least, no bar overfilled
+  const sound = (r, pieces, min = 1000) => {
+    const want = pieces.reduce((t, p) => t + p.length * p.count, 0), got = all(r).reduce((t, c) => t + c.length, 0);
+    const by = new Map(); for (const c of all(r)) if (c.of) by.set(c.of, [...(by.get(c.of) || []), c]);
+    return near(want, got, 0.5) && all(r).every((c) => !c.of || c.length >= min) && r.groups.every((g) => g.bars.every((b) => b.cuts.reduce((t, c) => t + c.length, 0) + 5 * (b.cuts.length - 1) <= b.stock + 1e-6))
+      && [...by.values()].every((l) => { l.sort((p, q) => p.seg - q.seg); return l.length === l[0].segs && l.every((c, i) => c.seg === i + 1 && near(c.at, i ? l[i - 1].at + l[i - 1].length : 0)); });
+  };
+  const P5 = [pc(3900, 6)], plain = N.nestBars(P5, { stock: [6000], kerf: 5 }), sp = cut(P5);
+  ok(plain.totals.bars === 6 && plain.totals.splices === 0 && sp.totals.bars === 4 && sp.totals.splices === 2 && sound(sp, P5), 'six 3.9 m pieces: 6 bars of 6 m whole, 4 with two splices (' + sp.totals.bars + ', ' + sp.totals.splices + ')');
+  const long = [pc(8000, 1), pc(13000, 1)], l = cut(long), L = N.spliceList(l);
+  ok(l.groups[0].tooLong.length === 0 && L.find((r) => r.length === 8000).at.length === 1 && L.find((r) => r.length === 13000).at.length === 2 && sound(l, long), 'longer than a bar: 8 m in two, 13 m in three');
+  ok(cut([pc(18500, 1)]).groups[0].tooLong.join() === 'a18500', 'what does not fit in three bars is still listed as too long');
+  ok(cut([pc(8000, 1, { whole: true }), pc(4000, 6, { whole: true })]).totals.splices === 0 && cut([pc(8000, 1, { whole: true })]).groups[0].tooLong.length === 1, 'a piece to keep whole is never spliced');
+  const z = cut([pc(8000, 2, { zones: [[2500, 3000]] })]), zs = N.spliceList(z);
+  ok(zs.length === 1 && zs[0].count === 2 && zs[0].at[0] >= 2500 && zs[0].at[0] <= 3000, 'the splice stands where the piece allows it: ' + zs[0].at.join());
+  ok(cut([pc(8000, 1, { zones: [[500, 900]] })]).groups[0].tooLong.length === 1, 'and with no place for it, the piece is not cut');
+  const mix = [pc(5200, 7), pc(3100, 9), pc(2300, 11), pc(7400, 3), pc(1500, 4)], mx = cut(mix), whole = cut(mix.map((p) => (p.length > 6000 ? p : { ...p, whole: true })));
+  ok(sound(mx, mix) && mx.totals.bars <= whole.totals.bars, 'a mixed list: complete, and no more bars than with whole pieces (' + mx.totals.bars + ' against ' + whole.totals.bars + ')');
+  const T = N.cutListTables(l);
+  ok(T.splices.length === L.length + 2 && T.splices.at(-1)[3] === '3' && T.bars.some((r) => /a8000 \(1\/2\) /.test(r[3])) && N.cutListTables(plain).splices.length === 0, 'the tables: each piece says which it is, and the splices have their own');
+  // from a model: away from holes, copes and welded plates, of every part with the mark
+  const m = new Md.Model(Md.starterState('Splices'));
+  let b1;
+  m.change('set', (tx) => {
+    b1 = tx.addMember({ type: 'beam', profile: 'W12x26', start: [0, 0, 4000], end: [8000, 0, 4000] });
+    tx.addHole(b1, { face: 'web', x: 3000, y: 0, d: 20 });
+    tx.setAttach([tx.addMember({ type: 'plate', profile: 'PL10x80', start: [5000, 50, 3850], end: [5000, 50, 4150], position: 'middle', rotation: 90 })], b1, 5);
+  });
+  const b = build(m.state), mk = Mk.markParts(b), zn = Sp.spliceZones(b, [b1], 150);
+  ok(zn.length === 3 && near(zn[0][1], 2840) && near(zn[1][0], 3160) && zn[1][1] < 4850 && zn[1][1] > 4700 && zn[2][0] > 5150 && zn[2][0] < 5300, 'zones of a beam with a hole at 3000 and a plate at 5000', JSON.stringify(zn));
+  const from = N.piecesFromMarks(mk, b, { keep: 'w12* xx' }), no = N.piecesFromMarks(mk, b, { keep: 'W12' });
+  ok(from.length === 1 && from[0].whole === true && no[0].whole === false && !('zones' in N.piecesFromMarks(mk)[0]), 'never splice: by mark or profile, * for all that start so');
 }
 
 // ---------------------------------------------------------------------------
@@ -1742,12 +1947,58 @@ section('UK sections and unequal angles (0.9 SU.1192)');
 }
 
 // ---------------------------------------------------------------------------
+section('Field connection details (field-details.js, solidview.js)');
+{
+  const Sv = await load('solidview.js'), Fd = await load('field-details.js');
+  // a 100 cube with a 40 cube in front of it and one behind, seen from the front
+  const cube = (c, h) => { const r = (z) => [[c[0] - h, c[1] - h, z], [c[0] + h, c[1] - h, z], [c[0] + h, c[1] + h, z], [c[0] - h, c[1] + h, z]]; return Sv.extrude([r(c[2] - h)], [r(c[2] + h)]); };
+  const front = { o: [0, 0, 0], R: [1, 0, 0], U: [0, 1, 0], N: [0, 0, 1], win: [-200, 200, -200, 200] };
+  const total = (l) => l.reduce((t, [a, b]) => t + Math.hypot(b[0] - a[0], b[1] - a[1]), 0);
+  const big = cube([0, 0, 0], 50), per = (solids, o = {}) => Sv.viewOf(solids, { ...front, ...o });
+  ok(near(total(per([big]).lines), 400, 0.5), 'a cube seen square on: its four front edges, not the ones behind');
+  ok(near(total(per([big, cube([0, 0, 80], 20)]).lines), 560, 0.5) && near(total(per([big, cube([0, 0, -80], 20)]).lines), 400, 0.5), 'a small one in front adds its edges, one behind adds nothing');
+  ok(near(total(per([big, cube([50, 0, 80], 20)]).lines), 400 + 160 - 40, 1), 'and one over the edge hides the 40 mm it covers');
+  const sec = per([big, cube([0, 0, 80], 20)], { near: 0 });
+  ok(near(total(sec.cut), 400, 0.5) && sec.lines.flat().every((p) => Math.abs(p[0]) > 49 || Math.abs(p[1]) > 49), 'cut through the middle: the section, and nothing of what stood in front');
+  // every kind of connection, in one model
+  const m = new Md.Model(Md.starterState('Field'));
+  m.change('set', (tx) => {
+    const col = (x, y) => tx.addMember({ type: 'column', profile: 'W12x50', start: [x, y, 0], end: [x, y, 8000] });
+    const c = [col(0, 0), col(6000, 0), col(12000, 0), col(0, 6000), col(6000, 6000)];
+    const bm = (a, b, z, p = 'W16x26') => tx.addMember({ type: 'beam', profile: p, start: [...a, z], end: [...b, z], position: 'top' });
+    const b1 = bm([0, 0], [6000, 0], 4000), b2 = bm([6000, 0], [12000, 0], 4000), b3 = bm([0, 0], [0, 6000], 4000, 'W12x26'), b4 = bm([0, 6000], [6000, 6000], 4000);
+    for (const [b, e, cc] of [[b1, 'start', c[0]], [b1, 'end', c[1]], [b2, 'start', c[1]], [b2, 'end', c[2]]]) tx.addConnection({ type: 'sheartab', beam: b, end: e, column: cc });
+    for (const [b, e, cc] of [[b3, 'start', c[0]], [b3, 'end', c[3]], [b4, 'start', c[3]], [b4, 'end', c[4]]]) tx.addConnection({ type: 'endplate', beam: b, end: e, column: cc });
+    const s1 = bm([0, 9000], [4000, 9000], 4000), s2 = bm([4000, 9000], [9000, 9000], 4000); tx.addConnection({ type: 'splice', a: s1, aEnd: 'end', b: s2 });
+    const h = tx.addMember({ type: 'brace', profile: 'HSS4x4x1/4', start: [6000, 0, 0], end: [12000, 0, 4000] }), l = tx.addMember({ type: 'brace', profile: 'L4x4x1/4', start: [6000, 0, 4000], end: [12000, 0, 8000] });
+    tx.addConnection({ type: 'gusset', brace: h, end: 'start', support: c[1] }); tx.addConnection({ type: 'gusset', brace: h, end: 'end', support: c[2] }); tx.addConnection({ type: 'gusset', brace: l, end: 'start', support: c[1] });
+    const r1 = tx.addMember({ type: 'beam', profile: 'W16x26', start: [0, 12000, 5000], end: [5000, 12000, 6500], position: 'middle' }), r2 = tx.addMember({ type: 'beam', profile: 'W16x26', start: [5000, 12000, 6500], end: [10000, 12000, 5000], position: 'middle' });
+    tx.addConnection({ type: 'mitre', a: r1, aEnd: 'end', b: r2, bEnd: 'start' });
+  });
+  const b = build(m.state), mk = Mk.markParts(b), types = Fd.fieldTypes(m.state, b, mk);
+  ok(types.map((g) => g.type + g.count).join() === 'endplate2,endplate2,sheartab2,sheartab2,splice1,mitre1,gusset1,gusset1,gusset1' || types.reduce((n, g) => n + g.count, 0) === m.state.connections.length, 'each connection is in one type: ' + types.map((g) => g.type + ' ' + g.count).join(', '));
+  ok(types.filter((g) => g.type === 'endplate').length === 2, 'the same end plate on a column flange and on a web are two details');
+  ok(types.filter((g) => g.fieldWelds.length).length === 2 && types.filter((g) => g.fieldWelds.length).every((g) => g.type === 'gusset'), 'only the tubes slotted over a gusset are welded on site');
+  ok(types.every((g) => [g.main, g.side].filter(Boolean).every((v) => { const x = [v.R[1] * v.U[2] - v.R[2] * v.U[1], v.R[2] * v.U[0] - v.R[0] * v.U[2], v.R[0] * v.U[1] - v.R[1] * v.U[0]]; return x.every((q, i) => near(q, v.N[i], 1e-6)); })), 'every view is right-handed: no detail is drawn mirrored');
+  // the same frame turned in plan gives the same details
+  const turned = (a) => { const q = new Md.Model(Md.starterState('Turn')), c = Math.cos(a), s = Math.sin(a), P = (x, y, z) => [c * x - s * y, s * x + c * y, z]; q.change('set', (tx) => { const rot = a * 180 / Math.PI, k1 = tx.addMember({ type: 'column', profile: 'W12x50', start: P(0, 0, 0), end: P(0, 0, 6000), rotation: rot }), k2 = tx.addMember({ type: 'column', profile: 'W12x50', start: P(6000, 0, 0), end: P(6000, 0, 6000), rotation: rot }), e = tx.addMember({ type: 'beam', profile: 'W16x26', start: P(0, 0, 4000), end: P(6000, 0, 4000), position: 'top' }); tx.addConnection({ type: 'endplate', beam: e, end: 'start', column: k1 }); tx.addConnection({ type: 'endplate', beam: e, end: 'end', column: k2 }); }); return Fd.fieldTypes(q.state, build(q.state), Mk.markParts(build(q.state))); };
+  ok([0, Math.PI / 2, 0.5].every((a) => { const g = turned(a); return g.length === 1 && g[0].count === 2; }), 'the two ends of a beam share a detail, whichever way the frame faces');
+  const sets = Object.fromEntries(['A4', 'A3', 'A1'].map((paper) => [paper, Dw.drawingSet(m.state, b, mk, { date: '2026-12-17', paper }).sheets.filter((x) => x.kind === 'field')]));
+  ok(sets.A4.length === 9 && sets.A3.length === 3 && sets.A1.length === 1 && sets.A3.every((x) => x.number.startsWith('GA-')), 'nine details: nine A4 sheets, three A3, one A1', Object.values(sets).map((x) => x.length).join());
+  const txt = sets.A1[0].items.filter((i) => i.k === 'text').map((i) => i.s);
+  ok(['D1', 'D9', 'Section', '8 x bolt Ø20 x 60 A325', '36 x bolt Ø20 x 55 A325'].every((q) => txt.includes(q)) && txt.filter((q) => q.startsWith('Site weld: 6 mm')).length === 2, 'numbers, sections, bolts and site welds are written');
+  ok(sets.A1[0].dims.filter((d) => d.view === 'field' && d.value === 75).length >= 10, 'the bolts\' pitch is dimensioned');
+  const none = new Md.Model(Md.starterState('None')); none.change('b', (tx) => tx.addMember({ type: 'beam', profile: 'W16x26', start: [0, 0, 4000], end: [6000, 0, 4000] }));
+  ok(Dw.drawingSet(none.state, build(none.state), Mk.markParts(build(none.state)), {}).sheets.every((x) => x.kind !== 'field'), 'no connections, no sheet');
+}
+
+// ---------------------------------------------------------------------------
 section('General-arrangement and assembly drawings');
 {
   const set = Dw.drawingSet(sample.state, built, marks, { date: '2026-10-10' });
   const sh = (t) => set.sheets.find((x) => x.title === t);
-  ok(set.sheets.length === 12 && set.sheets.every((x) => x.w === 420 && x.h === 297), '12 A3 sheets: 2 plans, 5 elevations, the anchor bolt plan, 4 assemblies (' + set.sheets.map((x) => x.number).join(' ') + ')');
-  ok(set.sheets.map((x) => x.title).join('|') === 'Plan at Level 1|Plan at Level 2|Elevation on grid A|Elevation on grid B|Elevation on grid 1|Elevation on grid 2|Elevation on grid 3|Anchor bolt plan|' + marks.assemblies.map((a) => 'Assembly ' + a.mark).join('|'), 'sheet order: plans by level, elevations on lettered then numbered grids, the anchor bolt plan, then one per assembly mark');
+  ok(set.sheets.length === 13 && set.sheets.every((x) => x.w === 420 && x.h === 297), '13 A3 sheets: 2 plans, 5 elevations, the anchor bolt plan, the field connections, 4 assemblies (' + set.sheets.map((x) => x.number).join(' ') + ')');
+  ok(set.sheets.map((x) => x.title).join('|') === 'Plan at Level 1|Plan at Level 2|Elevation on grid A|Elevation on grid B|Elevation on grid 1|Elevation on grid 2|Elevation on grid 3|Anchor bolt plan|Field connections|' + marks.assemblies.map((a) => 'Assembly ' + a.mark).join('|'), 'sheet order: plans by level, elevations on lettered then numbered grids, the anchor bolt plan, the field connections, then one per assembly mark');
   ok(Dw.SCALES.includes(sh('Plan at Level 2').scale.replace('1:', '') * 1) && sh('Plan at Level 2').scale === '1:50' && sh('Plan at Level 1').scale === '1:100', 'plan scales from the standard list: Level 2 1:50, Level 1 (with the pier footing at x 16 m) 1:100');
   const p2 = sh('Plan at Level 2');
   const lab = (x, t) => x.labels.filter((l) => l === t).length;
@@ -1776,6 +2027,8 @@ section('General-arrangement and assembly drawings');
   const holesB1 = B1.items.filter((i) => i.k === 'circle' && Math.abs(i.r - ep.hole / 2 / 10) < 1e-6).length;
   ok(holesB1 === 2 * ep.rows * 2, 'B1: ' + 2 * ep.rows * 2 + ' plate holes drawn as Ø' + ep.hole + ' circles in the two end views at 1:10 (' + holesB1 + ')');
   ok(B1.asm.subs.length === 2 && B1.asm.bolts.length === 2 * ep.rows * 2, 'B1 assembly: 2 end plates, ' + 2 * ep.rows * 2 + ' loose bolts');
+  const Rp = await load('report.js'), area = [B1.asm.main, ...B1.asm.subs].reduce((q, x) => q + Rp.paintArea(x), 0), words = B1.items.filter((i) => i.k === 'text').map((i) => i.s);
+  ok(words.includes('Paint m²') && words.includes(area.toFixed(2)) && area > 5 && area < 15, 'B1 part list: the surface to paint, ' + area.toFixed(2) + ' m² in all');
   const bp = Cn.BASEPLATE_DEFAULTS, C1 = sh('Assembly ' + marks.assemblies.find((a) => a.main === 'c1').mark);
   const cf = C1.dims.filter((d) => d.view === 'front' && d.dir === 'h').map((d) => d.value);
   ok(cf[cf.length - 1] === 4000 && cf[0] === bp.tp && near(cf.slice(0, -1).reduce((a, b) => a + b, 0), 4000, 2), 'column assembly: base plate ' + bp.tp + ', chain to the flange holes, overall 4000 = column 3975 + plate (' + cf.join(' ') + ')');
@@ -1796,10 +2049,10 @@ section('General-arrangement and assembly drawings');
   const info = tool('pdfinfo', pf);
   if (info === null) console.log('  (poppler not installed: drawing PDF checks skipped)');
   else {
-    ok(/Pages:\s+12/.test(info) && /Page size:\s+1190\.55 x 841\.89 pts/.test(info), 'pdfinfo: 12 A3 landscape pages');
+    ok(/Pages:\s+13/.test(info) && /Page size:\s+1190\.55 x 841\.89 pts/.test(info), 'pdfinfo: 13 A3 landscape pages');
     const page = (n) => tool('pdftotext', pf, ['-layout', '-f', String(n), '-l', String(n)]);
     const t2 = page(2), t3 = page(3), t10 = page(set.sheets.findIndex((x) => x.title === 'Assembly B1') + 1);
-    for (const w of ['Plan at Level 2', '1:50', 'B1 W16x26', 'C2 W12x50', '12000', '7000', 'GA-02', '2 of 12', set.ref]) ok(t2.includes(w), 'page 2 text has "' + w + '"');
+    for (const w of ['Plan at Level 2', '1:50', 'B1 W16x26', 'C2 W12x50', '12000', '7000', 'GA-02', '2 of 13', set.ref]) ok(t2.includes(w), 'page 2 text has "' + w + '"');
     for (const w of ['Elevation on grid A', 'Level 2', '+4000', 'B1 W16x26']) ok(t3.includes(w), 'page 3 text has "' + w + '"');
     for (const w of ['Assembly B1', 'Part list', 'PL20x180', 'W16x26', '5690', '16 x bolt Ø20 x 70 A325', 'fillet weld', '4 off']) ok(t10.includes(w), 'assembly page text has "' + w + '"');
     // poppler renders every page with ink on it
@@ -1807,7 +2060,7 @@ section('General-arrangement and assembly drawings');
     try { execFileSync('pdftoppm', ['-gray', '-r', '20', pf, ppm]); } catch { /* checked below */ }
     const pgms = fs.readdirSync(OUT).filter((f) => f.startsWith('pg') && f.endsWith('.pgm'));
     const inked = pgms.filter((f) => { const b = fs.readFileSync(path.join(OUT, f)); let dark = 0; for (let i = b.length - 230 * 165; i < b.length; i++) if (b[i] < 128) dark++; return dark > 300; });
-    ok(pgms.length === 12 && inked.length === 12, 'pdftoppm renders 12 pages, each with drawing on it (' + inked.length + ')');
+    ok(pgms.length === 13 && inked.length === 13, 'pdftoppm renders 13 pages, each with drawing on it (' + inked.length + ')');
   }
 }
 
@@ -1828,7 +2081,7 @@ section('Sheet sizes: A4–A1, ANSI B–D (D3)');
     const p = Pa.paperOf(key);
     const set = Dw.drawingSet(sample.state, built, mk, { date: '2026-10-13', paper: key });
     sets[key] = set;
-    ok(set.paper === key && set.sheets.length === 12 && set.sheets.every((sh) => sh.w === p.w && sh.h === p.h && sh.paper === key), key + ': 12 sheets, each ' + Math.round(p.w * 10) / 10 + ' × ' + Math.round(p.h * 10) / 10 + ' mm');
+    ok(set.paper === key && set.sheets.length === 13 && set.sheets.every((sh) => sh.w === p.w && sh.h === p.h && sh.paper === key), key + ': 13 sheets, each ' + Math.round(p.w * 10) / 10 + ' × ' + Math.round(p.h * 10) / 10 + ' mm');
     ok(set.sheets.every(inside), key + ': every line, circle and word inside the sheet frame');
     ok(set.sheets.every((sh) => clashes(sh) === 0), key + ': no two words overlap on any sheet', set.sheets.map(clashes).join(','));
     ok(set.sheets.every((sh) => sh.scale.split(' / ').every((x) => Dw.SCALES.includes(Number(x.replace('1:', ''))))), key + ': every scale from the standard list');
@@ -1847,7 +2100,30 @@ section('Sheet sizes: A4–A1, ANSI B–D (D3)');
     const info = tool('pdfinfo', f);
     if (info === null) { console.log('  (pdfinfo not installed: page size check skipped)'); continue; }
     const want = key === 'A4' ? '841.89 x 595.276' : '2448 x 1584';
-    ok(/Pages:\s+13/.test(info) && new RegExp('Page size:\\s+' + want.replace(/\./g, '\\.')).test(info), key + ' PDF: 13 pages of ' + want + ' pt (pdfinfo)', (info.match(/Page size:.*$/m) || [''])[0]);
+    ok(/Pages:\s+14/.test(info) && new RegExp('Page size:\\s+' + want.replace(/\./g, '\\.')).test(info), key + ' PDF: 14 pages of ' + want + ' pt (pdfinfo)', (info.match(/Page size:.*$/m) || [''])[0]);
+  }
+}
+
+// ---------------------------------------------------------------------------
+section('Assembly drawings: the notes stay clear of the title block');
+{
+  const { textWidth } = await load('pdf.js');
+  const m = new Md.Model(Md.starterState('Notes'));
+  let col;
+  m.change('set', (tx) => {
+    col = tx.addMember({ type: 'column', profile: 'W14x68', start: [0, 9000, 0], end: [0, 9000, 8946] });
+    const ids = [];
+    for (let i = 0; i < 14; i++) { const z = (i < 7 ? 3200 : 8000) + (i % 7) * 60; ids.push(tx.addMember({ type: 'plate', profile: 'PL' + (8 + i) + 'x100', start: [60, 9000, z], end: [160 + i, 9000, z], position: 'middle' })); }
+    tx.setAttach(ids, col, 5);
+  });
+  const b = build(m.state), mk = Mk.markParts(b), sheet = (paper) => Dw.drawingSet(m.state, b, mk, { date: '2026-12-17', paper }).sheets.find((x) => x.id === 'assembly:' + mk.asmMark.get(col));
+  for (const paper of ['A3', 'A1']) {
+    const as = sheet(paper), notes = as.items.filter((i) => i.k === 'text' && i.h === 2.1), W = as.w;
+    ok(notes.length >= 15 && notes.every((i) => i.y >= 52.5 || i.x + textWidth(i.s, i.h) < W - 170), paper + ': the ' + notes.length + ' notes of a column with 14 plates stay clear of the title block');
+    const xs = [...new Set(notes.map((i) => i.x))].sort((p, q) => p - q);
+    ok(xs.every((x, i) => i === xs.length - 1 || notes.filter((n) => n.x === x).every((n) => x + textWidth(n.s, n.h) < xs[i + 1])), paper + ': ' + xs.length + ' column(s), none printed over the next');
+    const parts = as.items.filter((i) => i.k === 'text' && i.h === 2.2 && i.y < Math.max(...notes.map((n) => n.y)) + 2 && i.x < xs[0]);
+    ok(parts.every((i) => i.align === 'right' ? i.x < xs[0] : i.x + textWidth(i.s, i.h, i.bold) < xs[0]), paper + ': and none over the part list');
   }
 }
 
@@ -1875,8 +2151,23 @@ section('Drawings as DWG and DXF (D4)');
   if (!hasPy) console.log('  (ezdxf not in tools/detailcraft-test/venv: DXF read-back by ezdxf skipped — pip install -r tools/detailcraft-test/requirements.txt)');
   const dump = (f, extra = []) => JSON.parse(execFileSync(PY, [CHK, f, ...extra], { encoding: 'utf8', maxBuffer: 1 << 28 }));
   // pens → layers
-  const pens = O.layersOf(set.sheets[8]).map((l) => l.name + ':' + l.w + ':' + l.lt).sort().join(' ');
+  const pens = O.layersOf(set.sheets.find((x) => x.kind === 'assembly')).map((l) => l.name + ':' + l.w + ':' + l.lt).sort().join(' ');
   ok(/DC-CENTER:13:DC_CENTER/.test(pens) && /DC-HIDDEN:18:DC_HIDDEN/.test(pens) && /DC-OUTLINE:35:CONTINUOUS/.test(pens) && /DC-THICK:50:CONTINUOUS/.test(pens) && /DC-TEXT/.test(pens), 'each pen is a layer with its lineweight and linetype (' + pens + ')');
+  // the other set of layer names: the same file but for the names
+  const allPens = new Map(sheets.flatMap((sh) => O.layersOf(sh)).map((l) => [l.name, l])), ncs = [...allPens.keys()].map((p) => O.layerName(p, 'ncs'));
+  ok(O.LAYER_SETS.join() === 'dc,ncs' && new Set(ncs).size === allPens.size && ncs.every((n) => /^S-[A-Z]{4}(-[A-Z0-9-]+)?$/.test(n)), 'NCS names: one layer per pen, discipline S and four-letter groups (' + ncs.sort().join(' ') + ')');
+  ok(O.layerName('DC-DASH-3-1P5', 'ncs') === 'S-ANNO-DASH-3-1P5' && O.layerName('DC-TEXT') === 'DC-TEXT', 'a pen without a name of its own keeps its dashes in it; no set given = the pens\' names');
+  const bare = (m) => JSON.stringify(m).replace(/"layer":"[^"]*"/g, '"layer":""'), names = (m) => new Set(m.blocks.flatMap((b) => b.entities.map((e) => e.layer)));
+  ok(sheets.every((sh) => {
+    const a = O.sheetModel(sh, { title: 't' }), b = O.sheetModel(sh, { title: 't', layers: 'ncs' }), have = new Set(b.tables.layers.map((l) => l.name));
+    return bare(a.blocks) === bare(b.blocks) && [...names(b)].every((n) => have.has(n) && n.startsWith('S-'))
+      && JSON.stringify(a.tables.layers.map((l) => [l.linetype, l.lineweight])) === JSON.stringify(b.tables.layers.map((l) => [l.linetype, l.lineweight]));
+  }), 'DWG: every sheet has the same lines, weights and linetypes under the NCS names, and every layer used is in the table');
+  ok(sheets.every((sh) => {
+    const a = O.sheetDxf(sh).text.split('\r\n'), b = O.sheetDxf(sh, { layers: 'ncs' }).text.split('\r\n');
+    const to = new Map(O.layersOf(sh).map((l) => [l.name, O.layerName(l.name, 'ncs')]));
+    return a.length === b.length && a.every((v, i) => v === b[i] || to.get(v) === b[i] || a[i - 1].trim() === '3') && !b.some((v, i) => b[i - 1]?.trim() === '8' && v.startsWith('DC-'));
+  }), 'DXF: only the layer names differ');
   // DXF R12, every sheet, read by ezdxf
   let dxfOk = 0, txtOk = 0, ltOk = 0, extOk = 0, audit = 0;
   for (const sh of sheets) {
@@ -1949,9 +2240,9 @@ section('IFC import (cc-ifc)');
   const { state: st, report: rp } = await importIfc(W, api, new TextEncoder().encode(txt));
   const nHoles = built.parts.reduce((s2, p) => s2 + p.holes.length + p.cuts.length, 0);
   // 0.9 RC.1: the footings' bars come back too, as loose bars (rc-detail.js; tools/rc/test.mjs checks them bar by bar)
-  ok(JSON.stringify(rp.converted) === JSON.stringify({ IfcReinforcingBar: 132, IfcBeam: 4, IfcColumn: 6, IfcMember: 1, IfcPlate: 14, IfcOpeningElement: nHoles, IfcMechanicalFastener: 88 }), 'own export: 132 bars (as loose bars, 0.9 RC.1), 4 beams, 6 columns, 1 member, 14 plates, ' + nHoles + ' openings (holes) and 88 fasteners (bolts) brought in (D11)', JSON.stringify(rp.converted));
+  ok(JSON.stringify(rp.converted) === JSON.stringify({ IfcReinforcingBar: 132, IfcBeam: 4, IfcColumn: 6, IfcMember: 1, IfcPlate: 14, IfcElementAssembly: 10, IfcOpeningElement: nHoles, IfcMechanicalFastener: 88 }), 'own export: 132 bars (as loose bars, 0.9 RC.1), 4 beams, 6 columns, 1 member, 14 plates, 10 assemblies (FX.852: kept together), ' + nHoles + ' openings (holes) and 88 fasteners (bolts) brought in (D11)', JSON.stringify(rp.converted));
   const nc = Object.fromEntries(rp.notConverted.map((r) => [r.cls, r.n]));
-  ok(!nc.IfcReinforcingBar && nc.IfcFooting === 7 && nc.IfcElementAssembly === 10 && rp.notConverted.length === 2 && st.rc?.loose.length === 132, 'own export: the rest counted by class with a reason (7 footings, 10 assemblies); the 132 bars kept as loose bars (0.9 RC.1)');
+  ok(!nc.IfcReinforcingBar && nc.IfcFooting === 7 && rp.notConverted.length === 1 && st.rc?.loose.length === 132, 'own export: the rest counted by class with a reason (7 footings); the 132 bars kept as loose bars (0.9 RC.1)');
   ok(JSON.stringify(st.levels) === JSON.stringify(sample.state.levels) && JSON.stringify(st.grids) === JSON.stringify(sample.state.grids), 'own export: levels and grids identical');
   const b2 = build(st);
   let same = 0;
@@ -1991,11 +2282,12 @@ section('IFC import (cc-ifc)');
     const { state: s2, report: r2 } = await importIfc(W, api, fs.readFileSync(path.join(FX, f)));
     const tag = f + ': ';
     ok(r2.schema === (f.includes('2x3') ? 'IFC2X3' : 'IFC4') && near(r2.toMm, f.includes('feet') ? 304.8 : 1, 1e-9), tag + r2.schema + ', ' + r2.unit + ' (× ' + r2.toMm + ' to mm)');
-    ok(JSON.stringify(r2.converted) === JSON.stringify({ IfcBeam: 4, IfcColumn: 2, IfcMember: 2, IfcPlate: 1, IfcOpeningElement: 2, IfcMechanicalFastener: 1 }), tag + 'brought in 4 beams, 2 columns, 2 members, a plate, 2 holes and a bolt', JSON.stringify(r2.converted));
+    ok(JSON.stringify(r2.converted) === JSON.stringify({ IfcBeam: 5, IfcColumn: 2, IfcMember: 2, IfcPlate: 1, IfcOpeningElement: 2, IfcMechanicalFastener: 1 }), tag + 'brought in 5 beams (Manafe3: with the round bar, 4 before), 2 columns, 2 members, a plate, 2 holes and a bolt', JSON.stringify(r2.converted));
     const why = (cls) => r2.notConverted.filter((r) => r.cls === cls).map((r) => r.n + ' ' + r.why).join('; ');
-    ok(/1 its profile is an IfcCircleProfileDef/.test(why('IfcBeam')) && why('IfcWall').startsWith('1 ') && why('IfcSlab').startsWith('1 ') && r2.notConverted.length === 3, tag + 'reported, not dropped: round bar, wall, slab');
+    ok(why('IfcWall').startsWith('1 ') && why('IfcSlab').startsWith('1 ') && r2.notConverted.length === 2 && r2.items.length === 2, tag + 'reported, not dropped: wall, slab');
+    { const rd = s2.members.find((x) => x.name === 'Round bar'); ok(rd?.profile === 'RD30' && near(G.dist(rd.start, rd.end), 6000, 0.01), tag + 'Manafe3: the round bar comes in as RD30, 6000 long (not converted before)', JSON.stringify(rd)); }
     ok(s2.members.some((x) => x.profile === 'UEA150x90x10.0') && !s2.profiles.some((p) => p.name === 'L150x90x10'), tag + 'the 150 × 90 × 10 angle is now the catalog UEA (0.9 SU.1192)');
-    ok(r2.warnings.some((w) => /1 member had clipped ends/.test(w)), tag + 'the clipped beam is said in the report');
+    ok(!r2.warnings.some((w) => /clipped ends/.test(w)), tag + 'Manafe3: the square cut of B-2 is kept, so no clipping is reported as left out');
     ok(JSON.stringify(s2.levels) === JSON.stringify([{ name: 'Ground', z: 0 }, { name: 'First', z: 3600 }]), tag + 'storeys → levels Ground 0, First 3600');
     ok(JSON.stringify(s2.grids) === JSON.stringify({ x: [{ label: '1', at: 1000 }, { label: '2', at: 7000 }], y: [{ label: 'A', at: 2000 }, { label: 'B', at: 7000 }] }), tag + 'grid axes → grids 1, 2 at x 1000, 7000; A, B at y 2000, 7000 (building placed at 1000, 2000)');
     const m = (nm) => s2.members.find((x) => x.name === nm);
@@ -2004,7 +2296,7 @@ section('IFC import (cc-ifc)');
     const pw = s2.profiles.find((p) => p.name === 'WELDED 500x250');
     ok(m('B-B')?.profile === 'WELDED 500x250' && pw && near(pw.d, 500, 1e-6) && near(pw.bf, 250, 1e-6) && near(pw.tw, 10, 1e-6) && near(pw.tf, 20, 1e-6), tag + 'B-B: not in the catalog → custom I profile 500 × 250, web 10, flanges 20');
     ok(m('B-1')?.profile === 'IPE300' && vEq(m('B-1').start, [1000, 2000, 3450]) && vEq(m('B-1').end, [1000, 7000, 3450]), tag + 'B-1 through an IfcMappedItem: IPE300 along Y, 5000 long');
-    ok(m('B-2')?.profile === 'IPE300' && vEq(m('B-2').end, [7000, 7000, 3450]), tag + 'B-2 (boolean clipping): its extrusion');
+    ok(m('B-2')?.profile === 'IPE300' && vEq(m('B-2').end, [7000, 6990, 3450]), tag + 'B-2 (boolean clipping): shortened 10 mm by its square cut (Manafe3; the cut was left out before: 7000)');
     const fc = (mm) => G.frame(mm.start, mm.end, mm.rotation);
     const cA1 = m('C-A1'), cA2 = m('C-A2');
     ok(cA1?.profile === 'HEA200' && vEq(cA1.start, [1000, 2000, 0]) && vEq(cA1.end, [1000, 2000, 3600]) && G.dist(fc(cA1).v, [0, 1, 0]) < 1e-6, tag + 'C-A1: HEA200, depth along world Y as placed (rotation ' + cA1?.rotation + ')');
@@ -2044,6 +2336,35 @@ section('IFC import (cc-ifc)');
 }
 
 // ---------------------------------------------------------------------------
+section('Assembly drawings: plate marks and weld symbols that stay readable');
+{
+  const { textWidth } = await load('pdf.js');
+  const m = new Md.Model(Md.starterState('Marks'));
+  let beam;
+  m.change('set', (tx) => {
+    beam = tx.addMember({ type: 'beam', profile: 'W16x36', start: [0, 0, 4000], end: [6000, 0, 4000] });
+    const ids = [];
+    // a wide and a narrow stiffener on the two sides of the web at each place, the last two places close together
+    for (const x of [1500, 3000, 4500, 4580]) for (const [y, w] of [[-50, 85], [60, 110]]) ids.push(tx.addMember({ type: 'plate', profile: 'PL10x' + w, start: [x, y, 3820], end: [x, y, 4180], position: 'middle', rotation: 90 }));
+    tx.setAttach(ids, beam, 5);
+  });
+  const b = build(m.state), mk = Mk.markParts(b);
+  const box = (it) => { const w = textWidth(it.s, it.h, it.bold), dx = it.align === 'center' ? -w / 2 : it.align === 'right' ? -w : 0; return [it.x + dx, it.y, it.x + dx + w, it.y + 0.75 * it.h]; };
+  for (const paper of ['A4', 'A3', 'A1']) {
+    const sh = Dw.drawingSet(m.state, b, mk, { date: '2026-12-17', paper }).sheets.find((x) => x.id === 'assembly:' + mk.asmMark.get(beam));
+    const main = mk.partMark.get(beam), subs = [...new Set(sh.asm.subs.map((q) => mk.partMark.get(q.id)))];
+    const marks = sh.items.filter((i) => i.k === 'text' && i.h === 2.2 && i.s.split(', ').every((q) => subs.includes(q)) && i.align === 'center');
+    ok(subs.length === 2 && marks.length === 4 && marks.every((i) => i.s.split(', ').length === 2), paper + ': one label for the two plates at each place', marks.map((i) => i.s).join(' | '));
+    const front = sh.items.filter((i) => i.k === 'text' && !i.rot && (marks.includes(i) || (i.s === main && i.bold) || i.s === '5' || (i.bold && i.h === 2.8)));
+    const hit = front.flatMap((p, i) => front.slice(i + 1).filter((q) => { const [a, c] = [box(p), box(q)]; return Math.min(a[2], c[2]) - Math.max(a[0], c[0]) > 0.1 && Math.min(a[3], c[3]) - Math.max(a[1], c[1]) > 0.1; }).map((q) => p.s + ' / ' + q.s));
+    ok(front.length >= 8 && hit.length === 0, paper + ': marks, weld sizes and the view title clear of each other', hit.join('; '));
+    ok(sh.welds.length === 4, paper + ': one weld symbol for the two sides of the web');
+    const segs = sh.items.filter((i) => i.k === 'path' && i.w === 0.5).flatMap((i) => i.pts.map((p, j) => [p, i.pts[(j + 1) % i.pts.length]]));   // the member's own lines
+    ok(marks.every((i) => { const [x0, y0, x1, y1] = box(i); return !segs.some(([p, q]) => Math.abs(p[1] - q[1]) < 1e-6 && p[1] > y0 && p[1] < y1 && Math.max(p[0], q[0]) > x0 && Math.min(p[0], q[0]) < x1); }), paper + ': no mark on the flange lines');
+  }
+}
+
+// ---------------------------------------------------------------------------
 section('Assistants and scripts: DetailCraft\'s live tools (X.12)');
 {
   const AG = await load('agents.js');
@@ -2059,9 +2380,9 @@ section('Assistants and scripts: DetailCraft\'s live tools (X.12)');
   const d = createDispatcher({ server: { name: 'detailcraft', title: 'DetailCraft', version: 'test' }, allowed: () => allowed });
   for (const def of AG.detailTools(app)) d.tool(def);
   const call = async (name, a = {}) => { const r = await d.call(name, a); return { r, v: r.structuredContent, text: r.content?.[0]?.text || '' }; };
-  ok(d.list().map((t) => t.name).sort().join() === 'app_info,clash_check,constructability_check,erection_describe,footing_check,footing_congestion,frame_break,framing_panels,model_describe,parts_list,pile_group_check,problems_list,retaining_wall_check,selection_get', 'read: the 14 read tools (0.8 round 2 added erection_describe, footing_check, footing_congestion, pile_group_check, retaining_wall_check, framing_panels, constructability_check; round 3 added frame_break)');
+  ok(d.list().map((t) => t.name).sort().join() === 'app_info,clash_check,connection_get,constructability_check,erection_describe,footing_check,footing_congestion,frame_break,framing_panels,model_describe,parts_list,pile_group_check,problems_list,retaining_wall_check,selection_get', 'read: the 15 read tools (0.8 round 2 added erection_describe, footing_check, footing_congestion, pile_group_check, retaining_wall_check, framing_panels, constructability_check; round 3 added frame_break; then connection_get)');
   allowed = ['read', 'edit', 'save', 'export'];
-  ok(d.list().length === 24, 'with edit, save and export: 24 tools');
+  ok(d.list().length === 32, 'with edit, save and export: 32 tools');
   allowed = ['read'];
   let x = await call('member_add', { type: 'beam', start: [0, 0, 0], end: [1000, 0, 0] });
   ok(x.r.isError && /edit permission/.test(x.text) && model.undoStack.length === 0, 'member_add refused without edit; nothing changes');
@@ -2100,6 +2421,44 @@ section('Assistants and scripts: DetailCraft\'s live tools (X.12)');
   model.undo();
   x = await call('undo', { steps: 2 });
   ok(x.v.undone.join('|') === 'Assistant: add gussets|Assistant: add beam' && model.undoStack.length === steps, 'undo × 2: the gussets, then the beam (the assistant\'s steps only)');
+  // the edits the Details panel and the Place commands make: connection_get / _set / _delete, member_set / _delete, footing_add / _set, bolt_add
+  allowed = ['read', 'edit'];
+  const base = model.state.connections.find((c) => c.type === 'baseplate'), tp0 = base.params.tp;
+  x = await call('connection_get', { id: base.id });
+  ok(!x.r.isError && x.v.type === 'baseplate' && x.v.members.join() === base.column && x.v.params.tp === base.params.tp && 'sx' in x.v.params, 'connection_get: the base plate, its column and its parameters');
+  const s0 = model.undoStack.length;
+  x = await call('connection_set', { ids: [base.id], params: { tp: 16, length: 320, width: 250, rodD: 19, sx: 236, sy: 166, bogus: 3 } });
+  let bp = model.state.connections.find((c) => c.id === base.id).params;
+  ok(!x.r.isError && bp.tp === 16 && bp.length === 320 && bp.width === 250 && bp.sx === 236 && !('bogus' in bp) && x.v.ignored.join() === 'bogus' && model.undoStack.length === s0 + 1 && model.undoStack.at(-1).label === 'Assistant: change 1 connection', 'connection_set: the base plate\'s new sizes in one step; a name it does not have is reported and not kept');
+  x = await call('connection_set', { ids: [base.id], params: { tp: -5 } });
+  ok(x.r.isError && model.state.connections.find((c) => c.id === base.id).params.tp === 16 && model.undoStack.length === s0 + 1, 'connection_set: a negative thickness is refused by the model; nothing changes');
+  x = await call('connection_set', { ids: [base.id], params: { constructor: 'x', toString: 'y', tp: 16 } });
+  bp = model.state.connections.find((c) => c.id === base.id).params;
+  ok(!x.r.isError && !Object.hasOwn(bp, 'constructor') && !Object.hasOwn(bp, 'toString') && x.v.ignored.sort().join() === 'constructor,toString', 'connection_set: inherited names (constructor, toString) are not parameters: reported, not kept');
+  model.undo();
+  x = await call('connection_set', { ids: ['nope'], params: { tp: 10 } });
+  ok(x.r.isError && /Unknown connections/.test(x.text), 'connection_set: an unknown connection is refused');
+  const col = base.column;
+  x = await call('member_set', { id: col, profile: 'W12x40', name: 'P1' });
+  ok(!x.r.isError && x.v.profile === 'W12x40' && model.state.members.find((m) => m.id === col).name === 'P1', 'member_set: a new profile and name');
+  x = await call('member_set', { id: col, profile: 'NOPE' });
+  ok(x.r.isError && model.state.members.find((m) => m.id === col).profile === 'W12x40', 'member_set: an unknown profile is refused; nothing changes');
+  const nf = model.state.footings.length;
+  x = await call('footing_add', { x: 30000, y: 0, top: 0, L: 1000, B: 1000, H: 600, concrete: 'C20', starters: { on: false } });
+  ok(!x.r.isError && x.v.kind === 'footing' && x.v.size.join() === '1000,1000,600' && model.state.footings.length === nf + 1, 'footing_add: a 1000 × 1000 × 600 footing');
+  x = await call('footing_set', { id: x.v.id, H: 700 });
+  ok(!x.r.isError && x.v.size[2] === 700, 'footing_set: 700 deep');
+  x = await call('footing_add', { x: 0, y: 0, top: 0, L: 300, B: 300, H: 150 });
+  ok(x.r.isError && model.state.footings.length === nf + 1, 'footing_add: a footing its bars cannot fit is refused by the model');
+  x = await call('bolt_add', { bolts: [{ d: 19, length: 600, grade: 'F1554 Gr 36', kind: 'ANCHORBOLT', head: [30000, 0, 100], axis: [0, 0, -1] }] });
+  ok(!x.r.isError && x.v.added.length === 1 && model.state.bolts.some((b) => b.id === x.v.added[0] && b.kind === 'ANCHORBOLT' && b.d === 19), 'bolt_add: a loose anchor rod');
+  x = await call('connection_delete', { ids: [base.id] });
+  ok(!x.r.isError && !model.state.connections.some((c) => c.id === base.id), 'connection_delete: the base plate goes');
+  x = await call('member_delete', { ids: [col] });
+  ok(!x.r.isError && !model.state.members.some((m) => m.id === col), 'member_delete: the column goes');
+  x = await call('undo', { steps: 7 });
+  bp = model.state.connections.find((c) => c.id === base.id)?.params;
+  ok(!x.r.isError && model.undoStack.length === s0 && model.state.footings.length === nf && bp && bp.tp === tp0 && model.state.members.find((m) => m.id === col).profile === 'W12x50', 'undo × 7: each of those edits was one step, and the sample is back');
   allowed = ['read', 'edit', 'save', 'export'];
   x = await call('model_export', { format: 'nc' });
   ok(!x.r.isError && exported.join() === 'nc', 'model_export nc: the app\'s own export');

@@ -162,6 +162,105 @@ export async function plansMode({ APP, ROOT, WebIFC, IfcModel, quiet }) {
   const again = OPS.snapshotModel(ed);
   ok(again.walls.length === 11 && again.levels.length === 2 && again.openings.length === 10, 'redo makes the same elements again');
 
+  // ---- MW.321: which plans show a wall that runs up through several levels, and how it is drawn there
+  console.log('== MW.321 show on levels');
+  {
+    const TS = await imp('through-show.js');
+    const W2 = await imp('model-walls.js');
+    const WA = await imp('wall-assemblies.js');
+    const text3 = N.newBuilding({ name: 'Tall', levels: N.stackLevels(3, 3000, (i) => 'Level ' + (i + 1)), fileName: 't.ifc', now: new Date('2026-10-23T12:00:00Z') });
+    const e3 = await quiet(IfcModel.create)(WebIFC, null);
+    await quiet((b) => e3.load(b))(new TextEncoder().encode(text3));
+    const ed3 = new IfcEditor(WebIFC, e3);
+    const L = OPS.snapshotModel(ed3).levels;
+    ed3.modelChange(OPS.drawWalls({ storey: L[0].guid, segs: [{ a: [0, 0], b: [4000, 0] }, { a: [0, 2000], b: [4000, 2000] }], typeKey: 'ext-2x6', height: 8000 }), { label: 'Tall walls', verb: 'Made' });
+    const walls0 = OPS.snapshotModel(ed3).walls;
+    const through = (list, lv) => W2.wallsThrough(list, L, L[lv].id, 1200).filter((x) => TS.throughLook(x, x.assembly, L[lv].id, L));
+    const looks = (list, lv) => W2.wallsThrough(list, L, L[lv].id, 1200).map((x) => TS.throughLook(x, x.assembly, L[lv].id, L));
+    ok(walls0.length === 2 && walls0.every((x) => x.showOn === undefined && x.showAs === undefined), 'a wall made before has neither value');
+    ok(through(walls0, 1).length === 2 && through(walls0, 2).length === 2 && looks(walls0, 1).every((x) => x === 'lighter'), 'default: shown on level 2 and 3, lighter (as before)');
+    const g0 = walls0[0].guid;
+    const set = (changes, g = g0) => { ed3.modelChange(OPS.changeWall(g, changes), { label: 'Show on', verb: 'Changed' }); return OPS.snapshotModel(ed3).walls; };
+    let ws = set({ showOn: 'home' });
+    ok(through(ws, 1).length === 1 && through(ws, 2).length === 1, 'home only: this wall shows on neither upper level (the other still does)', JSON.stringify(ws.map((x) => x.showOn)));
+    ws = set({ showOn: [L[2].guid], showAs: 'cut' });
+    const w0 = ws.find((x) => x.guid === g0);
+    ok(Array.isArray(w0.showOn) && w0.showOn[0] === L[2].guid && w0.showAs === 'cut', 'a list with level 3 only, as cut: read back');
+    ok(TS.throughLook(w0, w0.assembly, L[1].id, L) === null && TS.throughLook(w0, w0.assembly, L[2].id, L) === 'cut', 'level 2 leaves it out, level 3 draws it cut');
+    ws = set({ showOn: 'all', showAs: 'outline' });
+    ok(TS.throughLook(ws.find((x) => x.guid === g0), null, L[1].id, L) === 'outline', 'all levels, outline');
+    // saved and reopened
+    const back3 = new TextDecoder().decode(ed3.save());
+    const e4 = await quiet(IfcModel.create)(WebIFC, null);
+    const m4 = await quiet((b) => e4.load(b))(new TextEncoder().encode(back3));
+    const r4 = W2.readWalls(new ModelWriter(WebIFC, e4.api, m4.modelID)).find((x) => x.guid === g0);
+    ok(r4 && r4.showOn === 'all' && r4.showAs === 'outline', 'IFC round trip keeps both properties');
+    ws = set({ showOn: '', showAs: '' });
+    ok(TS.throughLook(ws.find((x) => x.guid === g0), null, L[1].id, L) === 'lighter', 'by type again (empty): the default');
+    // the type's default, the wall's own value over it
+    const typeOut = { showOn: 'all', showAs: 'outline' };
+    const own = { showAs: 'cut' };
+    ok(TS.throughLook({}, typeOut, L[1].id, L) === 'outline' && TS.throughLook(own, typeOut, L[1].id, L) === 'cut', 'type default outline; the wall\'s own value wins');
+    ok(TS.throughLook({}, { showOn: 'home' }, L[1].id, L) === null, 'a type that says home only leaves the level out');
+    const rec = WA.validateAssembly({ key: 'wall-tall', name: 'Tall', layers: [{ mat: 'concrete', t: 200, function: 'structure', core: true }], showOn: 'home', showAs: 'outline' });
+    ok(rec.showOn === 'home' && rec.showAs === 'outline' && !('showOn' in WA.validateAssembly({ key: 'wall-tall2', name: 'T', layers: [{ mat: 'concrete', t: 200, function: 'structure', core: true }] })), 'a custom type carries the two values only when set');
+    ok(TS.cleanShowOn('garbage') === '' && TS.cleanShowAs('x') === '', 'unreadable values mean by type');
+  }
+
+  // ---- MW.711: the same choice on columns, column types and stairs
+  console.log('== MW.711 columns and stairs');
+  {
+    const TS = await imp('through-show.js');
+    const C = await imp('model-columns.js');
+    const S = await imp('res-stair.js');
+    const load = async (bytes) => { const e = await quiet(IfcModel.create)(WebIFC, null); const m = await quiet((b) => e.load(b))(bytes); return { e, m }; };
+    const a = await load(new TextEncoder().encode(N.newBuilding({ name: 'Tall', levels: N.stackLevels(4, 3000, (i) => 'Level ' + (i + 1)), fileName: 't.ifc', now: new Date('2026-12-13T12:00:00Z') })));
+    const ed = new IfcEditor(WebIFC, a.e);
+    const L = OPS.snapshotModel(ed).levels;
+    const W = () => new ModelWriter(WebIFC, a.e.api, a.m.modelID);
+    const run = (o) => ed.modelChange(o, { label: 'MW.711', verb: 'Changed' });
+    run(C.placeColumns({ storey: L[0].guid, points: [[0, 0], [4000, 0]], shape: 'rect', width: 300, depth: 300, height: 9000 }));
+    let cols = C.readColumns(W());
+    const looks = (c) => L.slice(1).map((l) => TS.columnLook(c, l.id, L, 1200));
+    ok(cols.length === 2 && cols[0].showOn === undefined && looks(cols[0]).every((x) => x === null), 'a column with nothing set stays on its home level only');
+    ok(TS.columnLevelsPassed(cols[0], L).length === 2, 'it passes levels 2 and 3, not level 4 where it ends');
+    const g0 = cols[0].guid;
+    run(C.setColumnShow([g0], { showOn: 'all', showAs: 'cut' }));
+    cols = C.readColumns(W());
+    ok(looks(cols.find((c) => c.guid === g0)).join() === 'cut,cut,' && looks(cols.find((c) => c.guid !== g0)).every((x) => x === null), 'every level, cut: levels 2 and 3 only, and only this column');
+    run(C.changeColumn(g0, { width: 400 }));
+    ok(C.readColumns(W()).find((c) => c.guid === g0).showOn === 'all', 'a column made again keeps its choice');
+    run(C.changeColumn(g0, { width: 300 }));
+    run(C.setColumnShow([g0], { showOn: '', showAs: '' }));
+    const type = C.readColumns(W())[0].typeName;
+    run(C.setColumnTypeShow(type, { showOn: [L[2].guid] }));
+    run(C.setColumnTypeShow(type, { showAs: 'outline' }));
+    cols = C.readColumns(W());
+    ok(cols.every((c) => c.typeShow?.showAs === 'outline' && looks(c).join() === ',outline,'), 'the column type: every column of it follows', JSON.stringify(cols.map((c) => c.typeShow)));
+    run(C.setColumnShow([g0], { showAs: 'cut' }));
+    ok(looks(C.readColumns(W()).find((c) => c.guid === g0)).join() === ',cut,', 'the column\'s own look wins over its type\'s');
+    run(S.placeStair({ level: L[0].guid, start: [0, 3000], angle: 0, topLevel: L[2].guid }));
+    let st = S.readStairs(W())[0];
+    const H = S.stairHeight(W(), st).height;
+    const sl = (s) => L.slice(1).map((l) => TS.stairLook(s, l.id, L, H, L[2].id));
+    ok(sl(st).join() === ',standard,' && TS.stairLevelsReached(st, H, L).length === 2, 'a stair with nothing set shows where it arrives, as before', JSON.stringify(sl(st)));
+    run(S.setStairShow([st.guid], { showOn: [L[1].guid], showAs: 'outline' }));
+    st = S.readStairs(W())[0];
+    ok(sl(st).join() === 'outline,,', 'a ticked level, outline: only that plan', JSON.stringify(sl(st)));
+    run(S.changeStair(st.guid, { width: 1000 }));
+    ok(sl(S.readStairs(W())[0]).join() === 'outline,,', 'a stair made again keeps its choice');
+    run(S.setStairShow([st.guid], { showOn: 'home' }));
+    ok(sl(S.readStairs(W())[0]).every((x) => x === null), 'home level only: not even where it arrives');
+    run(S.setStairShow([st.guid], { showOn: 'all', showAs: '' }));
+    ok(sl(S.readStairs(W())[0]).join() === 'lighter,standard,', 'every level: lighter on the way up, the usual symbol where it arrives');
+    const back = await load(ed.save());
+    const w2 = new ModelWriter(WebIFC, back.e.api, back.m.modelID);
+    const c2 = C.readColumns(w2), s2 = S.readStairs(w2)[0];
+    ok(c2.every((c) => c.typeShow?.showAs === 'outline' && c.typeShow.showOn[0] === L[2].guid) && c2.find((c) => c.guid === g0).showAs === 'cut' && s2.showOn === 'all', 'IFC save and reopen keeps columns, column type and stair');
+    ed.undo();
+    ok(S.readStairs(W())[0].showOn === 'home', 'one undo step back');
+  }
+
   console.log('\n' + good + ' passed, ' + bad + ' failed');
   return bad ? 1 : 0;
 }

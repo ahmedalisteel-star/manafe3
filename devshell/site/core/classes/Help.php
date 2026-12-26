@@ -139,6 +139,63 @@ final class Help
             . "export default " . $json . ";\n";
     }
 
+    /** Topics' bodies are packed into chunk files of about this many bytes of HTML (PERF.60). */
+    public const LEAN_CHUNK_BYTES = 160000;
+
+    /**
+     * PERF.60: one compiled module as a small index plus files read on demand, so F1 does not parse 2 MB. $data is what compileApp() or
+     * HelpLocales::compile() returned for locale $loc ('en' for English). Returns [file name => text] for the folder help.js is in:
+     *   help.<loc>.js          the index: the module without each topic's html and text; lean = 1, and each topic's `c` is the chunk its html is in
+     *   help.<loc>.c<N>.js     {"<scope>/<slug>": html, …}, topics in index order, about LEAN_CHUNK_BYTES each
+     *   help.<loc>.search.js   {"<scope>/<slug>": plain text}, read when the person first searches
+     * assets/js/help-panel.js reads both this and the whole module (help.js, the site's source), so a build with the old files still works.
+     */
+    public static function leanFiles(array $data, string $loc): array
+    {
+        $flags = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_THROW_ON_ERROR;
+        $head = "// Compiled by bin/build-help.php from help/*.md and assets/help/common/*.md. Do not edit.\n";
+        $files = []; $chunk = []; $size = 0; $n = 0; $search = [];
+        $flush = static function () use (&$files, &$chunk, &$size, &$n, $loc, $head, $flags): void {
+            if (!$chunk) return;
+            $files["help.$loc.c$n.js"] = $head . 'export default ' . json_encode((object)$chunk, $flags) . ";\n";
+            $chunk = []; $size = 0;
+        };
+        $topics = [];
+        foreach ($data['topics'] as $t) {
+            $html = (string)($t['html'] ?? '');
+            $key = $t['scope'] . '/' . $t['slug'];
+            if ($chunk && $size + strlen($html) > self::LEAN_CHUNK_BYTES) $flush();
+            if (!$chunk) $n++;
+            $chunk[$key] = $html; $size += strlen($html);
+            $search[$key] = (string)($t['text'] ?? '');
+            unset($t['html'], $t['text']);
+            $t['c'] = $n;
+            $topics[] = $t;
+        }
+        $flush();
+        $data['topics'] = $topics;
+        $data['lean'] = 1;
+        $files["help.$loc.search.js"] = $head . 'export default ' . json_encode((object)$search, $flags) . ";\n";
+        $files["help.$loc.js"] = $head . 'export default ' . json_encode($data, $flags) . ";\n";
+        return $files;
+    }
+
+    /** Write leanFiles() beside help.js (only files whose text changed) and remove this locale's chunk files that are no longer made. Returns how many were written. */
+    public static function writeLean(string $dir, array $data, string $loc): int
+    {
+        $files = self::leanFiles($data, $loc);
+        $wrote = 0;
+        foreach ($files as $name => $text) {
+            $f = "$dir/$name";
+            if (@file_get_contents($f) === $text) continue;
+            $tmp = "$f.tmp";
+            if (file_put_contents($tmp, $text) === false || !rename($tmp, $f)) throw new RuntimeException("cannot write $f");
+            $wrote++;
+        }
+        foreach (glob("$dir/help.$loc.c*.js") ?: [] as $f) if (!isset($files[basename($f)]) && preg_match('/\.c\d+\.js$/', $f)) @unlink($f);
+        return $wrote;
+    }
+
     /** Read a compiled help.js back (the site reads the build's compiled help). */
     public static function readModule(string $file): ?array
     {
@@ -292,7 +349,7 @@ final class Help
             // Screenshot: ![what it shows](file.webp) alone on a line; the file lives in assets/help/img/<scope>/.
             if (preg_match('/^!\[([^\]]+)\]\(([a-z0-9][a-z0-9-]*\.(?:webp|png|jpg))\)$/', $line, $m)) {
                 $flushPara(); $flushList();
-                $rel = '/assets/help/img/' . $ctx['scope'] . '/' . $m[2];
+                $rel = '/assets/help/img/' . self::imgFolder((string)$ctx['scope']) . '/' . $m[2];
                 $size = @getimagesize(CC_PUBLIC . $rel);
                 if (!$size) { $errors[] = "$at: screenshot $rel does not exist."; continue; }
                 self::lintCopy($m[1], "$at screenshot", $errors);
@@ -423,10 +480,13 @@ final class Help
     {
         $at = $ctx['where'] . ':' . ($ctx['lineNo'] ?? $ctx['line']);
         self::lintCopy($s, $at, $errors);
+        // Each call has its own marker space (FX.1050): a link's text is inlined again inside this call and may carry this call's markers; with
+        // plain 0, 1, 2 the inner call read them as its own ("Undefined array key 0" and a dropped word in translated help).
+        static $calls = 0; $tag = ++$calls;
         $slots = [];
-        $hold = static function (string $html) use (&$slots): string {
+        $hold = static function (string $html) use (&$slots, $tag): string {
             $slots[] = $html;
-            return "\x01" . (count($slots) - 1) . "\x02";
+            return "\x01" . $tag . ':' . (count($slots) - 1) . "\x02";
         };
         // Code spans first: nothing inside them is markup.
         $s = preg_replace_callback('/`([^`]+)`/', static fn($m) => $hold('<code>' . e($m[1]) . '</code>'), $s);
@@ -443,8 +503,8 @@ final class Help
         $s = preg_replace('/\*\*(.+?)\*\*/s', '<strong>$1</strong>', $s);
         $s = preg_replace('/(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])/s', '<em>$1</em>', $s);
         // Restore held fragments (they may nest: a link's text can hold a token).
-        for ($k = 0; $k < 3 && str_contains($s, "\x01"); $k++) {
-            $s = preg_replace_callback('/\x01(\d+)\x02/', static fn($m) => $slots[(int)$m[1]], $s);
+        for ($k = 0; $k < 3 && str_contains($s, "\x01" . $tag . ':'); $k++) {
+            $s = preg_replace_callback('/\x01' . $tag . ':(\d+)\x02/', static fn($m) => $slots[(int)$m[1]] ?? '', $s);
         }
         return $s;
     }
@@ -553,6 +613,15 @@ final class Help
      * Each goes before the heading id in `before`, else after the topic's first paragraph; entries with the same
      * `before` keep their listed order. Works on frozen builds too. Made by tools/help-walkthrough-shots.mjs.
      */
+    /**
+     * The folder under assets/help/img/ that holds a scope's pictures. An add-on's scope is "addon:<id>", and a colon cannot be in a
+     * Windows file name: the 0.12 installers carried img/addon:plant/ and could not unpack (FX.709). The folder is "addon-<id>".
+     */
+    public static function imgFolder(string $scope): string
+    {
+        return str_replace(':', '-', $scope);
+    }
+
     public static function withScreens(string $html, string $scope, string $slug): string
     {
         static $map = null;
@@ -568,7 +637,9 @@ final class Help
         $afterFirst = null;   // pictures with no `before` go one after another after the first paragraph, in listed order
         foreach ($map[$scope][$slug] ?? [] as $s) {
             if (($s['alt'] ?? '') === '') continue;
-            $dir = '/assets/help/img/' . $scope . '/';
+            // `needs` (a heading id): a picture of lab work stays off a page whose text, from the released build, lacks that heading
+            if (isset($s['needs']) && !str_contains($html, ' id="' . $s['needs'] . '"')) continue;
+            $dir = '/assets/help/img/' . self::imgFolder($scope) . '/';
             // "Step 3: ..." captions show the number as the same solid disc the picture carries on its control
             // "Step 3: ..." captions show the number as the same solid disc the picture carries on its control
             $cap = preg_match('/^Step (\\d+):\\s*(.*)$/s', $s['alt'], $cm)
@@ -620,7 +691,22 @@ final class Help
             $html = substr($html, 0, $at) . $fig . substr($html, $at);
             if ($isDefault) $afterFirst += strlen($fig);
         }
-        return $html;
+        return self::cdnPictures($html);
+    }
+
+    /**
+     * Tutorial pictures and clip posters from the CDN (owner 2026-12-04: "move the pictures to the CDN too"): any src/poster under
+     * /assets/help/img/ whose checked copy is on the CDN host (CdnAssets::mediaUrl: switch on, copied, file here unchanged) points there,
+     * and keeps this server's address in data-local / data-local-poster; assets/js/help-page.js swaps back to it if the CDN copy fails.
+     */
+    public static function cdnPictures(string $html): string
+    {
+        return (string)preg_replace_callback('#\b(src|poster)="(/assets/help/img/[^"?]+\.(?:webp|png|jpe?g|gif))(\?v=\d+)?"#', static function (array $m): string {
+            $local = $m[2] . ($m[3] ?? '');
+            try { $cdn = CdnAssets::mediaUrl($m[2]); } catch (Throwable) { $cdn = null; }
+            if ($cdn === null) return $m[0];
+            return $m[1] . '="' . e($cdn) . '" data-local' . ($m[1] === 'poster' ? '-poster' : '') . '="' . e($local) . '"';
+        }, $html);
     }
 
     private static array $forAppMemo = [];
@@ -793,6 +879,9 @@ final class Help
     private static ?array $commonMemo = null;
 
     /** One topic of a compiled set. */
+    /** Help topics that were renamed: 'app/old-slug' => new slug (WaterCraft became WaterWorks, 2026-11-25). tutorials/topic.php 301s an old address once the old topic is gone from every build. */
+    public const RENAMED_TOPICS = ['civilcraft/watercraft' => 'waterworks'];
+
     public static function topic(array $data, string $slug, ?string $scope = null): ?array
     {
         foreach ($data['topics'] as $t) {

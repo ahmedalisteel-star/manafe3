@@ -2,14 +2,14 @@
 title: Seguir uma pessoa numa sessão Live
 summary: Veja o ponteiro e o nome de cada pessoa no modelo, siga a vista de alguém, ou peça a todos que sigam a sua.
 keywords: live, seguir, pessoas, cursor, ponteiro, nomes, anfitrião, pedir a todos que me sigam, sala de aula, apresentar
-from: 3801231d
+from: b90620ba
 ---
 
-Numa sessão Live TeamWork, o Manafe3 desenha o ponteiro de cada pessoa no modelo, com o seu nome e a sua cor, e põe uma caixa à volta do que essa pessoa selecionou. A lista de pessoas permite-lhe seguir uma delas.
+Numa sessão TeamWork, o Manafe3 desenha o ponteiro de cada pessoa no modelo, com o seu nome e a sua cor, e põe uma caixa à volta do que essa pessoa selecionou. A lista de pessoas permite-lhe seguir uma delas.
 
 ## O que vai fazer
 
-Mover a sua vista com a de outra pessoa e, como anfitrião, pedir a todos que sigam a sua. Iniciar ou entrar numa sessão faz-se no Manafe3 Desktop; ver [Detalhar uma estrutura em conjunto com o Live TeamWork](topic:work-live).
+Mover a sua vista com a de outra pessoa e, como anfitrião, pedir a todos que sigam a sua. Iniciar ou entrar numa sessão faz-se no Manafe3 Desktop; ver [Detalhar uma estrutura em conjunto com o TeamWork](topic:work-live).
 
 ## Passos
 

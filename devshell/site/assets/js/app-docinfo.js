@@ -44,7 +44,16 @@ function boot() {
     clearTimeout(persistTimer);
     persistTimer = setTimeout(() => { try { adapter.persist(info.save()); } catch (e) { /* the app's own trouble */ } }, 250);
   }
-  info.on((why) => { if (why === 'set' || why === 'signoff') queuePersist(); });
+  info.on((why) => { if (why === 'set' || why === 'signoff' || why === 'begin') queuePersist(); });
+  // DI.1: the size of the file last opened or saved comes from the shared host (host.js noteFile → window 'cc-file-size'), so every app shows it
+  // without counting it; an app that hands over `bytes` in read() wins. A new drawing has no file yet: the size is cleared.
+  let fileNote = null, loadedAt = 0;
+  // Apps that open through their own <input type=file> (not host.openFile) are covered by the same note: one chosen file, not an image.
+  document.addEventListener('change', (e) => {
+    const t = e.target, f = t && t.type === 'file' && t.files && t.files.length === 1 ? t.files[0] : null;
+    if (f && !/\.(png|jpe?g|gif|webp|svg|bmp|ico)$/i.test(f.name) && !(t.closest && t.closest('[data-about], [data-newhere]'))) { fileNote = { bytes: f.size, name: f.name }; renderFacts(); }
+  }, true);
+  window.addEventListener('cc-file-size', (e) => { const d = e && e.detail; if (d && Number.isFinite(d.bytes)) { fileNote = { bytes: d.bytes, name: String(d.name || '') }; renderFacts(); } });
 
   const date = (ms) => { try { return new Intl.DateTimeFormat(lang, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(ms)); } catch { return new Date(ms).toISOString(); } };
   const row = (k, v) => (v === '' || v === null || v === undefined ? null : [h('dt', { text: k }), h('dd', { text: v })]);
@@ -55,7 +64,10 @@ function boot() {
     const rows = [];
     const push = (r) => { if (r) rows.push(...r); };
     push(row(T('shell.docinfo.path'), s.path));
-    push(row(T('shell.docinfo.bytes'), s.bytes === null ? '' : formatBytes(s.bytes)));
+    // the noted size counts only for the file the app names (its read() path), or for any file when the app names none
+    const noteOk = fileNote && (!s.path || s.path.split(/[\\/]/).pop() === fileNote.name);
+    const bytes = s.bytes !== null ? s.bytes : noteOk ? fileNote.bytes : null;
+    push(row(T('shell.docinfo.bytes'), bytes === null ? '' : formatBytes(bytes)));
     push(row(T('shell.docinfo.size'), s.size ? s.size.text : ''));
     push(row(T('shell.docinfo.units'), s.units));
     for (const c of s.counts) push(row(countLabel(c.id), formatCount(c.n, lang)));
@@ -70,7 +82,7 @@ function boot() {
   const LABEL = { title: 'shell.docinfo.f.title', subject: 'shell.docinfo.f.subject', author: 'shell.docinfo.f.author', company: 'shell.docinfo.f.company', keywords: 'shell.docinfo.f.keywords', comments: 'shell.docinfo.f.comments' };
   function field(k, value) {
     const area = k === 'comments', id = 'cct-di-' + k;
-    const input = h(area ? 'textarea' : 'input', { id, class: 'cct-in', 'data-k': k, rows: area ? 3 : null, value: area ? null : value || '', spellcheck: 'true', maxlength: String(LIMITS[k]) });
+    const input = h(area ? 'textarea' : 'input', { id, class: 'cct-in field-cc', 'data-k': k, rows: area ? 3 : null, value: area ? null : value || '', spellcheck: 'true', maxlength: String(LIMITS[k]) });
     if (area) input.value = value || '';
     return h('div', { class: 'cct-f' }, h('label', { for: id, text: T(LABEL[k]) }), input);
   }
@@ -79,15 +91,15 @@ function boot() {
   function signoffBlock() {
     const rows = SIGNOFF_KINDS.map((kind) => {
       const st = info.signoff(kind);
-      const name = h('input', { class: 'cct-in', 'data-k': 'so-by-' + kind, value: who(), maxlength: String(LIMITS.by), 'aria-label': T('shell.docinfo.signoff.by') });
-      const note = h('input', { class: 'cct-in', 'data-k': 'so-note-' + kind, maxlength: String(LIMITS.note), placeholder: T('shell.docinfo.signoff.note'), 'aria-label': T('shell.docinfo.signoff.note') });
+      const name = h('input', { class: 'cct-in field-cc', 'data-k': 'so-by-' + kind, value: who(), maxlength: String(LIMITS.by), 'aria-label': T('shell.docinfo.signoff.by') });
+      const note = h('input', { class: 'cct-in field-cc', 'data-k': 'so-note-' + kind, maxlength: String(LIMITS.note), placeholder: T('shell.docinfo.signoff.note'), 'aria-label': T('shell.docinfo.signoff.note') });
       const line = !st.signed ? T('shell.docinfo.signoff.none') : T(st.stale ? 'shell.docinfo.signoff.stale' : 'shell.docinfo.signoff.done', { who: st.by, when: date(st.at) });
       return h('div', { class: 'cct-f', 'data-k': 'signoff-' + kind },
         h('strong', { text: T('shell.docinfo.signoff.' + kind) }),
         h('p', { class: 'cct-snip ' + (st.signed && !st.stale ? 'is-ok' : 'is-warn'), 'data-k': 'so-line-' + kind, text: line }),
         h('div', { class: 'cct-bar' }, name, note,
-          h('button', { type: 'button', class: 'cct-btn', 'data-k': 'so-sign-' + kind, onclick: () => { stepProxy(T('shell.docinfo.undo'), () => info.sign(kind, { by: name.value || who(), note: note.value })); render(); } }, T('shell.docinfo.signoff.sign')),
-          st.signed ? h('button', { type: 'button', class: 'cct-btn', 'data-k': 'so-undo-' + kind, onclick: () => { info.unsign(kind); render(); } }, T('shell.docinfo.signoff.take')) : null));
+          h('button', { type: 'button', class: 'cct-btn btn-line btn-xs-cc', 'data-k': 'so-sign-' + kind, onclick: () => { stepProxy(T('shell.docinfo.undo'), () => info.sign(kind, { by: name.value || who(), note: note.value })); render(); } }, T('shell.docinfo.signoff.sign')),
+          st.signed ? h('button', { type: 'button', class: 'cct-btn btn-line btn-xs-cc', 'data-k': 'so-undo-' + kind, onclick: () => { info.unsign(kind); render(); } }, T('shell.docinfo.signoff.take')) : null));
     });
     return h('section', { 'data-k': 'signoff' }, h('h3', { class: 'cct-sub', text: T('shell.docinfo.signoff.title') }), ...rows);
   }
@@ -99,8 +111,8 @@ function boot() {
     return h('section', { 'data-k': 'unverified' }, h('h3', { class: 'cct-sub', text: T('shell.docinfo.unverified.title') }),
       h('p', { class: 'cct-snip ' + (n ? 'is-warn' : 'is-ok'), 'data-k': 'uv-line', text: n ? T('shell.docinfo.unverified.n', { n: formatCount(n, lang) }) : T('shell.docinfo.unverified.none') }),
       n ? h('div', { class: 'cct-bar' },
-        typeof u.select === 'function' ? h('button', { type: 'button', class: 'cct-btn', 'data-k': 'uv-show', onclick: () => { try { u.select(); } catch (e) { /* the app's own trouble */ } } }, T('shell.docinfo.unverified.show')) : null,
-        typeof u.clear === 'function' ? h('button', { type: 'button', class: 'cct-btn', 'data-k': 'uv-clear', onclick: () => { try { u.clear(); } catch (e) { /* the app's own trouble */ } render(); } }, T('shell.docinfo.unverified.clear')) : null) : null);
+        typeof u.select === 'function' ? h('button', { type: 'button', class: 'cct-btn btn-line btn-xs-cc', 'data-k': 'uv-show', onclick: () => { try { u.select(); } catch (e) { /* the app's own trouble */ } } }, T('shell.docinfo.unverified.show')) : null,
+        typeof u.clear === 'function' ? h('button', { type: 'button', class: 'cct-btn btn-line btn-xs-cc', 'data-k': 'uv-clear', onclick: () => { try { u.clear(); } catch (e) { /* the app's own trouble */ } render(); } }, T('shell.docinfo.unverified.clear')) : null) : null);
   }
 
   let factsEl = null;
@@ -114,11 +126,11 @@ function boot() {
       ...FIELDS.map((k) => field(k, p[k])),
       // BK.168: the project stage, kept with the details in the file; an assistant reads it (stage_get) to pitch its help
       h('div', { class: 'cct-f' }, h('label', { for: 'cct-di-stage', text: T('shell.docinfo.f.stage') }),
-        h('select', { id: 'cct-di-stage', class: 'cct-in', 'data-k': 'stage', title: T('shell.docinfo.f.stage.title') },
+        h('select', { id: 'cct-di-stage', class: 'cct-in field-cc', 'data-k': 'stage', title: T('shell.docinfo.f.stage.title') },
           h('option', { value: '', selected: !p.stage, text: T('shell.docinfo.stage.none') }), ...STAGES.map((k) => h('option', { value: k, selected: p.stage === k, text: T('shell.docinfo.stage.' + k) })))),
       h('div', { class: 'cct-bar' },
-        h('button', { type: 'submit', class: 'cct-btn cct-primary', 'data-k': 'save' }, T('shell.docinfo.save')),
-        who() && !p.author ? h('button', { type: 'button', class: 'cct-btn', 'data-k': 'me', onclick: () => { form.querySelector('[data-k="author"]').value = who(); } }, T('shell.docinfo.me')) : null));
+        h('button', { type: 'submit', class: 'cct-btn cct-primary btn-plot btn-xs-cc', 'data-k': 'save' }, T('shell.docinfo.save')),
+        who() && !p.author ? h('button', { type: 'button', class: 'cct-btn btn-line btn-xs-cc', 'data-k': 'me', onclick: () => { form.querySelector('[data-k="author"]').value = who(); } }, T('shell.docinfo.me')) : null));
     kids.push(form, signoffBlock(), unverifiedBlock(), h('h3', { class: 'cct-sub', text: T('shell.docinfo.facts') }));
     factsEl = facts();
     kids.push(factsEl);
@@ -152,16 +164,26 @@ function boot() {
       if (P.isOpen) startPoll();
       render(); return info;
     },
-    load(json) { info.load(json); render(); },
+    load(json) { loadedAt = Date.now(); info.load(json); render(); },
     /** Called where the app serializes the file: stamps the save and returns the JSON to write (null while nothing was ever written, so an untouched file stays byte-identical). */
     save() { if (info.empty()) return null; info.stamp(who()); return info.save(); },   // a file nobody wrote details into stays as it was
     refresh() { render(); },
+    /** DI.1: File › New in an app: created = today, author = the signed-in person. The app dispatches window event 'cc-doc-new' (or calls this) once the new drawing exists. */
+    begin() { fileNote = null; info.begin({ by: who(), author: who() }); render(); },
     open() { P.open(); }, close() { P.close(); }, toggle() { P.toggle(); },
     registerTools(control, opts = {}) { return registerTools(control, docinfoTools({ info, read: () => read(), step: opts.step || adapter.step }), opts.skip); },
     tools: (opts = {}) => docinfoTools({ info, read: () => read(), step: opts.step || adapter.step }),
     state: () => ({ attached, open: P.isOpen, written: !info.empty() }),
   };
   window.ccDocInfo = api;
+  window.addEventListener('cc-doc-new', () => api.begin());
+  // File › New in any app runs through the shared command line: when the app then reset the drawing's details (it called load() within a moment,
+  // so the New was not cancelled), the new drawing starts today. An app that does not reload its details on New dispatches 'cc-doc-new' itself.
+  window.addEventListener('cc-input-run', (e) => {
+    if (!e || !e.detail || e.detail.id !== 'file.new') return;
+    const t0 = Date.now();
+    setTimeout(() => { if (loadedAt >= t0) api.begin(); }, 800);
+  });
   palette({ id: 'cc-docinfo-open', label: T('shell.docinfo.palette'), group: T('shell.docinfo.title'), keywords: 'properties details info size author entities triangles count units created', run: () => P.toggle() });
   document.dispatchEvent(new CustomEvent('cc-docinfo-ready'));
   render();

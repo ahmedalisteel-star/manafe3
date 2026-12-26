@@ -28,6 +28,17 @@ export async function runAssemblyToolsTests({ ok, section, oc = null, skip = (m)
   const MB = await import(DEV + 'measure-brep.js');
   const BOM = await import(DEV + 'bom.js');
   const EX = await import(DEV + 'explode.js');
+  {   // 0.16 MW.1019: Insert with several files: the limit, the names and the line at the end
+    section('insert several files');
+    const IM = await import(DEV + 'asm-insert-many.js'), { t } = await import(DEV + 'i18n.js');
+    const files = Array.from({ length: 51 }, (_, i) => 'p' + i), got = IM.splitBatch(files);
+    ok(got.take.length === 50 && got.left === 1 && got.take[0] === 'p0' && got.take[49] === 'p49' && IM.splitBatch(['a']).left === 0, '51 files: the first 50 in order, 1 left out');
+    ok(IM.partName('bracket.partcraft.json') === 'bracket' && IM.partName('x.json') === 'x' && IM.cut('a\nb\u202ec', 9) === 'a b c' && IM.cut('x'.repeat(100), 10).length === 10, 'names are cleaned and cut');
+    ok(IM.summary(t, { parts: 3, subs: 0, skipped: [], left: 0 }) === '3 parts inserted.', 'three in');
+    const line = IM.summary(t, { parts: 1, subs: 1, skipped: [{ file: 'n.json', why: 'Not a part.' }], left: 1 });
+    ok(line === '1 part inserted. 1 sub-assembly inserted. Skipped: n.json (Not a part). 1 file was left out: at most 50 go in at once.', line);
+    ok(IM.summary(t, { parts: 0, subs: 0, skipped: [{ file: 'a', why: 'x' }], left: 0 }).startsWith('0 parts inserted.'), 'nothing went in');
+  }
   const AD = await import(DEV + 'asm-drawing.js');
   const { toPdf } = await import(DEV + 'drawing.js');
   const F = await import(path.join(REPO, 'tools/partcraft-test/fixtures.mjs'));
@@ -176,6 +187,22 @@ export async function runAssemblyToolsTests({ ok, section, oc = null, skip = (m)
     ok(ME.massRows({ ...p1 }).some(([k, v]) => k === 'Mass' && v === '785 g'), 'the panel: Mass 785 g for the steel box');
   }
 
+  section('assembly: invert hidden (0.15 MW.720)');
+  {
+    const a = A.newAssembly('Swap'), bx = F.flange();
+    const first = A.insertPart(a, bx.part);
+    for (let k = 0; k < 3; k++) A.insertPart(a, bx.part, { pid: first.part });
+    a.instances[0].hidden = true; a.instances[2].hidden = true;
+    const eyes = () => a.instances.map((i) => (i.hidden ? 1 : 0)).join('');
+    let n = A.invertHidden(a);
+    ok(eyes() === '0101' && n.shown === 2 && n.hidden === 2, `four parts, two hidden: the two sets swap (${eyes()})`);
+    ok(A.readAssembly(JSON.parse(JSON.stringify(a))).instances.map((i) => (i.hidden ? 1 : 0)).join('') === '0101', 'the hidden parts are still hidden after save and open');
+    A.invertHidden(a);
+    ok(eyes() === '1010' && !('hidden' in a.instances[1]), 'twice: the first view again');
+    const one = A.newAssembly('One'); A.insertPart(one, bx.part);
+    ok(A.invertHidden(one) === null && !one.instances[0].hidden, 'one shown part: nothing to swap');
+  }
+
   section('assembly: part properties, BOM and CSV');
   const fl = F.flange();
   const flB = xb(fl.part);
@@ -216,9 +243,9 @@ export async function runAssemblyToolsTests({ ok, section, oc = null, skip = (m)
       return out.filter((r) => r.length);
     };
     const t = parse(csv.replace(/^﻿/, ''));
-    ok(csv.startsWith('﻿') && t.length === 4 && t.every((r) => r.length === 10), 'CSV: BOM mark, header + 2 rows + total, 10 columns each');
+    ok(csv.startsWith('﻿') && t.length === 4 && t.every((r) => r.length === 11), 'CSV: BOM mark, header + 2 rows + total, 11 columns each');
     ok(t[1][4] === 'Weld-neck flange, "DN 65", 8 holes' && t[2][3] === '\'=HYPERLINK("x"),\nblock', 'quotes, commas and a line break round-trip; a cell starting with = gets a leading \' (no formula)');
-    ok(t[1][1] === '3' && t[2][1] === '2' && t[3][3] === 'Total' && t[3][1] === '5' && t[3][9] === '', 'quantities 3 and 2, total 5 parts, no total mass while a part has no material');
+    ok(t[1][1] === '3' && t[2][1] === '2' && t[3][3] === 'Total' && t[3][1] === '5' && t[3][10] === '', 'quantities 3 and 2, total 5 parts, no total mass while a part has no material');
     if (HAVE_PY) {
       const f = path.join(TMP, 'bom.csv'); fs.writeFileSync(f, csv);
       const j = JSON.parse(py('import csv,sys,json; print(json.dumps(list(csv.reader(open(sys.argv[1], encoding="utf-8-sig", newline="")))))', f));

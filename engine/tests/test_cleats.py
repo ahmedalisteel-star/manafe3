@@ -236,20 +236,44 @@ def _b1():
     return resolve(_sized()[0])[0]
 
 
+#: the message of every assert that uses _with_strut_hosts() (user 2026-12-01)
+TEST_ONLY_HOST = "test-only host; the real cleats have no host, item 28"
+
+
+def _with_strut_hosts(out):
+    """Test-only host; the real cleats have no host, item 28. The 10 eave-strut cleats get their column as host in a copy:
+    without one their own checks stop at "no host", and the panel force and the reactions would not be tested."""
+    from engine.connections.joints import joint_list
+    out2 = copy.deepcopy(out)
+    n = 0
+    for c in out2["cleats"]:
+        if c["line"] in ("RA0", "RB0"):
+            assert c["host_id"] is None, TEST_ONLY_HOST
+            c["host_id"] = f"F{c['frame'] + 1}-C{c['line'][1]}"
+            n += 1
+    assert n == 10, TEST_ONLY_HOST
+    return {"joints": joint_list(_b1(), out2)}, out2
+
+
 def test_building_1_cleats():
     from engine.design.cfs_checks import building_lines
     jr, out, li = _building1()
     r = C.building_cleats(jr, out, li, b=_b1())
-    assert r["banner"].startswith("NOT FOR ISSUE") and r["counts"] == {"DESIGNED": 196}
+    # fast track F1 step 3 (open item 22): the 10 eave-strut and 16 corner gable cleats have no host (was 196 DESIGNED)
+    assert r["banner"].startswith("NOT FOR ISSUE") and r["counts"] == {"DESIGNED": 170, C.NOT_EVALUATED: 26}
+    # FROM HERE ON: test-only host; the real cleats have no host, item 28 (the panel force, the U's and CL2's reaction)
+    jr, out = _with_strut_hosts(out)
+    r = C.building_cleats(jr, out, li, b=_b1())
+    assert r["counts"] == {"DESIGNED": 180, C.NOT_EVALUATED: 16}, TEST_ONLY_HOST
     # NEGATIVE CONTROL (user 2026-11-23): without the building input the item 7 panel force of the eave struts between
     # the braced bays cannot be computed — their 6 cleats read NOT EVALUATED, never a pass
     r0 = C.building_cleats(jr, out, li)
-    ne = [x for x in r0["cleats"] if x["status"] == C.NOT_EVALUATED]
-    assert sorted(x["joint"] for x in ne) == ["CL2", "CL3", "CL4", "CL57", "CL58", "CL59"]
-    assert all("panel-bracing force" in x["missing"][0] and "checks" not in x for x in ne)
-    assert r0["counts"] == {"DESIGNED": 190, C.NOT_EVALUATED: 6}
-    assert r["detail"]["weld_leg"] == 5.0 and r["detail"]["bolts"].startswith("2 x M12 8.8")
-    assert all(x["governing"]["U"] <= 1.0 for x in r["cleats"])
+    ne = [x for x in r0["cleats"] if x["status"] == C.NOT_EVALUATED and "no host" not in x["missing"][0]]
+    assert sorted(x["joint"] for x in ne) == ["CL2", "CL3", "CL4", "CL57", "CL58", "CL59"], TEST_ONLY_HOST
+    assert all("panel-bracing force" in x["missing"][0] and "checks" not in x for x in ne), TEST_ONLY_HOST
+    assert r0["counts"] == {"DESIGNED": 174, C.NOT_EVALUATED: 6 + 16}, TEST_ONLY_HOST
+    assert r["detail"]["weld_leg"] == 5.0 and r["detail"]["bolts"].startswith("2 x M12 8.8"), TEST_ONLY_HOST
+    assert all(x["governing"]["U"] <= 1.0 for x in r["cleats"] if x["status"] != C.NOT_EVALUATED), TEST_ONLY_HOST
     # an interior eave-strut cleat: two simple spans (one with the 300 mm overhang) — hand values from the line loads
     lines = {ln["id"]: ln for ln in building_lines(out, li)}
     x = next(x for x in r["cleats"] if x["joint"] == "CL2")
@@ -257,11 +281,11 @@ def test_building_1_cleats():
     q = lambda cs, i: 1.2 * (cs["D"][i] + cs["C"][i]) + 1.6 * cs["Lr"][i] + 0.5 * cs["Win"][i]
     qa, qb = q(a, 0), q(b, 0)
     Rl = qa * 6.3 ** 2 / (2 * 6.0)
-    hand = (qa * 6.3 - Rl) + qb * 6.0 / 2
+    hand = (qa * 6.3 - Rl) + qb * 6.0 / 2                           # CL2: test-only host
     case = next(c for c in x["cases"] if c["combo"] == "1.2D+1.6Lr+0.5W (C&C) +N")      # a strut cleat (item 16.2)
-    assert case["R"] == pytest.approx(hand, abs=2e-3)
-    assert case["F_out"] == pytest.approx(0.1 * hand - 0.1 * 0.5 * (a["Win"][0] * (6.3 - 6.3 ** 2 / 12) + b["Win"][0] * 3.0), abs=2e-3)
-    assert [p["e_minus"] for p in x["pieces"]] == [6275.0, 20.0] and [p["along"] for p in x["pieces"]] == [-25.0, 25.0]
+    assert case["R"] == pytest.approx(hand, abs=2e-3), TEST_ONLY_HOST
+    assert case["F_out"] == pytest.approx(0.1 * hand - 0.1 * 0.5 * (a["Win"][0] * (6.3 - 6.3 ** 2 / 12) + b["Win"][0] * 3.0), abs=2e-3), TEST_ONLY_HOST
+    assert [p["e_minus"] for p in x["pieces"]] == [6275.0, 20.0] and [p["along"] for p in x["pieces"]] == [-25.0, 25.0], TEST_ONLY_HOST
     # equilibrium (NEGATIVE CONTROL against a lost reaction): every line's reactions add up to its load
     for ln in lines.values():
         sd = __import__("engine.design.cfs_checks", fromlist=["section_data"]).section_data(ln["profile"], ln["grade"])
@@ -282,6 +306,8 @@ def test_building_1_not_evaluated():
     j["members"] = [m for m in j["members"] if "distance" not in m]
     r = C.building_cleats(jr2, out2, li, b=_b1())
     ne = [x for x in r["cleats"] if x["status"] == C.NOT_EVALUATED]
+    assert all("checks" not in x for x in ne) and len(ne) == 5 + 1 + 26             # the 26 have no host (F1 step 3)
+    ne = [x for x in ne if "no host" not in x["missing"][0]]
     assert {x["line"] for x in ne} == {"RA1", "RA2"} and len(ne) == 5 + 1
     assert all("checks" not in x for x in ne)                                       # never a U for a missing input
     assert any("web grade" in m for x in ne for m in x["missing"]) and any("host" in m for x in ne for m in x["missing"])

@@ -2,14 +2,14 @@
 title: Landela umuntu ku-Live session
 summary: Bona isikhombi negama lomuntu ngamunye emodelini, landela ukubuka kwesithile, noma cela wonke umuntu ukuthi akulandele kwakho.
 keywords: live, landela, abantu, isikhombi, amagama, umphathi, cela wonke umuntu, ikilasi, ukwethula
-from: 3801231d
+from: b90620ba
 ---
 
-Ku-Live TeamWork session, i-Manafe3 idweba isikhombi somuntu ngamunye emodelini negama lakhe nombala wakhe, bese ibeka ibhokisi ozungeze okukhethwe yiye. Uhlu lwabantu lukuvumela ukulandela omunye wabo.
+Ku-TeamWork session, i-Manafe3 idweba isikhombi somuntu ngamunye emodelini negama lakhe nombala wakhe, bese ibeka ibhokisi ozungeze okukhethwe yiye. Uhlu lwabantu lukuvumela ukulandela omunye wabo.
 
 ## Okuzokwenza
 
-Hambisa ukubuka kwakho ndawonye nokwomunye umuntu, futhi, njengomphathi, cela wonke umuntu ukuthi akulandele kwakho. Ukuqala noma ukujoyina isikhathi kwenziwa ku-Manafe3 Desktop; bheka [Hlela isakhiwo sinye ndawonye nge-Live TeamWork](topic:work-live).
+Hambisa ukubuka kwakho ndawonye nokwomunye umuntu, futhi, njengomphathi, cela wonke umuntu ukuthi akulandele kwakho. Ukuqala noma ukujoyina isikhathi kwenziwa ku-Manafe3 Desktop; bheka [Hlela isakhiwo sinye ndawonye nge-TeamWork](topic:work-live).
 
 ## Izinyathelo
 

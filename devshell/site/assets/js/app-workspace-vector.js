@@ -33,7 +33,7 @@ export const BY_GROUP = {
   library: 'cloud',
 };
 /** Single commands that sit in another menu than their group's (the registry's own ids). */
-export const BY_ID = { 'app.help': 'help', 'app.palette': 'help', 'app.settings': 'file' };
+export const BY_ID = { 'app.help': 'help', 'app.about': 'help', 'app.palette': 'help', 'app.settings': 'file' };
 const TEXT_ID = /^(text|mtext|text3d|note|font|spell)/;
 
 /**
@@ -52,7 +52,7 @@ export const SKETCH_BY_GROUP = {
   panels: 'window', panel: 'window', workspace: 'window', ws: 'window',
   library: 'extensions',
 };
-export const SKETCH_BY_ID = { 'app.help': 'help', 'app.palette': 'help', 'app.settings': 'window' };
+export const SKETCH_BY_ID = { 'app.help': 'help', 'app.about': 'help', 'app.palette': 'help', 'app.settings': 'window' };
 
 /**
  * The Rhino menu set (0.9 RH.1, 2026-11-09, a first-time visitor's ask): File Edit View Curve Surface Solid Mesh Dimension Transform Tools
@@ -75,7 +75,7 @@ export const RHINO_BY_GROUP = {
   library: 'tools',
 };
 export const RHINO_BY_ID = {
-  'app.help': 'help', 'app.palette': 'help', 'app.settings': 'tools', 'export.render': 'render',
+  'app.help': 'help', 'app.about': 'help', 'app.palette': 'help', 'app.settings': 'tools', 'export.render': 'render',
   'organize.union': 'solid', 'organize.subtract': 'solid', 'organize.intersect': 'solid', 'modify.push': 'solid', 'modify.follow': 'solid',
   'modify.tape': 'analyze', 'modify.protractor': 'analyze', 'modify.dim': 'dimension', 'draw.text3d': 'dimension',
   'modify.select': 'tools', 'modify.erase': 'edit', 'modify.paint': 'tools', 'camera.section': 'analyze', 'camera.sec-planes': 'analyze', 'camera.sec-cuts': 'analyze',
@@ -99,7 +99,7 @@ const DRAFTING_EXTRA = {
   dimension: ['takeoff', 'measure'], modify: ['align', 'revise', 'edit3d', 'uv', 'sculpt'], window: ['panels', 'panel', 'workspace', 'ws'],
 };
 const DRAFTING_BY_GROUP = (() => { const m = {}; for (const d of DRAFTING_MENUS) { for (const g of d.groups) m[g.toLowerCase()] = d.id; for (const g of DRAFTING_EXTRA[d.id] || []) if (!m[g]) m[g] = d.id; } return m; })();
-const DRAFTING_BY_ID = { 'app.help': 'help', 'app.palette': 'window', 'app.settings': 'tools', 'edit.undo': 'edit', 'edit.redo': 'edit' };
+const DRAFTING_BY_ID = { 'app.help': 'help', 'app.about': 'help', 'app.palette': 'window', 'app.settings': 'tools', 'edit.undo': 'edit', 'edit.redo': 'edit' };
 export const menuOrder = (set) => (set === 'sketch' ? SKETCH_ORDER : set === 'rhino' ? RHINO_ORDER : set === 'drafting' ? DRAFTING_ORDER : MENU_ORDER);
 
 export function menuOf(cmd, set = 'vector') {
@@ -156,8 +156,10 @@ export function menubar(E) {
   const has = (k) => (window.ccShellT?.has ? window.ccShellT.has(k) : false);
   const word = (k, fallback) => (has(k) ? T(k) : fallback);
   const text = (k) => (has(k) ? window.ccShellT(k) : String(k || ''));
-  const target = (c) => (c && c.sel ? E.A.root.querySelector(c.sel) || document.querySelector(c.sel) : null);
+  const target = (c) => (c && c.virtual ? document.body : c && c.id === 'app.about' ? document.querySelector('[data-about]') : c && c.sel ? E.A.root.querySelector(c.sel) || document.querySelector(c.sel) : null);   // ABT.1: the About dialog is the shell's; its button lives only in menus, so the command is filed whenever the dialog exists
   let open = null;   // {btn, panel}
+  // 0.16 (owner 2026-12-20: every command on the PRO-cad layouts): a command with no button of its own that the app's adapter still builds (it runs by its typed name, or opens a tab first) is in the menu too, run and greyed by the adapter
+  const typedOnly = (cmd) => !!cmd && !cmd.virtual && !target(cmd) && !!E.A.tool && E.A.tool(cmd.id, 'menubar')?.built === true;
 
   function groups(set) {
     const c = I(); if (!c) return [];
@@ -165,7 +167,7 @@ export function menubar(E) {
     try { for (const t of A.ribbon ? A.ribbon() : []) for (const g of t.groups) for (const id of [...g.large, ...g.stacks.flat()]) { const cmd = c.commands.find((x) => x.id === id); if (cmd && !ribbonLabel.has(cmd.group)) ribbonLabel.set(cmd.group, g.label); } } catch (e) { /* no ribbon: plain words */ }
     const menus = new Map(menuOrder(set).map((m) => [m, new Map()]));
     for (const cmd of c.commands) {
-      if (!target(cmd)) continue;
+      if (!target(cmd) && !typedOnly(cmd)) continue;
       const m = menuOf(cmd, set), g = menus.get(m);
       if (!g.has(cmd.group)) g.set(cmd.group, { key: cmd.group, label: ribbonLabel.get(cmd.group) || pretty(cmd.group), ids: [] });
       g.get(cmd.group).ids.push(cmd);
@@ -176,8 +178,9 @@ export function menubar(E) {
   const item = (cmd) => {
     const label = text(cmd.label), ic = el('i', { className: 'bi ' + (cmd.icon || 'bi-dot') + ' ws-icon-bi', 'aria-hidden': 'true' });
     const b = el('button', { type: 'button', className: 'vw-item', role: 'menuitem', 'data-vw-cmd': cmd.id, 'aria-label': label }, ic, el('span', {}, label));
+    if (cmd.id === 'app.about') b.setAttribute('data-about-open', '');   // ABT.1: the shell's own click handler opens the dialog (see the bar click below)
     setIcon(b, cmd.id, label, true);
-    const k = I()?.keysOf?.(cmd.id)?.[0]; if (k) b.append(el('kbd', {}, showSeq(k)));
+    const k = cmd.virtual ? cmd.keyText : I()?.keysOf?.(cmd.id)?.[0]; if (k) b.append(el('kbd', {}, cmd.virtual ? k : showSeq(k)));
     return b;
   };
   const shellItem = (sel, label) => el('button', { type: 'button', className: 'vw-item', role: 'menuitem', 'data-ws-shell': sel }, el('span', {}, label));
@@ -185,7 +188,7 @@ export function menubar(E) {
   function menuPanel(m) {
     const panel = el('div', { className: 'vw-panel', role: 'menu', hidden: true, 'data-vw-panel': m.id });
     const total = m.groups.reduce((n, g) => n + g.ids.length, 0);
-    const fold = m.groups.length > 1 && total > 14;   // a long menu: each group with more than one command is a submenu, as the big programs do
+    const fold = !m.flat && m.groups.length > 1 && total > 14;   // a long menu: each group with more than one command is a submenu, as the big programs do
     m.groups.forEach((g, i) => {
       if (fold && g.ids.length > 1) {
         panel.append(el('div', { className: 'vw-sub' }, el('button', { type: 'button', className: 'vw-item vw-subhead', role: 'menuitem', 'aria-haspopup': 'true', 'aria-expanded': 'false', 'data-vw-sub': '' }, el('span', {}, g.label), el('i', { className: 'bi bi-chevron-right', 'aria-hidden': 'true' })),
@@ -199,8 +202,8 @@ export function menubar(E) {
     const own = (id) => m.groups.some((g) => g.ids.some((c) => c.id === id));
     if (m.id === 'file' && !own('app.settings')) panel.append(el('hr', { role: 'separator' }), shellItem('[data-settings-open]', word('shell.ws.settings', 'Settings')));
     if (m.id === 'help' && !own('app.help')) panel.append(shellItem('[data-help-open]', word('shell.ws.help', 'Help')));
-    if (m.id === 'help') panel.append(el('hr', { role: 'separator' }), document.querySelector('[data-newhere]') ? el('button', { type: 'button', className: 'vw-item', role: 'menuitem', 'data-newhere-open': '' }, el('span', {}, T('shell.newhere.title'))) : null, el('button', { type: 'button', className: 'vw-item', role: 'menuitem', 'data-about-open': '' }, el('span', {}, T('shell.about.title', { app: document.querySelector('[data-about]')?.dataset.name || '' }))));   // About <app>: every Help menu (owner 2026-11-05)
-    if (m.id === 'window') for (const n of Object.keys(A.palettes || {})) if (n !== 'panel') panel.append(el('button', { type: 'button', className: 'vw-item', role: 'menuitem', 'data-vw-palette': n }, el('span', {}, typeof A.palettes[n].label === 'function' ? A.palettes[n].label('right-panel') : A.palettes[n].label || n)));
+    if (m.id === 'help') panel.append(...[el('hr', { role: 'separator' }), document.querySelector('[data-newhere]') ? el('button', { type: 'button', className: 'vw-item', role: 'menuitem', 'data-newhere-open': '' }, el('span', {}, T('shell.newhere.title'))) : null, own('app.about') ? null : el('button', { type: 'button', className: 'vw-item', role: 'menuitem', 'data-about-open': '' }, el('span', {}, T('shell.about.title', { app: document.querySelector('[data-about]')?.dataset.name || '' })))].filter(Boolean));   // append(null) would print the word "null"   // ABT.1: an app that carries its own app.about command shows that one, not a second   // About <app>: every Help menu (owner 2026-11-05)
+    if (m.id === 'window') for (const n of Object.keys(A.palettes || {})) if (n !== 'panel' && !A.palettes[n].layoutOnly) panel.append(el('button', { type: 'button', className: 'vw-item', role: 'menuitem', 'data-vw-palette': n }, el('span', {}, typeof A.palettes[n].label === 'function' ? A.palettes[n].label('right-panel') : A.palettes[n].label || n)));
     return panel;
   }
 
@@ -208,8 +211,10 @@ export function menubar(E) {
     const now = Date.now();
     if (!force && part.sig && now - part.checked < 1500) return;
     part.checked = now;
-    const list = (part.o.menus ? shapeMenus(part.o.menus, I()?.commands).map((m) => ({ ...m, groups: m.groups.map((g) => ({ ...g, ids: g.ids.filter(target) })).filter((g) => g.ids.length) })).filter((m) => m.groups.length)
+    const own = E.addon ? E.addon.commands() : [];   // VX.3: the layout's own add-on's commands (`addon:NAME`) and menu entries
+    const list0 = (part.o.menus ? shapeMenus(part.o.menus, [...(I()?.commands || []), ...own]).map((m) => ({ ...m, groups: m.groups.map((g) => ({ ...g, ids: g.ids.filter(target) })).filter((g) => g.ids.length) })).filter((m) => m.groups.length)
       : groups(part.o.set)).filter((m) => m.groups.length || m.id === 'help' || m.id === 'window');   // menus (v2): the layout's own menus
+    const list = E.addon ? E.addon.shapeMenuList(list0) : list0;   // VX.3: api.workspace.menu / menuItems, put in on every build so a redraw never loses them
     const sig = JSON.stringify(list.map((m) => [m.id, m.groups.map((g) => [g.key, g.label, g.ids.map((c) => c.id)])]));
     if (sig === part.lastSig && part.sig) return;
     part.sig = list.some((m) => m.groups.length) ? sig : null; part.lastSig = sig; close();
@@ -221,7 +226,8 @@ export function menubar(E) {
     const c = I(); if (!c) return;
     for (const b of panel.querySelectorAll('[data-vw-cmd]')) {
       const id = b.dataset.vwCmd, cmd = c.commands.find((x) => x.id === id);
-      let why = c.why ? c.why(id) : '';
+      if (b.dataset.vwCmd.startsWith('addon')) { b.setAttribute('aria-disabled', 'false'); b.dataset.vwWhy = ''; b.removeAttribute('aria-checked'); continue; }   // VX.3: an add-on's own entry is always available
+      let why = typedOnly(cmd) && A.can ? (A.can(id, 'menubar').reason || (A.can(id, 'menubar').enabled ? '' : T('shell.state.off'))) : c.why && id !== 'app.about' ? c.why(id) : '';   // ABT.1: About is always available (the dialog is the shell's)
       const d = E.declared ? E.declared(id, 'menubar') : null;   // one state language (UI.25): the layout's declaration for this item
       if (d && !d.enabled && !why) why = T('shell.state.off');
       b.hidden = !!d && !d.visible;
@@ -245,26 +251,33 @@ export function menubar(E) {
     if (r.right > w - 4) panel.style.left = Math.round(w - 4 - r.right) + 'px';
   }
   function run(b) {
-    const id = b.dataset.vwCmd, c = I(); if (!c) return;
+    const id = b.dataset.vwCmd, c = I();
+    if (id.startsWith('addon')) { Promise.resolve(E.addon?.runId(id)).then(() => E.soon()).catch((e) => say(String(e?.message || e), true)); return; }   // VX.3
+    if (!c) return;
     if (b.getAttribute('aria-disabled') === 'true') { explain(b.getAttribute('aria-label') || id, b.dataset.vwWhy); return; }
-    Promise.resolve(c.run(id)).then(() => E.soon()).catch((e) => say(String(e?.message || e), true));
+    Promise.resolve(typedOnly(c.commands.find((x) => x.id === id)) && A.run ? A.run(id, 'menubar', b) : c.run(id)).then(() => E.soon()).catch((e) => say(String(e?.message || e), true));
   }
 
   function mount(o, host) {
     const menus = el('div', { className: 'vw-menus', role: 'menubar', 'aria-label': T('shell.ws.vector.menubar') });
     const title = el('span', { className: 'vw-title' });
     const sh = (sel, cls, label) => el('button', { type: 'button', className: 'ws-shell-btn', 'data-ws-shell': sel, 'aria-label': label, title: label }, blockIcon({ bi: cls, block: 'menubar' }));
-    const right = o.shell === false ? null : el('div', { className: 'vw-right' }, sh('[data-help-open]', 'bi-question-circle', word('shell.ws.help', 'Help')), sh('[data-settings-open]', 'bi-gear', word('shell.ws.settings', 'Settings')));
+    // owner 2026-12-14: full screen too, with report, help and settings at the far right (as the plain title bar); it follows the shell's own button
+    const fsSrc = document.querySelector('[data-fs-cycle]');
+    const fsB = o.shell === false || !fsSrc ? null : sh('[data-fs-cycle]', 'bi-fullscreen', fsSrc.getAttribute('aria-label') || fsSrc.title || word('shell.screen.next.full', 'Full screen'));
+    const fsSync = () => { if (!fsB) return; fsB.hidden = fsSrc.hidden; const l = fsSrc.getAttribute('aria-label') || fsSrc.title; if (l) { fsB.title = l; fsB.setAttribute('aria-label', l); } fsB.setAttribute('aria-pressed', fsSrc.getAttribute('aria-pressed') || 'false'); };
+    const fsObs = fsB ? new MutationObserver(fsSync) : null; if (fsObs) { fsSync(); fsObs.observe(fsSrc, { attributes: true, subtree: true, childList: true }); }
+    const right = o.shell === false ? null : el('div', { className: 'vw-right' }, fsB, sh('[data-ws-report]', 'bi-bug', word('shell.about.report', 'Report a problem')), sh('[data-help-open]', 'bi-question-circle', word('shell.ws.help', 'Help')), sh('[data-settings-open]', 'bi-gear', word('shell.ws.settings', 'Settings')));
     const bar = el('nav', { className: 'vw-menubar ws-block', 'data-ws-blk': 'menubar', 'aria-label': T('shell.ws.vector.menubar') }, menus, title, right);
     host.append(bar);
-    const part = { el: bar, menus, title, sig: null, checked: 0, o };
+    const part = { el: bar, menus, title, sig: null, checked: 0, o, fsObs };
     // a click opens a menu; while one is open, moving onto the next title switches to it (as menu bars do); anything else closes
     bar.addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.vwOpen) { if (open?.btn === b) close(); else { build(part, true); show(menus.querySelector('[data-vw-open="' + b.dataset.vwOpen + '"]') || b); } return; }
       if (b.dataset.vwSub !== undefined) { const f = b.parentNode.querySelector('.vw-flyout'), on = f.hidden; for (const x of b.closest('.vw-panel').querySelectorAll('.vw-flyout')) x.hidden = true; f.hidden = !on; b.setAttribute('aria-expanded', String(on)); return; }
       if (b.dataset.vwPalette) { window.dispatchEvent(new CustomEvent('cc-vector-palette', { detail: b.dataset.vwPalette })); close(); return; }
-      if (b.dataset.vwCmd) { close(); run(b); return; }
+      if (b.dataset.vwCmd) { close(); if (b.hasAttribute('data-about-open')) return; run(b); return; }   // ABT.1: About opens through app-about.js's click handler
       close();   // the engine's own click handler opens the shell's dialogs ([data-ws-shell])
     });
     bar.addEventListener('pointerover', (e) => { const b = e.target.closest?.('[data-vw-open]'); if (b && open && open.btn !== b) show(b); });
@@ -283,8 +296,12 @@ export function menubar(E) {
     if (!I()) { part.ready = () => { if (part.el.isConnected) { build(part, true); E.soon(); } }; window.addEventListener('cc-input-ready', part.ready, { once: true }); }   // the registry boots after some layouts mount
     return part;
   }
-  function refresh(part, s) { build(part); part.title.textContent = (s.name || '') + (s.dirty ? ' *' : ''); }
-  function destroy(part) { close(); document.removeEventListener('pointerdown', part.away, true); if (part.ready) window.removeEventListener('cc-input-ready', part.ready); window.removeEventListener('keydown', part.esc, true); }
+  function refresh(part, s) {
+    build(part);
+    let node = null; try { const n = !part.el.closest('.blk-tb-dock') && typeof E.A.titleNode === 'function' ? E.A.titleNode(s) : null; node = n && n.nodeType === 1 ? n : null; } catch (e) { node = null; }   // the adapter draws its own title place (SuperCad Studio: project > file > app) or hands null; inside the title bar block's dock this title is hidden and the block's label holds the node (one node, one place)
+    if (node) { if (part.title.firstChild !== node || part.title.childNodes.length !== 1) part.title.replaceChildren(node); } else part.title.textContent = (s.name || '') + (s.dirty ? ' *' : '');
+  }
+  function destroy(part) { part.fsObs?.disconnect(); close(); document.removeEventListener('pointerdown', part.away, true); if (part.ready) window.removeEventListener('cc-input-ready', part.ready); window.removeEventListener('keydown', part.esc, true); }
   return { mount, refresh, destroy, close };
 }
 
@@ -308,7 +325,7 @@ export function toolpalette(E) {
   const built = (id) => A.tool(id, 'toolbox').built !== false;
 
   function layout(o = {}) {
-    const sets = (E.toolboxData ? E.toolboxData('toolpalette') : A.toolbox()).map((g) => ({ ...g, tools: g.tools.filter(built) })).filter((g) => g.tools.length);
+    const sets = (E.toolboxData ? E.toolboxData('toolpalette') : A.toolbox()).filter((g) => !g.away).map((g) => ({ ...g, tools: g.tools.filter(built) })).filter((g) => g.tools.length);
     const all = sets.flatMap((g) => g.tools), seen = new Set(), basic = [];
     for (const key of (o.basic === 'sketch' ? BASIC_SKETCH : o.basic === 'rhino' ? BASIC_RHINO : BASIC)) { const id = all.find((t) => !seen.has(t) && iconKey(t, label(t)) === key); if (id) { seen.add(id); basic.push(id); } }
     // an app whose tools are not drawing primitives (steel connections, take-off) would leave Basic nearly empty: top it up from its own sets, in order
@@ -351,7 +368,7 @@ export function toolpalette(E) {
     const sig = JSON.stringify([sets.map((g) => [g.id, g.label, g.tools]), basic, part.sel, on, iconStyle()]);
     if (sig === part.sig) return;
     part.sig = sig;
-    if (!sets.some((g) => g.id === part.sel)) part.sel = sets[0]?.id || null;
+    if (!sets.some((g) => g.id === part.sel)) part.sel = (sets.find((g) => g.start) || sets[0])?.id || null;   // `start`: the set that opens first, when an adapter names one
     part.grid.replaceChildren(...basic.map((id) => cell(id, on, false)));
     part.basicBox.hidden = !basic.length;
     const cur = sets.find((g) => g.id === part.sel);

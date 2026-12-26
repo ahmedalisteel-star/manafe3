@@ -133,6 +133,48 @@ export async function classifyMode({ APP, ROOT, WebIFC, IfcModel, quiet }) {
       'walls by type: the type row shows the code when its walls agree (B2010) and "varies" when they differ (one wall has its own Uniclass code)', withCols.walls.rows[0]);
     ok(JSON.stringify(SCH.schedules(OPS.snapshotModel(ed), loops, fmt).doors.head) === JSON.stringify(plain.doors.head), 'without the option the schedules are as before');
 
+    // MW.1147: group a schedule by a classification system in one choice (the project setting for code columns stays OFF)
+    {
+      const SL = await import(path.join(APP, 'schedule-layouts.js'));
+      const w1 = W(), sn = OPS.snapshotModel(ed), lay = { units: 'mm', t: (k) => ({ 'model.sch.total': 'Total', 'sched.subtotal': 'Subtotal', 'sched.novalue': '—', 'sched.cls.none': 'No code' }[k] || k), standard: {} };
+      const mk = (systems) => { const a = SCH.schedules(sn, loops, fmt); CS.offerClassGroups(a, { systems: systems.map((x) => ({ id: x, name: C.systemById(x).name })), codes: (sys) => CM.effectiveCodes(w1, sys) }); return a; };
+      const all = mk(['uniclass', 'uniformat']);
+      const tab = (k) => SL.describeSchedule(k, all[k], sn);
+      const grp = (k, layout) => SL.layOut(tab(k), layout, lay).laid;
+      const heads = (l) => l.lines.filter((x) => x.kind === 'group').map((x) => x.label);
+      const wt = tab('walls'), plainLaid = SL.layOut(wt, {}, lay).laid;
+      ok(wt.cls && wt.cls.systems.map((x) => x.id).join() === 'uniclass,uniformat' && !wt.head.includes('Uniclass'), 'group by system: the walls schedule is offered both systems, with no code column added (setting off)');
+      const g = grp('walls', { groupBy: 'cls:uniclass' });
+      ok(heads(g).join('|') === 'EF_25_10 Walls|Ss_25_10_32 Framed wall structure systems', 'walls: headings read "<code> <title>"', heads(g));
+      const ci = g.colIds.indexOf('count'), li = g.colIds.indexOf('length');
+      const rowsOf = g.lines.filter((x) => x.kind === 'row'), subs = g.lines.filter((x) => x.kind === 'subtotal'), tot = g.lines.find((x) => x.kind === 'total');
+      ok(rowsOf.length === 2 && rowsOf[0].vals[ci] === 1 && rowsOf[1].vals[ci] === 3 && subs.length === 2 && subs[1].vals[ci] === 3 && !rowsOf.some((x) => x.cells.includes('varies')),
+        'one wall type, one wall with its own code and three with the type\'s: the type row appears under each code with its own count (1 and 3), a subtotal each, no "varies" group', rowsOf.map((x) => x.cells));
+      const sumv = (ls, j) => ls.reduce((a, x) => a + (x.vals[j] || 0), 0), pr = plainLaid.lines.filter((x) => x.kind === 'row');
+      ok(sumv(rowsOf, ci) === sumv(pr, ci) && sumv(rowsOf, li) === sumv(pr, li) && sumv(rowsOf, g.colIds.indexOf('net')) === sumv(pr, plainLaid.colIds.indexOf('net')) && sumv(rowsOf, g.colIds.indexOf('gross')) === sumv(pr, plainLaid.colIds.indexOf('gross')) && sumv(rowsOf, g.colIds.indexOf('deductions')) === sumv(pr, plainLaid.colIds.indexOf('deductions')),
+        'the parts add up to the unsplit row: no wall counted twice, none dropped (count, length, gross, deductions, net)');
+      ok(rowsOf.flatMap((x) => x.ids).sort().join() === pr.flatMap((x) => x.ids).sort().join() && tot && tot.vals[ci] === sumv(pr, ci), 'the elements of the parts are the elements of the row; the grand total is the same as ungrouped');
+      ok(subs[0].vals[li] === rowsOf[0].vals[li], 'a subtotal is the figures of the rows under its heading');
+      const gd = grp('doors', { groupBy: 'cls:uniclass' }), gu = grp('doors', { groupBy: 'cls:uniformat' });
+      ok(heads(gd).join('|') === 'EF_25_30 Doors and windows' && heads(gu).join('|') === 'No code' && grp('windows', { groupBy: 'cls:uniclass' }).lines.some((x) => x.label === 'EF_25_30 Doors and windows') && heads(grp('rooms', { groupBy: 'cls:uniclass' })).join('|') === 'No code',
+        'doors, windows and rooms group too; the two systems group by their own codes; elements with no code come under "No code"', [heads(gd), heads(gu)]);
+      ok(heads(grp('walls', { groupBy: 'cls:uniformat' })).join('|') === 'B2010', 'UniFormat on the walls: all four carry B2010, one group, nothing split');
+      const no = grp('walls', { groupBy: 'cls:nope' });
+      ok(heads(no).length === 0 && JSON.stringify(no.lines.map((x) => x.cells)) === JSON.stringify(plainLaid.lines.map((x) => x.cells)), 'a set-up naming a system the project no longer has: no grouping, the schedule as it was');
+      ok(JSON.stringify(grp('walls', { groupBy: null }).lines.map((x) => x.cells)) === JSON.stringify(plainLaid.lines.map((x) => x.cells)) && JSON.stringify(SL.layOut(tab('walls'), { groupBy: 'type' }, lay).laid.head) === JSON.stringify(SL.layOut(wt, { groupBy: 'type' }, lay).laid.head), 'No grouping: exactly as before; grouping by an ordinary column still works');
+      const sf = SL.flat(g);
+      ok(sf.rows.length === g.lines.length - 1 && sf.total && sf.ids.length === sf.rows.length && /^EF_25_10 Walls/.test(sf.rows[0][0]), 'the flat schedule (sheet, CSV, workbook) carries the same groups and subtotals');
+      const sh = SL.sheetOf(g, 'mm');
+      ok(JSON.stringify(sh).includes('EF_25_10 Walls') && JSON.stringify(sh).includes('Subtotal'), 'the workbook sheet has the headings and subtotals');
+      ok(!SL.describeSchedule('walls', SCH.schedules(sn, loops, fmt).walls, sn).cls && ((await SL.layOut(SL.describeSchedule('walls', SCH.schedules(sn, loops, fmt).walls, sn), { groupBy: 'cls:uniclass' }, lay)).laid.lines.every((x) => x.kind !== 'group')), 'a project with no system is not offered the choice');
+      // the setting ON: the columns and the old way still work
+      const on = CS.addClassificationColumns(mk(['uniclass', 'uniformat']), { systems: ['uniclass', 'uniformat'], codes: (sys) => CM.effectiveCodes(w1, sys), label: (x) => C.systemById(x).name, varies: 'varies' });
+      const t2 = SL.describeSchedule('walls', on.walls, sn), g2 = SL.layOut(t2, { groupBy: 'cls:uniclass' }, lay).laid, old = SL.layOut(t2, { groupBy: 'uniclass' }, lay).laid;
+      const uc = g2.head.indexOf('Uniclass');
+      ok(old.lines.some((x) => x.label === 'Uniclass: varies'), 'setting on: grouping by the column the old way still gives the "varies" group');
+      ok(uc >= 0 && g2.lines.filter((x) => x.kind === 'row').map((x) => x.cells[uc]).join() === 'EF_25_10,Ss_25_10_32' && !g2.lines.some((x) => x.cells.includes('varies')), 'setting on: the group by choice splits the rows and the code column of each part says its own code', g2.lines.map((x) => x.cells));
+    }
+
     // save, reopen: the round trip, read three ways
     const bytes = ed.save();
     txt = dec(bytes);
@@ -217,6 +259,100 @@ export async function classifyMode({ APP, ROOT, WebIFC, IfcModel, quiet }) {
     const txt = dec(ed.save());
     ok(c.effective.uniclass.code === 'Ss_25_10_30' && c.others[0]?.code === 'W-01' && (txt.match(/IFCCLASSIFICATION\(/g) || []).length === 2 && !/'Ss_25_13_50'/.test(txt) && /'W-01'/.test(txt),
       'changing it reuses the file\'s own IfcClassification (no second Uniclass), replaces the old code and leaves the office code alone', [(txt.match(/IFCCLASSIFICATION\(/g) || []).length]);
+  }
+
+  // ---------------------------------------------------------------------------------------------------- 0.14 MW.517: proposed by an assistant
+  console.log('== codes an assistant proposes, a person accepts');
+  {
+    const CP = await import(path.join(APP, 'classify-propose.js'));
+    const AG = await import(path.join(APP, 'agents.js'));
+    const { createDispatcher } = await import(path.join(APP, 'host.js'));
+    const mk = async () => boot(new TextEncoder().encode(N.newBuilding({ name: 'Proposed', levels: N.stackLevels(1, 3000, () => 'Level 1'), fileName: 'p.ifc', now: new Date('2026-12-09T12:00:00Z') })));
+    const ed = await mk(), ed2 = await mk();
+    const L1 = OPS.snapshotModel(ed).levels[0];
+    const draw = (e) => { e.modelChange(OPS.drawWalls({ storey: OPS.snapshotModel(e).levels[0].guid, segs: [{ a: [0, 0], b: [6000, 0] }, { a: [6000, 0], b: [6000, 4000] }, { a: [6000, 4000], b: [0, 4000] }, { a: [0, 4000], b: [0, 0] }], typeKey: 'ext-2x6', height: 2700 }));
+      const sn = OPS.snapshotModel(e); e.modelChange(OPS.placeOpening({ wall: sn.walls[0].guid, typeKey: 'door-single', offset: 1000, sill: 0 })); e.modelChange(OPS.placeFloor({ storey: OPS.snapshotModel(e).levels[0].guid, seed: [3000, 2000], mode: 'building' })); };
+    draw(ed); draw(ed2);
+    const W = () => new ModelWriter(WebIFC, ed.api, ed.mid);
+    const snap = OPS.snapshotModel(ed), walls = snap.walls.map((x) => x.guid), door = snap.openings.find((o) => o.kind === 'door').guid;
+    const table = C.packIndex(packs.map((p) => p.pack)), defaults = C.readDefaults(data('defaults-uniclass.json'));
+    const d = createDispatcher({ server: { name: 'bimcraft', title: 'BimCraft', version: 'test' }, allowed: () => ['read', 'edit'] });
+    for (const def of AG.modelTools({ ed: () => ed, apply: async (label, op) => ed.modelChange(op, { label: 'Assistant: ' + label }), classTables: async () => ({ table, defaults }) })) d.tool(def);
+    const call = async (name, a = {}) => { const r = await d.call(name, a, { client: { name: 'TestAssistant' } }); if (r.isError) throw new Error(name + ': ' + (r.content?.[0]?.text || 'error')); return r.structuredContent; };
+    const listed = AG.modelTools({ ed: () => ed, apply: async () => ({}) }).filter((x) => /^classification_/.test(x.name));
+    ok(listed.map((x) => x.name + ':' + x.group + ':' + !!x.untrusted).join() === 'classification_candidates:read:true,classification_propose:edit:false,classification_proposals:read:true', 'three tools: names, groups, the readers marked untrusted', listed.map((x) => x.name));
+    ok(listed.every((x) => x.inputSchema?.type === 'object' && x.inputSchema.additionalProperties === false) && listed[1].inputSchema.properties.proposals.items.properties.reason.maxLength === 200 && listed[0].inputSchema.properties.limit.maximum === 500, 'schemas: objects without extra properties, reason at most 200 characters, a page of at most 500');
+
+    const cw = await call('classification_candidates', { system: 'uniclass', filter: { kind: 'wall' } });
+    const cd = await call('classification_candidates', { system: 'uniclass', filter: { kind: 'door' } });
+    ok(cw.elements.length === 4 && cw.elements.every((e) => e.kind === 'wall' && e.codes.length > 0 && e.codes.length <= 12 && e.level === 'Level 1' && e.codes[0].code === 'EF_25_10') && cw.left === 0 && cw.after === null, 'candidates for walls: four unclassified walls, up to 12 codes each, the table\'s own link first, the level named', cw.elements[0]);
+    ok(cw.elements.every((e) => e.codes.every((c) => !/\bdoors?\b/i.test(c.title) || /\bwalls?\b/i.test(c.title))), 'candidates for walls are not codes for doors');
+    ok(cd.elements.length === 1 && cd.elements[0].guid === door && cd.elements[0].codes[0].code === 'EF_25_30', 'candidates for doors: the door, with the door code first', cd.elements[0]);
+    const page = await call('classification_candidates', { system: 'uniclass', limit: 2 }), page2 = await call('classification_candidates', { system: 'uniclass', limit: 2, after: page.after });
+    ok(page.elements.length === 2 && page.left > 0 && page.after && page2.elements.every((e) => !page.elements.some((x) => x.guid === e.guid)) && page.total === page2.total, 'paged: the second page starts after the first, the count left is told');
+
+    const before = dec(ed.save()), steps0 = ed.changes.length;
+    const props = [walls[0], walls[1], walls[2], walls[3]].map((g, i) => ({ id: g, code: 'EF_25_10', reason: i ? 'wall ' + i : '<b>wall</b> one' })).concat([{ id: door, code: 'EF_25_30', reason: 'a door' }, { id: snap.derived.floors[0].guid, code: 'ZZ_99_99', reason: 'no such code' }]);
+    const pr = await call('classification_propose', { system: 'uniclass', proposals: props });
+    ok(pr.taken.length === 5 && pr.refused.length === 1 && /ZZ_99_99/.test(pr.refused[0].reason) && pr.open === 5, 'six proposals, one with a code that is not in the table: five taken, one refused with the reason', pr);
+    const txtAfter = dec(ed.save());
+    ok(ed.changes.length === steps0 && CM.codesOf(W(), W().byGuid(walls[0])).effective.uniclass === undefined && count(txtAfter, /IFCRELASSOCIATESCLASSIFICATION\(/g) === count(before, /IFCRELASSOCIATESCLASSIFICATION\(/g), 'the model is unchanged: no undo step, no code on a wall, no classification relation');
+    const sr = await call('steps_recent', {}).catch(() => null);
+    ok(!sr || sr.counts.done === steps0, 'steps_recent shows no new step');
+    ok(/CadCraft_ClassificationProposals/.test(txtAfter), 'the proposals are in the file, in the project\'s own property set');
+    const lst = await call('classification_proposals', {});
+    ok(lst.open === 5 && lst.proposals.every((p) => p.by === 'TestAssistant' && p.at && p.state === 'open') && lst.proposals.find((p) => p.id === walls[0]).reason === '<b>wall</b> one', 'classification_proposals: five open, by the assistant\'s name, the reason kept as plain text');
+    const rep = await call('classification_propose', { system: 'uniclass', proposals: [{ id: walls[2], code: 'EF_25_30', reason: 'second thought' }] });
+    ok(rep.taken[0].replaced === 'EF_25_10' && rep.open === 5 && (await call('classification_proposals', {})).proposals.filter((p) => p.id === walls[2]).length === 1, 'a second proposal for the same element and system replaces the first (still five open)');
+    await call('classification_propose', { system: 'uniclass', proposals: [{ id: walls[2], code: 'EF_25_10', reason: 'back' }] });
+    const cw2 = await call('classification_candidates', { system: 'uniclass', filter: { kind: 'wall' } });
+    ok(cw2.elements.filter((e) => e.proposed).length === 4, 'candidates say which elements already carry a proposal', cw2.elements.map((e) => e.proposed));
+
+    const keys = CP.openProposals(W()).map((p) => CP.proposalKey(p));
+    ok(keys.length === 5, 'five open proposals in the list', keys.length);
+    const rowOf = (g) => CP.openProposals(W()).find((p) => p.guid === g);
+    ok(rowOf(walls[0]).code === 'EF_25_10' && rowOf(walls[0]).title === 'Walls', 'a row has the code and its title from the table');
+    CO.changeProposal(ed, 'uniclass|' + walls[3], 'EF_25_30', 'Doors and windows');
+    ok(ed.changes.length === steps0 && rowOf(walls[3]).code === 'EF_25_30', 'changing a proposal\'s code is not an undo step');
+    ed.modelChange(CO.acceptProposals(keys), { label: 'Accept 5' });
+    ok(ed.changes.length === steps0 + 1, 'accept all five: ONE step in the Changes list');
+    ok(CM.codesOf(W(), W().byGuid(walls[0])).own.uniclass?.code === 'EF_25_10' && CM.codesOf(W(), W().byGuid(walls[3])).own.uniclass.code === 'EF_25_30' && CM.codesOf(W(), W().byGuid(door)).own.uniclass.code === 'EF_25_30' && CP.openProposals(W()).length === 0, 'the codes are on the elements and the proposals are gone');
+    ed2.modelChange(CO.setClassification([OPS.snapshotModel(ed2).walls[0].guid], { system: 'uniclass', code: 'EF_25_10', title: 'Walls' }));
+    const lineOf = (t, code) => (t.match(new RegExp('^#\\d+ ?= ?IFCCLASSIFICATIONREFERENCE\\([^\\n]*' + code + '[^\\n]*$', 'm')) || [''])[0].replace(/#\d+/g, '#');
+    const refAccepted = lineOf(dec(ed.save()), 'EF_25_10'), refHand = lineOf(dec(ed2.save()), 'EF_25_10');
+    ok(refAccepted !== '' && refAccepted === refHand, 'the reference an accepted code writes is the one the hand path writes, byte for byte (ids aside)', [refAccepted, refHand]);
+    ed.undo();
+    ok(ed.changes.length === steps0 && CM.codesOf(W(), W().byGuid(walls[0])).own.uniclass === undefined && CP.openProposals(W()).length === 5 && dec(ed.save()).includes('CadCraft_ClassificationProposals'), 'one undo takes all five codes off and the five proposals are back');
+    ed.redo();
+    ok(CM.codesOf(W(), W().byGuid(walls[1])).own.uniclass?.code === 'EF_25_10' && CP.openProposals(W()).length === 0, 'redo gives the codes again');
+    ed.undo();
+
+    CO.declineProposals(ed, ['uniclass|' + walls[1]]);
+    ok(!CP.openProposals(W()).some((p) => p.guid === walls[1]) && ed.changes.length === steps0, 'declined: it leaves the list, no undo step');
+    const again = await call('classification_propose', { system: 'uniclass', proposals: [{ id: walls[1], code: 'EF_25_10', reason: 'again' }] });
+    ok(again.refused.length === 1 && /eclined/.test(again.refused[0].reason) && again.taken.length === 0, 'proposing the same code for it again is refused as declined', again);
+    const diff = await call('classification_propose', { system: 'uniclass', proposals: [{ id: walls[1], code: 'EF_25_30', reason: 'other' }] });
+    ok(diff.taken.length === 1, 'a different code for it is taken');
+    CO.declineProposals(ed, ['uniclass|' + walls[1]]);
+    const dd = await call('classification_candidates', { system: 'uniclass', filter: { kind: 'wall' } });
+    ok(dd.elements.find((e) => e.guid === walls[1]).declined === 'EF_25_30', 'candidates mark the element "declined: <code>"');
+    ok((await call('classification_proposals', { state: 'declined' })).declined === 1, 'the declined list can be read');
+
+    ed.modelChange(CO.setClassification([walls[2]], { system: 'uniclass', code: 'EF_25_10', title: 'Walls' }));
+    ok(!CP.readProposals(W()).some((p) => p.guid === walls[2] && p.state === 'open'), 'a code accepted by hand while a proposal waits closes the proposal');
+    const stale = await call('classification_propose', { system: 'uniclass', proposals: [{ id: walls[2], code: 'EF_25_10', reason: 'has one' }] });
+    ok(stale.refused.length === 1 && /already has/.test(stale.refused[0].reason), 'an element that has a code is refused');
+    ed.undo();
+
+    const re = await boot(ed.save()), wr = new ModelWriter(WebIFC, re.api, re.mid);
+    ok(CP.openProposals(wr).length >= 3 && CP.readProposals(wr).some((p) => p.state === 'declined' && p.guid === walls[1]), 'saved and reopened: open proposals and declined ones are still there', CP.readProposals(wr).length);
+    ok(CM.codesOf(wr, wr.byGuid(walls[0])).own.uniclass === undefined, 'reopened: still no code on the wall');
+    const odd = await call('classification_propose', { system: 'uniclass', proposals: [{ id: walls[0], code: 'EF_25_10', reason: 'a\u0007b\nc' }] });
+    ok(odd.taken.length === 1 && !/[\u0000-\u001f]/.test((await call('classification_proposals', {})).proposals.find((p) => p.id === walls[0]).reason), 'control characters in a reason are taken out');
+    const d2 = createDispatcher({ server: { name: 'bimcraft', title: 'BimCraft', version: 'test' }, allowed: () => ['read', 'edit'] });
+    for (const def of AG.modelTools({ ed: () => ed, apply: async () => ({}) })) d2.tool(def);
+    const nt = await d2.call('classification_propose', { system: 'omniclass', proposals: [{ id: walls[0], code: '21-02 20 10', reason: 'x' }] });
+    ok(!nt.isError && nt.structuredContent.taken.length === 0 && nt.structuredContent.refused.length === 1 && /table/.test(nt.structuredContent.refused[0].reason), 'with no code table for the system the proposal is refused, saying why', nt.structuredContent);
   }
 
   console.log(`\n${n - bad} ok, ${bad} failed`);

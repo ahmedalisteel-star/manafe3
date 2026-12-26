@@ -2,14 +2,14 @@
 title: Sekot personai Live sesijā
 summary: Redziet katras personas rādītāju un vārdu modelī, sekojiet kāda skatam vai lūdziet visiem sekot jūsu skatam.
 keywords: live, sekot, cilvēki, kursors, rādītājs, vārdi, saimnieks, lūgt visiem sekot man, klase, prezentēt
-from: 3801231d
+from: b90620ba
 ---
 
-Live TeamWork sesijā Manafe3 zīmē katras personas rādītāju modelī ar viņa vārdu un krāsu un ieliek kasti ap to, ko viņš atlasījis. Dalībnieku saraksts ļauj sekot kādam no tiem.
+TeamWork sesijā Manafe3 zīmē katras personas rādītāju modelī ar viņa vārdu un krāsu un ieliek kasti ap to, ko viņš atlasījis. Dalībnieku saraksts ļauj sekot kādam no tiem.
 
 ## Ko jūs darīsiet
 
-Pārvietojiet savu skatu kopā ar cita cilvēka skatu un, kā saimniekam, lūdziet visiem sekot jūsu skatam. Sesijas sākšana vai pievienošanās notiek Manafe3 Desktop; skatiet [Detalizēt vienu konstrukciju kopā ar Live TeamWork](topic:work-live).
+Pārvietojiet savu skatu kopā ar cita cilvēka skatu un, kā saimniekam, lūdziet visiem sekot jūsu skatam. Sesijas sākšana vai pievienošanās notiek Manafe3 Desktop; skatiet [Detalizēt vienu konstrukciju kopā ar TeamWork](topic:work-live).
 
 ## Soļi
 

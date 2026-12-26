@@ -5,22 +5,24 @@
  * accessors for the variables start() assigns (read and written as ctx.<name>, exactly as the closure's own variable was).
  */
 import { drawingSet, cleanDrawingSettings, STATUSES } from './drawings.js';   // Manafe3 (changed file): cleanDrawingSettings, STATUSES (field fix 24)
+import { weldWords } from './manafe3/welds.js';   // Manafe3 (F2 weld rows)
 import { mountDrawingsUi } from './manafe3/drawings-ui.js';   // Manafe3 (changed file, field fixes 18, 19, 23, 24)
 import { toPdf } from './pdf.js';
 import { t as tr } from './i18n.js';
 import { PAPER_KEYS, paperLabel, DEFAULT_PAPER } from './paper.js';
 import { sheetStatus, planIssue } from './issues.js';
 import { el } from './ui-util.js';
-import { sheetDxf, sheetModel } from './dwgout.js';
+import { sheetDxf, sheetModel, LAYER_SETS } from './dwgout.js';
 import { zip } from './zip.js';
 import { shopSet } from './shop.js';
+import { keptFrom } from './kept-marks.js';
 
 export function mountDrawings(ctx) {
   const { ui, print, fillPaper, setSetting, edit, selectedPart, safeName, download, exportNc, exportIfc, restoreFocus, mm } = ctx;
 
   function makeDrawings(paper = ctx.settings.paper, titleBlock = null) {
     const set = drawingSet(ctx.model.state, ctx.built, ctx.marks, { date: (titleBlock?.use && titleBlock.date) || new Date().toISOString().slice(0, 10), paper, titleBlock, m3: ctx.model.state.m3drawings || {} });   // Manafe3: the set's drawing settings (field fixes 18, 19, 24)
-    if (set.builtUpLeftOut?.length) print('Assembly drawings of built-up members come in Phase 6; left out: ' + set.builtUpLeftOut.join(', ') + '.');   // Manafe3; i18n-ignore (English for now)
+    if (set.builtUpLeftOut?.length) print('Columns and rafters are drawn once PEB > Connection parts… is made; left out: ' + set.builtUpLeftOut.join(', ') + '.');   // Manafe3; i18n-ignore (English for now)
     return set;
   }
   /** The whole set as one PDF and its download: the drawings dialog's "all sheets" button, and the export set's entry (exportSet). */
@@ -42,7 +44,7 @@ export function mountDrawings(ctx) {
     can: (kind) => (!exportSet.kinds.includes(kind) ? 'unknown' : ctx.built.parts.length ? null : 'empty'),
     async run(kind, o = {}) {
       if (kind === 'pdf') { const set = makeDrawings(paperOf(o.paper), o.titleBlock || null); if (!set.sheets.length) return []; await saveSetPdf(set); return [{ sheets: sheetRows(set, !!o.titleBlock) }]; }   // o.titleBlock: the project's fields go in the sheets' own title block
-      if (kind === 'dstv') await exportNc(); else if (kind === 'ifc') await exportIfc();
+      if (kind === 'dstv') await exportNc(); else if (kind === 'ifc') await exportIfc({ ifcSchema: o.ifcSchema || 'IFC4' });   // 0.11 IFC43.2: the Export set's IFC version answer; none = IFC4, never a dialog
       return [];
     },
   };
@@ -64,6 +66,7 @@ export function mountDrawings(ctx) {
     ui.dwgSheet.value = String(Math.min(at, ctx.dwgSet.sheets.length - 1));
     syncIssue();
     fillPaper(ui.dwgPaper);
+    ui.dwgLayers.value = ctx.settings.cadLayers;
     ui.dwgNote.textContent = tr('dwg.note', { n: ctx.dwgSet.sheets.length, paper: paperLabel(ctx.dwgSet.paper), ref: ctx.dwgSet.ref });
     const st0 = cleanDrawingSettings(ctx.model.state.m3drawings || {}).title.status;   // Manafe3 (field fix 24): the issue note follows the title block's status
     if (!ui.issueNote.value || ui.issueNote.value === tr('issue.note.default') || STATUSES.includes(ui.issueNote.value)) ui.issueNote.value = st0;
@@ -92,7 +95,7 @@ export function mountDrawings(ctx) {
     const date = new Date().toISOString().slice(0, 10);
     const list = planIssue(ctx.dwgSet.sheets, ctx.model.state.issues, ids, { date, note: ui.issueNote.value });
     if (!list.length) return;
-    if (!edit(tr('issue.undo'), (tx) => tx.addIssues(list))) return;
+    if (!edit(tr('issue.undo'), (tx) => { tx.addIssues(list); tx.keepMarks(keptFrom(ctx.marks, ctx.model.state.footings, ctx.dwgSet.sheets.filter((s) => list.some((x) => x.sheet === s.id)))); })) return;   // an issued mark stays
     const at = Number(ui.dwgSheet.value) || 0;
     if (fillDrawings(at)) drawList(ui.dwgCanvas, ctx.dwgSet.sheets[Number(ui.dwgSheet.value)]);
     print(list.length === 1 ? tr('issue.done.one', { number: list[0].number, rev: list[0].rev }) : tr('issue.done.all', { n: list.length }));
@@ -106,16 +109,18 @@ export function mountDrawings(ctx) {
   function syncFormat() {
     ui.dwgOneLabel.textContent = tr('dwg.one', { format: fmtName() });
     ui.dwgAllLabel.textContent = tr('dwg.all', { format: fmtName() });
+    ui.dwgLayers.hidden = ui.dwgFormat.value === 'pdf';   // a PDF has no layers
   }
+  ui.dwgLayers.addEventListener('change', () => setSetting('cadLayers', LAYER_SETS.includes(ui.dwgLayers.value) ? ui.dwgLayers.value : 'dc'));
   ui.dwgFormat.addEventListener('change', syncFormat);
   syncFormat();
   let dwgWriter = null;
   async function cadFiles(sheets) {
-    const f = ui.dwgFormat.value;
+    const f = ui.dwgFormat.value, layers = ctx.settings.cadLayers;
     const name = (sh) => safeName() + ' ' + sh.number + (f === 'dxf' ? '.dxf' : '.dwg');
     if (f === 'dxf') {
       let fills = 0;
-      const files = sheets.map((sh) => { const r = sheetDxf(sh, { title: sh.title }); fills += r.notes.reduce((t, n) => t + n.n, 0); return { name: name(sh), data: latin1(r.text) }; });
+      const files = sheets.map((sh) => { const r = sheetDxf(sh, { title: sh.title, layers }); fills += r.notes.reduce((t, n) => t + n.n, 0); return { name: name(sh), data: latin1(r.text) }; });
       return { files, notes: fills ? [tr('dxf.note.fills', { n: fills })] : [] };
     }
     if (!dwgWriter) {
@@ -123,7 +128,7 @@ export function mountDrawings(ctx) {
       catch { print(tr('dwg.nowriter')); return null; }
     }
     const version = f.slice(4), notes = [];
-    const files = sheets.map((sh) => { const r = dwgWriter.writeDwg(sheetModel(sh, { title: sh.title }), { version }); notes.push(...r.report.notes); return { name: name(sh), data: r.bytes }; });
+    const files = sheets.map((sh) => { const r = dwgWriter.writeDwg(sheetModel(sh, { title: sh.title, layers }), { version }); notes.push(...r.report.notes); return { name: name(sh), data: r.bytes }; });
     return { files, notes };
   }
   const latin1 = (s) => Uint8Array.from(s, (c) => c.charCodeAt(0) & 255);
@@ -163,7 +168,7 @@ export function mountDrawings(ctx) {
   /** (Re)makes the set: one sheet per part mark, on the chosen sheet size. Opens on the part's own mark, else on sheet `at`. */
   function fillShop(partId, at) {
     const date = new Date().toISOString().slice(0, 10);
-    const weld = (part) => { const w = ctx.built.welds.find((x) => x.between.includes(part.id)); return w ? tr('app.shop.weld', { size: w.size, where: w.where.toLowerCase() }) : ''; };
+    const weld = (part) => { const w = ctx.built.welds.find((x) => x.between.includes(part.id)); return w?.m3 ? weldWords(w) : w ? tr('app.shop.weld', { size: w.size, where: w.where.toLowerCase() }) : ''; };
     const set = shopSet(ctx.built, ctx.marks, { model: ctx.model.state.name, date, paper: ctx.settings.paper, weld });
     if (!set.sheets.length) { print(tr('app.dwg.empty')); return false; }
     shopSheets = set.sheets;

@@ -10,30 +10,51 @@ import { getProfile, plateName, holeFaces } from './profiles.js';
 import { nodeName } from './model.js';
 import { shopRefusal } from './shop.js';
 import { builtUpBlock, makeBuiltUpButton } from './manafe3/builtup-ui.js';   // Manafe3 (changed file, MANAFE3-CHANGES.md): the built-up section editor
+import { selectAssemblyBlock } from './manafe3/select-assembly-ui.js';   // Manafe3 (changed file, F1 follow-up 2026-12-03): Select assembly
 
 export function mountMemberProps(ctx) {
   const { ST, print, edit, deleteSelection, addEndPlates, addShearTabs, addBasePlate, phaseField, field, numIn, textIn, selectIn, profileOptions, materialOptions, positionOptions, ROW_START, xfBlock } = ctx;
 
   function memberProps(m) {
     const part = ST.built.byId.get(m.id);
-    const upd = (label, patch) => edit(label, (tx) => tx.updateMember(m.id, patch));
+    // 0.13 FX.745: a member a rack or platform made follows that record; changing its size or place by hand asks to detach it first (a name or phase change does not)
+    const upd = (label, patch) => {
+      if (m.gen && ['start', 'end', 'rotation', 'position', 'profile', 'material'].some((k) => k in patch)) {
+        if (!window.confirm(tr('plant.detach.ask'))) { ctx.renderProps(); return null; }
+        return edit(label, (tx) => { tx.detachMember(m.id); tx.updateMember(m.id, patch); });
+      }
+      return edit(label, (tx) => tx.updateMember(m.id, patch));
+    };
     const out = [];
+    if (m.gen) {
+      const pid = m.gen.slice(0, m.gen.indexOf(':')), pl = ST.model.plant(pid);
+      if (pl) out.push(el('div', { className: 'dc-block', dataset: { plantPart: pid } }, el('p', { className: 'dc-sub' }, tr('plant.props.part', { kind: tr('plant.kind.' + pl.kind).toLowerCase(), id: pid })),
+        el('div', { className: 'dc-actions' },
+          el('button', { type: 'button', className: 'btn-line btn-sm-dc', dataset: { plantEditRack: '' }, onclick: () => ctx.openPlant({ id: pid }) }, tr('plant.props.edit')),
+          el('button', { type: 'button', className: 'btn-line btn-sm-dc', dataset: { plantDetach: '' }, onclick: () => { if (edit(tr('plant.props.detach'), (tx) => tx.detachMember(m.id)) !== null) print(tr('plant.detached')); } }, tr('plant.props.detach')))));
+    }
     const p = el('div', { className: 'dc-props' });
     p.append(...field(tr('app.f.name'), textIn(m.name, (v) => upd(tr('app.undo.rename'), { name: v }))));
     if (m.type === 'plate') {
       const pr = getProfile(m.profile, ST.model.state.profiles);
-      p.append(...field(tr('app.f.thickness'), numIn(pr?.t ?? 20, (v) => upd(tr('app.undo.plate-size'), { profile: plateName(v, pr?.b ?? 200) }), { min: 1 })),
-        ...field(tr('app.f.width'), numIn(pr?.b ?? 200, (v) => upd(tr('app.undo.plate-size'), { profile: plateName(pr?.t ?? 20, v) }), { min: 1 })));
+      p.append(...field(tr('app.f.thickness'), numIn(pr?.t ?? 20, (v) => upd(tr('app.undo.plate-size'), { profile: plateName(v, pr?.b ?? 200) }), { min: 1 })));
+      if (!m.outline) p.append(...field(tr('app.f.width'), numIn(pr?.b ?? 200, (v) => upd(tr('app.undo.plate-size'), { profile: plateName(pr?.t ?? 20, v) }), { min: 1 })));   // FX.852: a shaped plate's size is its outline's
     } else if (m.bu) p.append(...field(tr('app.f.profile'), el('span', { className: 'v' }, m.profile)));   // Manafe3: built-up, edited below
     else p.append(...field(tr('app.f.profile'), selectIn(profileOptions(), m.profile, (v) => upd(tr('app.undo.profile'), { profile: v }))));
     p.append(...field(tr('app.f.material'), selectIn(materialOptions(), m.material, (v) => upd(tr('app.undo.material'), { material: v }))));
     if (m.type !== 'plate' && !m.bu) p.append(...field(tr('app.f.position'), selectIn(positionOptions, m.position, (v) => upd(tr('app.undo.position'), { position: v }))));
     p.append(...field(tr('app.f.rotation'), numIn(m.rotation, (v) => upd(tr('app.undo.rotate'), { rotation: v }))));
     p.append(...phaseField([{ kind: 'member', id: m.id }], m.phase || 1));
+    // FX.1099: left out of the Erection plan (temporary works, a crane modeled as steel); it stays in the drawing, the parts list and the exports
+    const lift = el('input', { type: 'checkbox', className: 'dc-check', id: 'dc-no-lift', checked: !!m.noLift });
+    lift.addEventListener('change', () => upd(tr('app.undo.no-lift'), { noLift: lift.checked }));
+    lift.title = tr('app.f.no-lift-help');
+    p.append(...field(tr('app.f.no-lift'), lift));
     out.push(p);
     // Manafe3 (changed file, MANAFE3-CHANGES.md): the built-up section editor, or the button that makes one
     if (m.bu) out.push(builtUpBlock(m, { edit, marks: ST.marks, built: ST.built }));
     else if (['beam', 'column', 'brace'].includes(m.type)) out.push(el('div', { className: 'dc-actions' }, makeBuiltUpButton(m, { edit, getProfile: (n) => getProfile(n, ST.model.state.profiles) })));
+    out.push(...selectAssemblyBlock(m));   // Manafe3 (changed file, F1 follow-up 2026-12-03): Select assembly
     const ends = el('div', { className: 'dc-props dc-block' }, el('p', { className: 'dc-sub' }, tr('app.member.ends')));
     for (const end of ['start', 'end']) {
       const row = el('div', { className: 'dc-xyz' }, ...[0, 1, 2].map((k) => numIn(m[end][k], (v) => { const pt = [...m[end]]; pt[k] = v; upd(tr('app.undo.move.' + end), { [end]: pt }); }, { id: 'dc-' + end + k })));
@@ -48,13 +69,13 @@ export function mountMemberProps(ctx) {
       for (const [k, v] of rows) if (v) info.append(el('dt', { className: 'k' }, k), el('dd', { className: 'v' }, v));
       out.push(info);
     }
-    out.push(...holeEditor(m, part), ...copeEditor(m), ...xfBlock([{ kind: 'member', id: m.id }]));
+    out.push(...(ST.welds?.assemblyBlocks([m.id]) || []), ...ctx.plateUi.assemblyProps(m), ...ctx.plateUi.outlineProps(m), ...holeEditor(m, part), ...(ST.prep?.memberBlocks(m, part) || []), ...copeEditor(m), ...xfBlock([{ kind: 'member', id: m.id }]));
     const acts = el('div', { className: 'dc-actions' });
     if (m.type === 'beam') acts.append(el('button', { type: 'button', className: 'btn-line btn-sm-dc', onclick: addEndPlates }, tr('app.btn.endplates')));
     if (m.type === 'beam') acts.append(el('button', { type: 'button', className: 'btn-line btn-sm-dc', onclick: addShearTabs }, tr('app.btn.sheartabs')));
     if (m.type === 'column') acts.append(el('button', { type: 'button', className: 'btn-line btn-sm-dc', onclick: addBasePlate }, tr('app.btn.baseplate')));
     if (part && !shopRefusal(part)) acts.append(el('button', { type: 'button', className: 'btn-line btn-sm-dc', onclick: ctx.openShop }, tr('app.btn.shop')));
-    acts.append(el('button', { type: 'button', className: 'btn-line btn-sm-dc dc-danger', onclick: deleteSelection }, tr('app.btn.delete')));
+    acts.append(el('button', { type: 'button', className: 'btn-line btn-sm-dc btn-danger', onclick: deleteSelection }, tr('app.btn.delete')));
     out.push(acts);
     const probs = ST.built.problems.filter((x) => x.ref === m.id);
     if (probs.length) out.push(el('ul', { className: 'dc-msgs' }, ...probs.map((x) => el('li', { className: x.hard ? 'is-hard' : '' }, x.text))));

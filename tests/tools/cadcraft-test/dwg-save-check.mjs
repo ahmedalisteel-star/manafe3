@@ -62,7 +62,7 @@ export async function runDwgSaveChecks({ ok, root = path.resolve(HERE, '../..'),
       const ms = performance.now() - t0;
       const file = path.join(tmp, 'sample-' + f.replace(/[^\w.-]+/g, '_'));
       fs.writeFileSync(file, bytes);
-      jobs.push({ name: f, file, doc, report, ms, bytes });
+      jobs.push({ name: f, file, doc, report, ms, bytes, orig: path.join(samples, f) });
     } catch (err) { ok(false, f + ': saved as DWG', err.stack); }
   }
 
@@ -94,7 +94,8 @@ export async function runDwgSaveChecks({ ok, root = path.resolve(HERE, '../..'),
       // model space: every object the writer wrote at top level, as the same kind
       const want = {};
       const top = j.report.top || {};
-      for (const [k, n] of Object.entries(top)) want[KIND[k] || k] = n;
+      // a polyface / mesh / 2D polyline is a POLYLINE entity to ezdxf (the writer counts its sub-kind)
+      for (const [k, n] of Object.entries(top)) { const kk = /^POLYLINE_(PFACE|MESH|2D|3D)$/.test(k) ? 'POLYLINE' : (KIND[k] || k); want[kk] = (want[kk] || 0) + n; }
       // libdxfrw reads 3DFACE, but its dwg2dxf tool never writes one out (dx_iface::writeEntity has no case for it)
       if (reader.name.startsWith('libdxfrw')) delete want['3DFACE'];
       // libdxfrw's dwg2dxf writes a dimension as what its block draws (lines, text), never as a DIMENSION: the same for
@@ -111,8 +112,31 @@ export async function runDwgSaveChecks({ ok, root = path.resolve(HERE, '../..'),
       // reader for tables: its dwg2dxf writes the table's block reference; the ODA converter reads the table and is checked
       if (reader.name.startsWith('libdxfrw') && want.ACAD_TABLE) { want.INSERT = (want.INSERT || 0) + want.ACAD_TABLE; delete want.ACAD_TABLE; }
       const have = s.model;
-      const diff = Object.keys({ ...want, ...have }).filter((k) => (want[k] || 0) !== (have[k] || 0));
-      ok(!diff.length, label + ': model space as written (' + Object.values(want).reduce((a, b) => a + b, 0) + ' objects)', diff.map((k) => k + ' want ' + (want[k] || 0) + ' got ' + (have[k] || 0)).join(', '));
+      let diff = Object.keys({ ...want, ...have }).filter((k) => (want[k] || 0) !== (have[k] || 0));
+      // FX.905: libdxfrw keeps block records in a hash map and names an INSERT's anonymous target (*D, *T, *U, *B) in hash
+      // order, so it loses INSERTs of anonymous blocks in AutoCAD's own files too. For a file with anonymous blocks its INSERT
+      // count on our copy must be at least its count on the original minus a margin of one (the reader's own limit); every reader that reads the
+      // original correctly (LibreDWG, ODA, our own reader) and every file without anonymous blocks keeps the full count.
+      const MARGIN = 1;   // owner-accepted 12-09: the reader's hash-order bug moves its count by one with handle values (see dwg-anon.md)
+      let relaxed = '';
+      if (reader.name.startsWith('libdxfrw') && j.orig && diff.includes('INSERT') && (have.INSERT || 0) < (want.INSERT || 0)) {
+        // anonymous blocks of the original, as CadCraft's own reader (which reads the original correctly) names them
+        const anon = [...j.doc.blocks.keys()].some((n) => /^\*[DTUB]/i.test(n));
+        if (anon) {
+          if (j.origInserts === undefined) {
+            const odir = path.join(dir, 'orig'); fs.mkdirSync(odir, { recursive: true });
+            const og = reader.run([j.orig], odir).get(j.orig);
+            let os_ = null;
+            if (og && !og.problems.length) { const q = spawnSync(PY, [path.join(HERE, 'dwg_check.py'), og.dxf, ...(og.encoding ? [og.encoding] : [])], { encoding: 'utf8', maxBuffer: 1 << 28 }); try { os_ = JSON.parse(q.stdout); } catch { /* none */ } }
+            j.origInserts = os_ && os_.model ? (os_.model.INSERT || 0) : null;
+          }
+          if (j.origInserts !== null && (have.INSERT || 0) >= j.origInserts - MARGIN) {
+            diff = diff.filter((k) => k !== 'INSERT');
+            relaxed = ' - libdxfrw loses INSERTs of anonymous blocks in AutoCAD\'s own file too: ours ' + (have.INSERT || 0) + ', original ' + j.origInserts + ', margin ' + MARGIN + ' (want ' + want.INSERT + ')';
+          }
+        }
+      }
+      ok(!diff.length, label + ': model space as written (' + Object.values(want).reduce((a, b) => a + b, 0) + ' objects)' + relaxed, diff.map((k) => k + ' want ' + (want[k] || 0) + ' got ' + (have[k] || 0)).join(', '));
       if (verbose) console.log('       ', JSON.stringify(have));
     }
   }
@@ -241,15 +265,30 @@ export async function runDwgSaveChecks({ ok, root = path.resolve(HERE, '../..'),
         v + ': reopened with every Properties field (thickness, transparency, hyperlink, material, text style + oblique + annotative, hatch island / background / origin, dimension style and its settings, the style tables, a locked viewport)',
         JSON.stringify({ ln, tx, ht: ht && { island: ht.island, bg: ht.bg, ox: ht.ox }, dm: dm && { dimstyle: dm.dimstyle, trot: dm.trot, st: dm.st } }));
     }
+    ok(back.textStyles.get('Notes')?.ann === true && back.dimStyles.get('Arch')?.ann === true && !back.current.dim.ann,   // MW.710
+      v + ': reopened with the Annotative tick of the text style and the dimension style', JSON.stringify([back.textStyles.get('Notes'), back.dimStyles.get('Arch')?.ann]));
     ok(back.vports?.layout === '3r' && back.vports.active === 2 && back.vports.list[2].cx === 600 && back.vports.list[1].h === 50 && Math.abs(back.vports.fy - 0.25) < 1e-12, v + ': reopened with its split screen (3 panes, the third active)', JSON.stringify(back.vports));
     ok(back.views.length === 1 && back.views[0].name === 'Kitchen' && back.views[0].cx === 250 && back.views[0].w === 500 && !back.views[0].layout, v + ': reopened with its named view', JSON.stringify(back.views));
   }
 
+  // ---- MW.710: the same two ticks through DXF (the R12 form has no place for them and says so)
+  {
+    const { readDxf, writeDxf } = await load('dxf.js');
+    const { writeDxf2000 } = await load('dxf2000.js');
+    for (const version of ['2000', '2018']) {
+      const d = new Doc(); d.load(readDxf(writeDxf2000(fx, { version }).text));
+      ok(d.textStyles.get('Notes')?.ann === true && d.dimStyles.get('Arch')?.ann === true,
+        'DXF ' + version + ': reopened with the Annotative tick of the text style and the dimension style', JSON.stringify([d.textStyles.get('Notes'), d.dimStyles.get('Arch')?.ann]));
+    }
+    const r12 = writeDxf(fx);
+    ok(!/ACADANNOTATIVE[\s\S]*AcDbTextStyle/i.test(r12.text) && r12.report.notes.some((n) => /Annotative mark for styles: the tick of 2 /.test(n)), 'DXF R12: the save report says the styles\' Annotative tick is left out', r12.report.notes.join(' | '));
+  }
+
   // ---- the report and the time it took
   const r2000 = jobs.find((j) => j.version === '2000').report, r2018 = jobs.find((j) => j.version === '2018').report;
-  ok(r2000.notes.some((n) => /nearest standard colour/.test(n)) && !r2000.notes.some((n) => /sheet|dimension|outline|multileader/.test(n)),
+  ok(r2000.notes.some((n) => /nearest standard colou?r/.test(n)) && !r2000.notes.some((n) => /sheet|dimension|outline|multileader/.test(n)),
     'fixture 2000: the save report says what changed (true colour) and nothing about sheets, dimensions, hatches or multileaders', r2000.notes.join(' | '));
-  ok(!r2018.notes.some((n) => /colour/.test(n)) && r2018.version === '2018', 'fixture 2018: true colours kept, no note', r2018.notes.join(' | '));
+  ok(!r2018.notes.some((n) => /colou?r/.test(n)) && r2018.version === '2018', 'fixture 2018: true colours kept, no note', r2018.notes.join(' | '));
   const slow = jobs.filter((j) => j.ms > 2000);
   ok(!slow.length, 'every sample saves in under 2 s (slowest ' + Math.round(Math.max(0, ...jobs.map((j) => j.ms || 0))) + ' ms)', slow.map((j) => j.name).join(', '));
   if (keep) console.log('  kept in ' + tmp); else fs.rmSync(tmp, { recursive: true, force: true });
@@ -323,8 +362,8 @@ export function fixture(Doc, attdef) {
   });
   d.meta.lunits = 4; d.meta.luprec = 3;
   d.views = [{ name: 'Kitchen', cx: 250, cy: 350, w: 500, h: 300 }];
-  d.textStyles = new Map([['Notes', { font: 'romans.shx', h: 0, wf: 0.9, obl: 0 }]]);
-  d.dimStyles = new Map([['Arch', { txt: 3.5, asz: 2.5, exe: 1.25, exo: 0.625, gap: 0.625, dli: 3.75, dec: 3, adec: 0, scale: 1, tad: 1, zin: 8, lunit: 4 }]]);
+  d.textStyles = new Map([['Notes', { font: 'romans.shx', h: 0, wf: 0.9, obl: 0, ann: true }]]);
+  d.dimStyles = new Map([['Arch', { ann: true, txt: 3.5, asz: 2.5, exe: 1.25, exo: 0.625, gap: 0.625, dli: 3.75, dec: 3, adec: 0, scale: 1, tad: 1, zin: 8, lunit: 4 }]]);
   d.vports = { layout: '3r', fx: 0.6, fy: 0.25, active: 2, list: [{ cx: 250, cy: 350, h: 300 }, { cx: 100, cy: 100, h: 50 }, { cx: 600, cy: 25, h: 120, tw: Math.PI / 6 }] };
   d.ucs = { x: 10, y: 20, ang: Math.PI / 6 }; d.ucsNamed = [{ name: 'Tilted', x: 5, y: 5, ang: Math.PI / 4 }];   // DR.8: the active pane turned 30°, a UCS   // split screen (part 2 Q.1)
   d.layouts.push({ name: 'A3 sheet', paper: { w: 420, h: 297, unit: 'mm', x0: 0, y0: 0, key: 'iso-a3' }, entities: new Map([

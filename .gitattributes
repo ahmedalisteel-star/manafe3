@@ -1,0 +1,4 @@
+# Manafe3 (user 2026-12-02, DetailCraft 0.12.1 merge): upstream's tests/bin/test-detailcraft-elevdepth.mjs reads view3d.js
+# with a regex that expects LF line ends; on a Windows checkout (core.autocrlf true) it would see CRLF and crash.
+# The upstream test is not edited (MANAFE3-CHANGES.md).
+app/view3d.js eol=lf

@@ -77,10 +77,13 @@ def wind_column_inputs(out: dict, li, end_frames: dict) -> list[tuple[dict, Memb
         top = tuple(sorted(z for z in girts.get(tag, ()) if 1.0 < z < L - 1.0))
         bottom = tuple(sorted({round(m["start"][2], 1) for m in out["members"] if m["role"] == "flange_brace" and m.get("host") == "wind column " + c["id"]
                                and 1.0 < m["start"][2] < L - 1.0}))
-        P_frame = 0.0
+        P_frame = T_frame = ecc = 0.0
         ef = end_frames.get(c["end"])
         if ef:
             P_frame = max(max(0.0, r["column_P"].get(c["id"], 0.0)) for r in ef["results"].values() if r["set"] == "LRFD")
+            T_frame = max(r["column_top"][c["id"]]["T"] for r in ef["results"].values() if r["set"] == "LRFD")
+            ew = next(e for e in out["end_walls"] if e["end"] == c["end"])
+            ecc = (abs(ew["x_frame"] - ew["x_face"]) - wi.d / 2) / 1000     # − = the rafter bears nearer the outer flange
         forces = {}
         for side, sg in (("inward", 1.0), ("outward", -1.0)):
             w = abs(c["sets"]["LRFD"][side]["w"])
@@ -89,14 +92,19 @@ def wind_column_inputs(out: dict, li, end_frames: dict) -> list[tuple[dict, Memb
                 x = L * k / (NSTATIONS - 1)
                 xm = x / 1000
                 M = sg * w * xm * (c["L_m"] - xm) / 2                 # kN·m, + = outer flange in compression
-                V = w * (c["L_m"] / 2 - xm)
+                # item 14: the end rafter stands off the column's axis: its weight bends the column with the inward wind, its uplift
+                # with the outward wind (each only where it adds; from 0 at the pinned base to the full moment at the top)
+                with_, against = (P_frame, T_frame) if sg > 0 else (T_frame, P_frame)
+                Me = max(0.0, -ecc) * with_ + max(0.0, ecc) * against
+                M += sg * Me * xm / c["L_m"]
+                V = w * (c["L_m"] / 2 - xm) + (Me / c["L_m"] if xm <= c["L_m"] / 2 else 0.0)   # it eases the top reaction: not credited there
                 P = P_frame + 1.2 * sw * (c["L_m"] - xm)              # compression +
                 sts.append(MemberForces(P=P, Vy=V, Mz=M, station=min(max(x, 0.01), L - 0.01)))
             forces[f"LRFD C&C {side} (+ frame P)"] = sts
         inp = MemberDesignInput(mark=c["id"], member_type=MemberType.COLUMN, taper=TaperedMember(wi, wi, L), forces=forces,
                                 bracing=BracingSpec(top_flange=top, bottom_flange=bottom), materials=_materials(st["Fy"], st["Fu"]),
                                 method=DesignMethod.LRFD, K_in_plane=1.0, stability="prismatic")
-        res.append(({**c, "Fy": st["Fy"], "P_frame": round(P_frame, 3), "girts": top, "flange_braces": bottom, "self_weight_kN_m": round(sw, 4)}, inp))
+        res.append(({**c, "Fy": st["Fy"], "P_frame": round(P_frame, 3), **({"T_frame": round(T_frame, 3), "eccentricity": round(-ecc * 1000, 1)} if ef else {}), "girts": top, "flange_braces": bottom, "self_weight_kN_m": round(sw, 4)}, inp))
     return res
 
 

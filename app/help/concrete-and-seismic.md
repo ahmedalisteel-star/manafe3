@@ -3,7 +3,7 @@ title: Check concrete members and make seismic loads
 summary: Set up the bars of concrete beams and columns, check them to ACI 318-19, make equivalent lateral forces to ASCE 7-22 on rigid floors, and see storey drift. An aid for an engineer to check.
 section: tasks
 order: 42
-keywords: concrete, reinforced concrete, ACI 318, ACI 318-19, rebar, beam, column, shear, ties, seismic, earthquake, equivalent lateral force, ELF, ASCE 7-22, drift, storey drift, floors, rigid diaphragm, story weight, utilisation, utilization, structural, engineer
+keywords: concrete, reinforced concrete, ACI 318, ACI 318-19, rebar, beam, column, shear, ties, seismic, earthquake, equivalent lateral force, ELF, ASCE 7-22, drift, storey drift, floors, rigid diaphragm, story weight, utilisation, utilization, structural, engineer, prestressed, pretensioned, precast, strand, transfer, hollow core, double tee
 ---
 
 The {{ui:Concrete members}} and {{ui:Seismic loads}} blocks in the {{ui:Analysis}} tab check reinforced concrete beams and columns, and make the sideways forces of an earthquake on the floors of a frame. Both follow the {{ui:Analysis}} tab's run and are saved with the model.
@@ -20,15 +20,15 @@ Draw concrete members as rectangles: a {{ui:Plate}} profile such as `PL400x400` 
 
 The {{ui:Concrete members}} block lists every section the members use. Press {{ui:Set up as concrete…}} on the ones that are concrete. Manafe3 reads the width **b** (along the member's own y axis) and depth **h** (along z) from the drawn profile, then asks for:
 
-- the **cover** to the centre of the bars, and the **top**, **bottom** and **side** bars (how many and which diameter) for a beam, or a **column cage** (bars along b and along h, which diameter, spiral ties) for a column;
+- the **cover** to the center of the bars, and the **top**, **bottom** and **side** bars (how many and which diameter) for a beam, or a **column cage** (bars along b and along h, which diameter, spiral ties) for a column;
 - the **ties**: legs, diameter and spacing;
 - what the member **acts as**: a beam, a column, or decided from its forces (a vertical member, or one carrying more than 0.10 f′c Ag, is a column).
 
-Set f′c, the bar yield fy and the tie yield fyt (420 MPa at most counts for shear), K and whether the frame is sway or non-sway above them. A section set up as concrete is analysed as concrete: E = 4700 √f′c, 2400 kg/m³, and by default with **cracked sections** (columns 0.70 Ig, beams 0.35 Ig; ACI 318-19 Table 6.6.3.1.1(a)). Choose {{ui:Gross sections}} to turn that off.
+Set f′c, the bar yield fy and the tie yield fyt (420 MPa at most counts for shear), K and whether the frame is sway or non-sway above them. A section set up as concrete is analyzed as concrete: E = 4700 √f′c, 2400 kg/m³, and by default with **cracked sections** (columns 0.70 Ig, beams 0.35 Ig; ACI 318-19 Table 6.6.3.1.1(a)). Choose {{ui:Gross sections}} to turn that off.
 
 ## Make combinations and check
 
-Give the load cases their kind, then {{ui:Make combinations}}: ACI 318-19 takes the strength combinations of ASCE 7 (§5.3.1). Press {{ui:Check concrete}} and every member gets a utilisation, coloured on the model like the steel checks: flexure and minimum steel (22.2, 9.6.1.2), tension-controlled strain (9.3.3.1), shear with the ties (22.5, 9.6.3), tie spacing, and axial load with moment for columns (22.4, with Bresler's method for two-way bending). A member where the drawn section differs from the b × h you typed reads *partly checked*, as does a slender column or torsion above the threshold: those are not designed.
+Give the load cases their kind, then {{ui:Make combinations}}: ACI 318-19 takes the strength combinations of ASCE 7 (§5.3.1). Press {{ui:Check concrete}} and every member gets a utilization, colored on the model like the steel checks: flexure and minimum steel (22.2, 9.6.1.2), tension-controlled strain (9.3.3.1), shear with the ties (22.5, 9.6.3), tie spacing, and axial load with moment for columns (22.4, with Bresler's method for two-way bending). A member where the drawn section differs from the b × h you typed reads *partly checked*, as does a slender column or torsion above the threshold: those are not designed.
 
 Members over their capacity are listed in {{ui:Problems}}; accept one with a reason, or fix the section.
 
@@ -42,10 +42,45 @@ Fill in the design values: SDS, SD1, S1, R, Ie, Cd, TL, the structural system (f
 
 **Slender columns (ACI 318-19 6.6.4.5).** For a frame you call non-sway, a column whose k·ℓu/r is over 34 + 12·M1/M2 (at most 40) is designed for the magnified moment Mc = δns · M2: δns = Cm / (1 − Pu / 0.75 Pc), Pc = π² (EI)eff / (k ℓu)² with (EI)eff = 0.4 Ec Ig / (1 + βdns), and the minimum moment Pu (15 + 0.03 h). βdns (0.6 to start) is the share of the factored axial load that is sustained: type your own. A column whose Pu reaches 0.75 Pc fails with its own check. The report lists each slender column's numbers. In a **sway** frame a slender column is still "partly checked": its magnification needs a second-order analysis, which is not built.
 
-**Slabs.** When the model has plates, a {{ui:Slab reinforcement}} block takes the plate moments of every strength combination and, by the Wood–Armer rule (bending and twisting together), works out the steel each layer needs per metre: bottom and top, in x and in y. You give the thickness, the cover and the bars; the table shows needed against given and the one-way shear against φVc, and a layer that falls short is a problem with its clause. Deflection, punching at columns and trimmer bars at openings are not covered, and a moment over a support converges slowly with four-node plates.
+**Slabs.** When the model has plates, a {{ui:Slab reinforcement}} block takes the plate moments of every strength combination and, by the Wood–Armer rule (bending and twisting together), works out the steel each layer needs per meter: bottom and top, in x and in y. You give the thickness, the cover and the bars; the table shows needed against given and the one-way shear against φVc, and a layer that falls short is a problem with its clause. Deflection, punching at columns and trimmer bars at openings are not covered, and a moment over a support converges slowly with four-node plates.
 
 Every floor you list becomes a rigid diaphragm in the analysis: its beams carry no axial force from the floor's movement. The CraftScript export is not made for a model with floors.
 
 ## The report
 
-{{ui:Report (PDF)}} and {{ui:Report (CSV)}} gain the concrete tables (assumptions, utilisation by member, every clause), the seismic parameters and base shear, the forces on the floors and the drift table.
+{{ui:Report (PDF)}} and {{ui:Report (CSV)}} gain the concrete tables (assumptions, utilization by member, every clause), the seismic parameters and base shear, the forces on the floors and the drift table.
+
+## A pretensioned beam
+
+The {{ui:Pretensioned beam (ACI 318-19)}} block is in the {{ui:Analysis}} tab, with the concrete blocks. It checks one simply supported, pretensioned (precast) beam under uniform load, from figures you type: it does not read the drawn frame, so no member needs to be drawn. It is for members such as precast beams, and rectangular or flanged sections like a hollow core slab or a double tee when you type their properties.
+
+It is in the lab build (0.16). It is an aid: the results are **for checking by an engineer**. The clause numbers and limits are from the SI edition and have not been compared with a printed copy or a published worked example.
+
+### What you type
+
+- **Section**: a {{ui:Rectangle}} (width b, depth h), or {{ui:Typed properties}}: area A, moment of inertia I, centroid above the bottom yb, depth h, width b of the compression face, web width bw and flange thickness hf (0 when there is no flange).
+- **Strand**: the area of all strands together, fpu, the kind of steel, the stress at jacking fpi, the eccentricity below the centroid at midspan and at the ends, and the diameter. Until you type them, fpi stays at 0.75 fpu and the eccentricity at the ends stays equal to the one at midspan.
+- **Losses**: the percent of the jacking stress lost at transfer and in all. The losses are typed, not calculated. The total is never less than the loss at transfer and at most 50 %.
+- **Concrete**: f'ci at transfer, f'c, λ and the unit weight.
+- **Span and loads**: the span, the self weight (leave it empty to work it out from the area), the superimposed dead load and the live load, each per meter of length.
+
+A figure outside its range is brought back to the nearest limit. Lengths are typed and shown in the display unit; the strand diameter is shown in mm when a metric display unit would round it. Areas are in mm², the moment of inertia in mm⁴, stresses in MPa, loads in kN/m and moments in kN·m. The figures are saved with the model and each change is one step of Undo. Press {{ui:Check the beam}}; after a change, press it again.
+
+### What each line means
+
+Tension is positive. A line reads {{ui:OK}}, {{ui:Fails}}, {{ui:Look}} (something you must deal with that is not designed here) or {{ui:Not checked}}.
+
+- **Strand stress at jacking**: against the lesser of 0.94 fpy and 0.80 fpu (Table 20.3.2.5.1).
+- **Transfer** (24.5.3): the top and bottom stresses at midspan (with the self weight) and at the ends. Compression over its limit fails. Tension over its limit reads Look: bonded reinforcement is needed there, and it is not designed here.
+- **Service** (24.5.2.1, 24.5.4): the stresses at midspan under the sustained load (self weight and superimposed dead load) and under the total load, and the class: U (uncracked), T (in transition) or C (cracked). For class C the stress lines read Look.
+- **Bending strength**: φMn against Mu, the larger of 1.4 D and 1.2 D + 1.6 L. The strand stress at strength is the approximate one of 20.3.2.3.1, with no other reinforcement counted. When the stress left after losses is under 0.5 fpu the line is not checked. For a flanged section whose compression zone is deeper than the flange the line reads Look.
+- **Least strength** (9.6.2.1): φMn against 1.2 Mcr. No waiver is applied.
+- **Transfer length** and **development length** (25.4.8.1), for strand: Look when the development length is over half the span.
+
+Failed lines and Look lines are listed in the Problems panel, and the table is part of the analysis report (PDF and CSV), which you can save after the analysis has run.
+
+### Not checked
+
+Shear, torsion, deflection and camber, end zone. Also not built: the losses themselves, harped or debonded strand shapes beyond the two eccentricities, other reinforcement, continuous beams, point loads, and stresses in service at the ends.
+
+For a bracket on a column, see [Corbel checks](topic:corbels).

@@ -24,8 +24,8 @@
  *   cannotOf(notes)                            resolveLayout's notes → what a style leaves out in this app, as [{ key, vars }] (language keys; FX.304, Settings says it)
  *   editTools(spec, kind, change)              the pure edits the right-click menu makes: remove, add, move, new group, rename, reset
  */
-export const isCmd = (id) => typeof id === 'string' && id.startsWith('+cmd:');
-export const cmdOf = (id) => id.slice(5);
+export const isCmd = (id) => typeof id === 'string' && (id.startsWith('+cmd:') || id.startsWith('addon:'));   // VX.3: `addon:<COMMAND>` = a command of the layout's own add-on, kept whole
+export const cmdOf = (id) => (id.startsWith('addon:') ? id : id.slice(5));
 
 const SMALL_STACK = 3;   // the ribbon draws small tools in stacks of three
 
@@ -40,7 +40,11 @@ function ribbonGroup(lg, base) {
   const small = shown.filter((id) => !big(id));
   const stacks = [];
   for (let i = 0; i < small.length; i += SMALL_STACK) stacks.push(small.slice(i, i + SMALL_STACK));
-  return { id: lg.id, label: lg.name || base?.label || lg.id, large, stacks, ...(more.length ? { more } : {}) };
+  // 2026-12-14: a split the app draws (one tool with a caret listing its others) stays one when the layout shows its first tool; without this a
+  // layout with its own tool list ("My Ribbon…" after removing one tool) lost every tool that only lived in a split
+  const splits = Object.fromEntries(Object.entries(base?.splits || {}).filter(([id]) => shown.includes(id)));
+  const menus = Object.fromEntries(Object.entries(base?.menus || {}).filter(([id]) => id in splits));
+  return { id: lg.id, label: lg.name || base?.label || lg.id, large, stacks, ...(more.length ? { more } : {}), ...(Object.keys(splits).length ? { splits } : {}), ...(Object.keys(menus).length ? { menus } : {}) };
 }
 
 export function shapeRibbon(data, spec) {
@@ -62,7 +66,7 @@ export function shapeRibbon(data, spec) {
 export function shapeToolbox(groups, spec, kind = 'toolbox') {
   if (!spec || !Array.isArray(spec.groups) || !spec.groups.length) return groups;
   const byId = new Map(groups.map((g) => [g.id, g]));
-  return spec.groups.map((lg) => {
+  const out = spec.groups.map((lg) => {
     const base = byId.get(lg.id);
     const more = base?.more ? base.more.filter((id) => !lg.tools.includes(id)) : [];
     const g = { ...(base || {}), id: lg.id, label: lg.name || base?.label || lg.id, tools: lg.tools.slice(), ...(more.length ? { more } : { more: undefined }) };
@@ -70,6 +74,14 @@ export function shapeToolbox(groups, spec, kind = 'toolbox') {
     if (lg.size) g.size = lg.size;
     return g;
   }).map((g) => { if (g.more === undefined) delete g.more; return g; });
+  // `follow` (only dev adapters set it, for their Simple layouts): an app group the layout does not name but must still show (the workspace
+  // switcher, the open workspace's own tools): after the group `follow` names, else at the end. Without it nothing here changes.
+  for (const g of groups) {
+    if (!g.follow || out.some((x) => x.id === g.id)) continue;
+    const at = out.findIndex((x) => x.id === g.follow);
+    out.splice(at < 0 ? out.length : at + 1, 0, g);
+  }
+  return out;
 }
 
 /** `commands` = the registry's commands [{ id, group, label, … }]; an id it lacks is left out. */
@@ -177,7 +189,9 @@ const clone = (x) => JSON.parse(JSON.stringify(x));
  */
 export function editTools(spec, at, change) {
   const s = clone(spec), all = groupsOf(s);
-  const g = all.find((x) => x.id === at.group);
+  // FX.1167 (FX.861): a group id can repeat on several tabs (CivilCraft): the group is the one on the tab clicked, else the one that holds the tool
+  const g = (at.tab && s.tabs ? (s.tabs.find((t) => t.id === at.tab)?.groups || []).find((x) => x.id === at.group) : null)
+    || all.find((x) => x.id === at.group && (!at.tool || x.tools.includes(at.tool))) || all.find((x) => x.id === at.group);
   const none = { spec, changed: false };
   switch (change.op) {
     case 'remove': { if (!g) return none; const i = g.tools.indexOf(at.tool); if (i < 0) return none; g.tools.splice(i, 1); return { spec: s, changed: true }; }

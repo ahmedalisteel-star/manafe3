@@ -33,15 +33,16 @@
  * window.detailcraft exposes the model and actions for the browser check.
  */
 import { el, fillDl } from './ui-util.js';
-import { Model, olderCopy, starterState, gridsFromSpacings, spacingsOf, nodeName, pointAt, MATERIALS, defaultsFor, connPhase, recoverText } from './model.js';
+import { Model, modelFromImport, importLossText, olderCopy, starterState, gridsFromSpacings, spacingsOf, nodeName, pointAt, MATERIALS, defaultsFor, connPhase, recoverText } from './model.js';
 import { followJournal } from './history/index.js';   // 0.10 PERF.24
 import { getProfile, catalogGroups, plateName, CUSTOM_KINDS, describe, holeFaces, cleanCustom, cleanLibrary } from './profiles.js';
 import { build } from './build.js';
 import { markParts, bomTables, markFootings } from './marks.js';
+import { keptFrom } from './kept-marks.js';
 import { findJoints, similarJoints, similarColumns, freeSplices, similarSplices, freeBraceEnds, similarBraceEnds, freeMitres, similarMitres, PARAM_LABELS, PARAM_HELP, PARAM_CHOICES, dg1Row, isBeamEnd } from './connections.js';
 import { STAIR_DEFAULTS, stairGeometry } from './stair.js';
 import { barLabel, bendingSchedule, scheduleTable, FOOTING_DEFAULTS, shapeCode, scheduleDims } from './rebar.js';
-import { nestBars, piecesFromMarks, cutListTables } from './nest.js';
+import { nestBars, piecesFromMarks, cutListTables, plateCutTable } from './nest.js';
 import { installAgents } from './agents.js';
 import { mountDetailShell } from './shell-mount.js';   // 0.8 round 3: the shell's seven modules (calc, reasons, totals, lessons, Suggest, activity, Ask)
 import { writeIfc, guidFor } from './ifc.js';
@@ -59,11 +60,17 @@ import { getHost } from "./host.js";
 import { Autosave } from "./app-autosave.js";
 import { handoffParam, takeHandoff } from "./handoff.js";
 import { clipSegments, CLIP_KEY } from './clipboard.js';
-import { pictureSizeMm, pictureCorners, areaClipNewer, OPACITY_MIN } from './picture.js';
+import { pictureSizeMm, pictureCorners, areaClipNewer, OPACITY_MIN, cleanPicture, srcHash } from './picture.js';
+import { mountMyObjects } from './myobjects/my-objects.js';   // 0.12 PO.3: My objects (lib/myobjects, synced)
+import { objectPicture } from './object-picture.js';   // 0.12 PO.3: a Library object's plan as a reference picture
 import { mountViewCube, mountAxisIcon } from './viewcube.js';
 import { t as tr, has as hasKey } from './i18n.js';   // t() of the language files, named tr here: t is a common local name in this file
-import { catalog as langCatalog } from './i18n.js';
+import { lazyStrings as langStrings } from './i18n.js';
+let langStringsOnce = null;   // one proxy, so the problem templates are built once (problems-detailcraft.js caches on identity)
 import { dcProblems, anchorOf } from './problems-detailcraft.js';   // 0.7.1 → 0.8: the shell's Problems (docs/0.8-PROBLEMS-SPEC.md)
+import { selectAssemblyKey } from './manafe3/select-assembly-ui.js';   // Manafe3 (changed file, F1 follow-up 2026-12-03): the A key
+import { f1Problems } from './manafe3/f1-outputs.js';   // Manafe3 (F1 step 6): the detailing entries (their own Problems source)
+import { elevDepthOf } from './elevdepth.js';   // DC.132: the depth of an elevation
 import { readNum } from './numtext.js';   // 0.6 DF.3: arithmetic in number boxes
 import { moveXf, transformRefs, ghostLines, manyPatchable, applyToMany } from './transform.js';
 import { selectionItems, windowSelect } from './winsel.js';
@@ -72,8 +79,10 @@ import { constructability } from './constructability.js';   // 0.8 EG.43: constr
 import { mountDetailIssues } from './issues-detail.js';   // 0.10 BK.48 (bk-r3-stages-10): the shared issue history: DetailCraft's sheet issues, records against them
 import { mountSupply } from './supply-ui.js';   // 0.8 round 3, EG.51: the Supply tab (supplier stock and lead times against the cut list's bars)
 import { mountFraming } from './framing-ui.js';   // 0.8 EG.6: the Framing tab (timber / light-gauge panels, cut lists, shop drawings)
+import { mountCorbel } from './corbel-ui.js';   // MW.1055: the Corbels tab
 import { mountFoundation } from './foundation-ui.js';   // 0.8 EG.5: the Foundation tab (footing design checks)
 import { mountCongestion } from './congestion-ui.js';   // 0.8 EG.74: the Congestion tab (rebar heat map per footing)
+import { lapPlace } from './rc/laps.js';
 import { rcBuild, mergeSchedule, rcProblems, rcAnchor, barOf as rcBarOf } from './rc-detail.js';
 import { dcInterfaces } from './interfaces-detailcraft.js';   // 0.10 BK.20 (bk-r3-checks-10): LOD 350 interface rules on walls with openings (lib/modelaudit)   // 0.9 RC.1: reinforced concrete detailing (cc-rc in ./rc/)
 import { mountRc } from './rc-ui.js';   // 0.9 RC.1: the Concrete tab, an element's properties, reinforcement shop drawings
@@ -87,16 +96,22 @@ import { mountMitre } from './mitre-ui.js';
 import { mountXf } from './xf-ui.js';
 import { mountClipboard } from './clipboard-ui.js';
 import { mountDrawings } from './drawings-ui.js';
-import { mountIfcImport } from './ifc-import-ui.js';
+// 0.15 PERF.51: ifc-import-ui.js (and ifc-import.js, 47 KB) is read on the first IFC file opened, not at start
 import { mountFootingStair } from './footing-stair-ui.js';
 import { mountClash } from './clash-ui.js';
 import { mountReportPanel } from './report-panel-ui.js';
 import { mountConnProps } from './conn-props-ui.js';
+import { mountPrepUi } from './prep-ui.js';   // FX.1153 / FX.1154: weld edge preparation and cone holes
+import { mountWelds } from './weld-ui.js';   // MW.659: the Welds tab, class and treatment, spot welds
 import { mountMemberProps } from './member-props-ui.js';
 import { mountManyProps } from './many-props-ui.js';
 import { mountToolOptions } from './tool-options-ui.js';
 import { mountConnAdd } from './conn-add-ui.js';
 import { mountPlace } from './place-ui.js';
+import { mountFreeUi } from './free-ui.js';   // FX.852: single bolts and single welds placed freely
+import { mountPlateUi } from './plate-ui.js';   // FX.852: plates by their outline, the tapered beam, welded assemblies
+import { mountReportsSplitter } from './reports-splitter.js';   // 0.15 FX.1115
+import { mountPlant } from './plant-ui.js';   // 0.13 FX.745: Place > Plant steel
 
 const root = document.querySelector('[data-detailcraft]');
 if (root) start(root);
@@ -107,7 +122,7 @@ const kg = (v) => v.toFixed(1);
 
 async function start(root) {
   // PERF.71 round two (perf-finish-11 code): the closure's mutable state in one object (tools/perf/main-state.mjs); was one `let` each
-  const ST = { mine: undefined, model: undefined, built: undefined, marks: undefined, schedule: undefined, tool: undefined, sel: undefined, multi: undefined, pickReady: undefined, pickLast: undefined, pickGuids: undefined, shellMount: undefined, pasteClip: undefined, moveRefs: undefined, curPhase: undefined, pending: undefined, viewMode: undefined, reportTab: undefined, idsUi: undefined, frameProblems: undefined, frameProblemsSet: undefined, problemsSync: undefined, breakSet: undefined, breakProblems: undefined, consSet: undefined, consTimer: undefined, consCache: undefined, supply: undefined, supplySet: undefined, framing: undefined, frmSet: undefined, foundation: undefined, fndSet: undefined, congestion: undefined, congSet: undefined, rcUi: undefined, rcSet: undefined, ifaceSet: undefined, rcb: undefined, autopilot: undefined, erection: undefined, extraProblems: undefined, extraSet: undefined, autoProblems: undefined, autoSet: undefined, analysis: undefined, workspace: undefined, view: undefined, viewCube: undefined, axisIcon: undefined, cubeOpts: undefined, cornerShown: undefined, settings: undefined, buildVer: undefined, clip: undefined, clipRaw: undefined, fid: undefined, saveTarget: undefined, leaving: undefined, clashRes: undefined, clashTol: undefined, dwgSet: undefined, lastFocus: undefined, copyPending: undefined, guidMap: undefined, guidBuilt: undefined, guidName: undefined };
+  const ST = { mine: undefined, model: undefined, built: undefined, marks: undefined, schedule: undefined, tool: undefined, sel: undefined, multi: undefined, pickReady: undefined, pickLast: undefined, pickGuids: undefined, shellMount: undefined, pasteClip: undefined, moveRefs: undefined, curPhase: undefined, pending: undefined, viewMode: undefined, reportTab: undefined, idsUi: undefined, frameProblems: undefined, frameProblemsSet: undefined, problemsSync: undefined, breakSet: undefined, breakProblems: undefined, consSet: undefined, consTimer: undefined, consCache: undefined, supply: undefined, supplySet: undefined, framing: undefined, frmSet: undefined, foundation: undefined, fndSet: undefined, corbel: undefined, cbSet: undefined, congestion: undefined, congSet: undefined, rcUi: undefined, rcSet: undefined, ifaceSet: undefined, rcb: undefined, autopilot: undefined, erection: undefined, extraProblems: undefined, extraSet: undefined, autoProblems: undefined, autoSet: undefined, analysis: undefined, workspace: undefined, view: undefined, viewCube: undefined, axisIcon: undefined, cubeOpts: undefined, cornerShown: undefined, settings: undefined, buildVer: undefined, clip: undefined, clipRaw: undefined, fid: undefined, saveTarget: undefined, leaving: undefined, clashRes: undefined, clashTol: undefined, dwgSet: undefined, lastFocus: undefined, copyPending: undefined, guidMap: undefined, guidBuilt: undefined, guidName: undefined };
   const $ = (s) => root.querySelector(s);
   const ui = {
     tools: $('.dc-tools'), file: $('[data-file]'), name: $('[data-model-name]'),
@@ -115,14 +130,15 @@ async function start(root) {
     levelForm: $('[data-level-form]'), levels: $('[data-levels]'), levelAdd: $('[data-level-add]'),
     profileForm: $('[data-profile-form]'), pkeep: $('[data-pkeep]'), myList: $('[data-my-list]'), pname: $('[data-pname]'), pkind: $('[data-pkind]'), pdims: $('[data-pdims]'), customList: $('[data-custom-list]'),
     marks: $('[data-marks]'), phases: $('[data-phases]'), stage: $('[data-stage]'), canvas: $('[data-canvas]'), hint: $('[data-hint]'), drop: $('[data-drop]'), nogl: $('[data-nogl]'),
-    vlevel: $('[data-vlevel]'), vgrid: $('[data-vgrid]'),
+    vlevel: $('[data-vlevel]'), vgrid: $('[data-vgrid]'), vdepth: $('[data-vdepth]'), vdepthBox: $('[data-vdepth-box]'),   // DC.132
+    edepthForm: $('[data-edepth-form]'), edepth: $('[data-edepth]'), edepthList: $('[data-edepth-list]'),
     propsH: $('[data-props-h]'), props: $('[data-props]'),
     report: $('[data-report]'), countProblems: $('[data-count-problems]'), countClashes: $('[data-count-clashes]'),
     shop: $('[data-shop]'), shopH: $('[data-shop-h]'), shopCanvas: $('[data-shop-canvas]'), shopNote: $('[data-shop-note]'), shopPdf: $('[data-shop-pdf]'), shopAll: $('[data-shop-all]'), shopSheet: $('[data-shop-sheet]'), shopClose: $('[data-shop-close]'),
     node: $('[data-node]'), status: $('[data-status]'), counts: $('[data-counts]'),
     dwg: $('[data-dwg]'), dwgSheet: $('[data-dwg-sheet]'), dwgCanvas: $('[data-dwg-canvas]'), dwgNote: $('[data-dwg-note]'),
     dwgOne: $('[data-dwg-one]'), dwgAll: $('[data-dwg-all]'), dwgClose: $('[data-dwg-close]'),
-    dwgPaper: $('[data-dwg-paper]'), shopPaper: $('[data-shop-paper]'), dwgFormat: $('[data-dwg-format]'),
+    dwgPaper: $('[data-dwg-paper]'), shopPaper: $('[data-shop-paper]'), dwgFormat: $('[data-dwg-format]'), dwgLayers: $('[data-dwg-layers]'),
     dwgOneLabel: $('[data-dwg-one-label]'), dwgAllLabel: $('[data-dwg-all-label]'),
     issueStatus: $('[data-issue-status]'), issueNote: $('[data-issue-note]'), issueOne: $('[data-issue-one]'), issueAll: $('[data-issue-all]'),
   };
@@ -132,11 +148,11 @@ async function start(root) {
   const PROPS_BY_KIND = {
     member: (body) => { const m = ST.model.member(ST.sel.id); ui.propsH.textContent = typeName(m.type) + (ST.marks.partMark.get(m.id) ? ' ' + ST.marks.partMark.get(m.id) : ''); body.push(...memberProps(m)); },
     conn: (body) => { const c = ST.model.connection(ST.sel.id); ui.propsH.textContent = tr('app.props.' + c.type); body.push(...connProps(c)); },
-    stair: (body) => { const x = ST.model.stair(ST.sel.id); ui.propsH.textContent = tr('app.props.stair', { mark: (ST.marks.asmMark.get(x.id + '.stringerL') || ST.marks.asmMark.get(x.id + '.f1stringerL') || '') }); body.push(...stairProps(x)); },
+    stair: (body) => { const x = ST.model.stair(ST.sel.id); ui.propsH.textContent = tr('app.props.stair', { mark: (ST.marks.asmMark.get(x.id + '.stringerL') || ST.marks.asmMark.get(x.id + '.f1stringerL') || '') }); body.push(...stairProps(x), ...(ST.welds?.assemblyBlocks(ST.built.parts.filter((p) => p.stair === x.id).map((p) => p.id)) || [])); },
     picture: (body) => { const p = ST.model.picture(ST.sel.id); ui.propsH.textContent = tr('pic.props'); body.push(...pictureProps(p)); },
     footing: (body) => { const f = ST.model.footing(ST.sel.id); ui.propsH.textContent = tr('app.props.footing', { mark: ST.marks.footingMark.get(f.id) || '' }); body.push(...footingProps(f)); },
     rc: (body) => { const x = ST.model.state.rc.elements.find((q) => q.id === ST.sel.id); ui.propsH.textContent = ST.rcb.labels.get(x.id) || tr('rc.kind.' + x.kind); body.push(...ST.rcUi.props(x)); },
-    rcbar: (body) => { ui.propsH.textContent = tr('rc.props.loose'); body.push(el('p', { className: 'dc-note' }, describeRef(ST.sel)), el('div', { className: 'dc-actions' }, el('button', { type: 'button', className: 'btn-line btn-sm-dc dc-danger', onclick: deleteSelection }, tr('app.btn.delete')))); },
+    rcbar: (body) => { ui.propsH.textContent = tr('rc.props.loose'); body.push(el('p', { className: 'dc-note' }, describeRef(ST.sel)), el('div', { className: 'dc-actions' }, el('button', { type: 'button', className: 'btn-line btn-sm-dc btn-danger', onclick: deleteSelection }, tr('app.btn.delete')))); },
   };
   // My profiles: custom profiles kept in this browser (localStorage), copied into every new model
   const MY_KEY = 'detailcraft.myprofiles';
@@ -193,6 +209,8 @@ async function start(root) {
   ST.framing = null;
   ST.frmSet = null;
   ST.foundation = null;
+  ST.corbel = null;
+  ST.cbSet = null;
   ST.fndSet = null;
   ST.congestion = null;
   ST.congSet = null;
@@ -218,8 +236,19 @@ async function start(root) {
 
   // ---- the 3D view (WebGL may be missing: everything else still works) ----
   ST.view = null;
+  // FX.852: made before the placing code, which hands it the clicks of its two tools (the field helpers below are only read when used)
+  const plateUi = mountPlateUi({
+    ST, opts, print, edit, ui,
+    get renderProps() { return renderProps; }, get setSelection() { return setSelection; }, get setView() { return setView; },
+    get field() { return field; }, get numIn() { return numIn; }, get selectIn() { return selectIn; }, get materialOptions() { return materialOptions; },
+  });
+  const freeUi = mountFreeUi({
+    ST, opts, print, edit, plateUi,
+    get renderProps() { return renderProps; },
+    get field() { return field; }, get numIn() { return numIn; }, get selectIn() { return selectIn; },
+  });
   const { placeAt, placeLine } = mountPlace({
-    ST, opts, print, edit, setTool,
+    ST, opts, print, edit, setTool, plateUi, freeUi,
     get runXf() { return runXf; },
     get pasteClipAt() { return pasteClipAt; },
     get mm() { return mm; },
@@ -285,6 +314,39 @@ async function start(root) {
       },
       cancel: () => { dragRefs = null; print(tr('drag.cancel')); },
     };
+    // MW.631: a grip on each lap of the selected beam: drag along the bar (length kept; stops at a zone free of laps and at the bar's ends)
+    let lapNow = null;
+    const lapItem = () => { const r = ST.tool === 'select' && !ST.multi.length ? ST.sel : null; const it = r && r.kind === 'rc' ? ST.rcb?.byId.get(r.id) : null; return it && it.el.kind === 'beam' && it.res.info ? it : null; };
+    ST.view.lapGrips = {
+      list: () => {
+        const it = lapItem(), out = [];
+        if (!it) return out;
+        for (const l of it.res.laps) {
+          const I = it.res.info[l.role];
+          if (!I || !I.o || l.above) continue;
+          const ex = it.res.info.ex;
+          out.push({ key: it.el.id + ':' + l.role + ':' + l.at, id: it.el.id, role: l.role, at: l.at, p: [I.o[0] + ex[0] * l.at, I.o[1] + ex[1] * l.at, I.o[2] + ex[2] * l.at], a: [ex[0], ex[1], ex[2]], r: Math.max(25, Math.min(120, I.lapL / 6)) });
+        }
+        return out;
+      },
+      begin: (g) => { lapNow = { at: g.at, stop: null }; print(tr('rc.lapdrag.grip')); },
+      move: (g, delta) => {
+        const it = lapItem(); if (!it) return null;
+        const I = it.res.info[g.role], ex = it.res.info.ex;
+        const q = lapPlace({ x0: I.x0, x1: I.x1, lapL: I.lapL, role: g.role, from: g.at, want: g.at + delta, others: it.res.laps.filter((l) => l.role === g.role && l !== it.res.laps.find((m) => m.role === g.role && m.at === g.at)).map((l) => l.at), free: (it.el.lapPlan?.free) || [] });
+        lapNow = q;
+        print(q.stop === 'zone' ? tr('rc.lapdrag.hint.zone') : q.stop === 'end' ? tr('rc.lapdrag.hint.end') : q.stop === 'lap' ? tr('rc.lapdrag.hint.lap') : tr('rc.lapdrag.at', { at: Math.round(q.at) }));
+        return { p: [I.o[0] + ex[0] * q.at, I.o[1] + ex[1] * q.at, I.o[2] + ex[2] * q.at] };
+      },
+      end: (g) => {
+        const it = lapItem(), q = lapNow; lapNow = null;
+        if (!it || !q || Math.abs(q.at - g.at) < 0.05) return;
+        const cs = it.res.laps.filter((l) => l.role === g.role).map((l) => (l.at === g.at ? q.at : l.at));
+        edit(tr('rc.undo.lapdrag'), (tx) => tx.updateRc(g.id, { lapPlan: { mode: 'at', at: cs } }));
+        print(tr('rc.lapdrag.done', { at: Math.round(q.at) }));
+      },
+      cancel: () => { lapNow = null; },
+    };
     // 0.8 Track ID: hand the view to the input-device layer (assets/js/app-devices-ui.js) — one canvas for 3D, Plan and Elevation
     // (kind follows view.mode; Plan / Elevation don't orbit, their controls have rotate off). Moves go through the view's OrbitControls
     // as its own drag and wheel do (_pan × panSpeed, _rotateLeft/_rotateUp at 2π·px/height × rotateSpeed, _dollyIn(1 / f), then
@@ -312,7 +374,7 @@ async function start(root) {
 
   // ---- settings (Settings › DetailCraft, settings.inc; conveniences for this viewer, kept in this browser) ----
   const SET_KEY = 'detailcraft.settings';
-  const SET_DEFAULTS = { steel: 'us', offset: [6000, 0, 0], conns: true, bolts: true, corner: 'cube', paper: DEFAULT_PAPER, kiss: 'auto', barNames: 'imperial', shapeCodes: 'dc', dragSel: 'rect', nest: { stock: [6000, 12000], kerf: 3, trim: 0, keep: 500 } };
+  const SET_DEFAULTS = { steel: 'us', offset: [6000, 0, 0], conns: true, bolts: true, bars3d: 'show', corner: 'cube', paper: DEFAULT_PAPER, cadLayers: 'dc', kiss: 'auto', barNames: 'imperial', shapeCodes: 'dc', dragSel: 'rect', nest: { stock: [6000, 12000], kerf: 3, trim: 0, keep: 500 } };
   const STEEL = {
     us: { beam: ['W16x26', 'A992'], column: ['W12x50', 'A992'], brace: ['HSS6x6x1/4', 'A500 Gr C'], plate: 'A36' },
     eu: { beam: ['IPE300', 'S355'], column: ['HEB200', 'S355'], brace: ['HEA160', 'S355'], plate: 'S355' },
@@ -327,14 +389,17 @@ async function start(root) {
         if (Array.isArray(v.offset) && v.offset.length === 3 && v.offset.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1e6)) out.offset = v.offset.slice();
         if (typeof v.conns === 'boolean') out.conns = v.conns;
         if (typeof v.bolts === 'boolean') out.bolts = v.bolts;
+        if (['show', 'soft', 'hide'].includes(v.bars3d)) out.bars3d = v.bars3d;   // FX.1116
         if (['cube', 'axes', 'none'].includes(v.corner)) out.corner = v.corner;
         if (PAPER_KEYS.includes(v.paper)) out.paper = v.paper;
+        if (['dc', 'ncs'].includes(v.cadLayers)) out.cadLayers = v.cadLayers;
         if (['auto', 'imperial', 'metric'].includes(v.kiss)) out.kiss = v.kiss;
         if (['rect', 'lasso'].includes(v.dragSel)) out.dragSel = v.dragSel;
         if (v.nest && typeof v.nest === 'object') {
           const st = (Array.isArray(v.nest.stock) ? v.nest.stock : []).map(Number).filter((x) => x >= 100 && x <= 30000).slice(0, 8);
           const nb = (x, lo, hi, d) => (Number.isFinite(Number(x)) && Number(x) >= lo && Number(x) <= hi ? Number(x) : d);
-          out.nest = { stock: st.length ? st : [6000, 12000], kerf: nb(v.nest.kerf, 0, 20, 3), trim: nb(v.nest.trim, 0, 500, 0), keep: nb(v.nest.keep, 0, 30000, 500) };
+          out.nest = { stock: st.length ? st : [6000, 12000], kerf: nb(v.nest.kerf, 0, 20, 3), trim: nb(v.nest.trim, 0, 500, 0), keep: nb(v.nest.keep, 0, 30000, 500),
+            splice: v.nest.splice === true, spliceMin: nb(v.nest.spliceMin, 100, 10000, 1000), spliceNot: typeof v.nest.spliceNot === 'string' ? v.nest.spliceNot.slice(0, 200) : '' };
         }
         if (['imperial', 'metric'].includes(v.barNames)) out.barNames = v.barNames;
         if (['dc', 'aci', 'bs8666'].includes(v.shapeCodes)) out.shapeCodes = v.shapeCodes;
@@ -358,6 +423,7 @@ async function start(root) {
   function applyBolts() {
     if (!ST.view) return;
     ST.view.showBolts = ST.settings.bolts;
+    if (ST.view.barsMode !== ST.settings.bars3d) { ST.view.barsMode = ST.settings.bars3d; ST.view.styleBars(); }   // FX.1116
     if (ST.built) { ST.view.setModel(ST.model.state, ST.built, ST.marks); ST.view.setSelection(selected()); }
   }
   function syncSettingsForm() {
@@ -368,6 +434,7 @@ async function start(root) {
     const c = q('dcConns'), b = q('dcBolts');
     if (c) c.checked = ST.settings.conns;
     if (b) b.checked = ST.settings.bolts;
+    settingsDlg.querySelectorAll('input[name="dcBars3d"]').forEach((r) => { r.checked = r.value === ST.settings.bars3d; });
     settingsDlg.querySelectorAll('input[name="dcCorner"]').forEach((r) => { r.checked = r.value === ST.settings.corner; });
     settingsDlg.querySelectorAll('input[name="dcKiss"]').forEach((r) => { r.checked = r.value === ST.settings.kiss; });
     settingsDlg.querySelectorAll('input[name="dcDragSel"]').forEach((r) => { r.checked = r.value === ST.settings.dragSel; });
@@ -395,7 +462,7 @@ async function start(root) {
     const prev = ST.settings;
     ST.settings = readSettings();
     if (ST.settings.steel !== prev.steel) { applySteel(); if (ST.tool !== 'select') renderProps(); }
-    if (ST.settings.bolts !== prev.bolts) applyBolts();
+    if (ST.settings.bolts !== prev.bolts || ST.settings.bars3d !== prev.bars3d) applyBolts();
     if (ST.settings.corner !== prev.corner) syncCorner();
     syncSettingsForm();
   }
@@ -417,6 +484,7 @@ async function start(root) {
       else if (t.name === 'dcDragSel') { setSetting('dragSel', t.value === 'lasso' ? 'lasso' : 'rect'); if (ST.view) ST.view.lasso = ST.settings.dragSel === 'lasso'; }
       else if (t.name === 'dcKiss') setSetting('kiss', ['auto', 'imperial', 'metric'].includes(t.value) ? t.value : 'auto');
       else if (t.name === 'dcPaper') setSetting('paper', PAPER_KEYS.includes(t.value) ? t.value : DEFAULT_PAPER, tr('dwg.paper.set', { paper: paperLabel(t.value) }));
+      else if (t.name === 'dcBars3d') { setSetting('bars3d', ['show', 'soft', 'hide'].includes(t.value) ? t.value : 'show', tr('app.set.bars3d.' + t.value)); applyBolts(); }
       else if (t.name === 'dcBolts') setSetting('bolts', t.checked, tr(t.checked ? 'app.set.bolts.on' : 'app.set.bolts.off'));
     });
     settingsDlg.addEventListener('cc-settings-reset', () => { ST.settings = freshSettings(); persistSettings(); applySteel(); applyBolts(); syncCorner(); if (ST.tool !== 'select') renderProps(); syncSettingsForm(); });
@@ -438,8 +506,8 @@ async function start(root) {
     ST.built = build(ST.model.state, { cache: buildCache, dirty: ST.model.dirtySince?.(ST.buildVer) ?? null });   // 0.11 PERF.36: an edit runs only the connections it touched; the model says which chunks changed since the last build
     ST.buildVer = ST.model.version;
     const perPhase = ST.model.state.numbering?.perPhase !== false;
-    ST.marks = markParts(ST.built, { perPhase });
-    ST.marks.footingMark = markFootings(ST.model.state.footings, { perPhase });
+    ST.marks = markParts(ST.built, { perPhase, kept: ST.model.state.keptMarks });
+    ST.marks.footingMark = markFootings(ST.model.state.footings, { perPhase, kept: ST.model.state.keptMarks });
     ST.rcb = rcBuild(ST.model.state);   // 0.9 RC.1: concrete elements, their bars and checks; loose bars read from a file
     ST.built.rc = ST.rcb;
     ST.schedule = mergeSchedule(bendingSchedule(ST.model.state.footings), ST.rcb);   // one bending schedule over the whole structure
@@ -452,13 +520,14 @@ async function start(root) {
     ST.multi = ST.multi.filter(exists);
     if (ST.multi.length === 1) { ST.sel = ST.multi[0]; ST.multi = []; }
     recompute();
-    if (ST.view) { ST.view.setModel(ST.model.state, ST.built, ST.marks); ST.view.setSelection(selected()); }
+    if (ST.view) { ST.view.setModel(ST.model.state, ST.built, ST.marks); ST.view.setSelection(selected()); ST.view.cornerMarks = plateUi.cornerMarks(); ST.view.cranes = ST.erection?.cranesForView() || []; ST.view.drawOverlay(); }   // FX.1098: the Erection tab's cranes in 3D
     announcePick();   // SC.5: a selection set without setSelection (a connection just added) and one that lost its object end here
     renderLeft();
     // while someone is typing or tabbing in the properties panel, redraw it once focus has settled
     if (ui.props.contains(ui.props.ownerDocument.activeElement)) setTimeout(renderProps, 0); else renderProps();   // ownerDocument: the panel may be in the panels window
+    syncSpots();
     ST.analysis?.modelChanged();
-    if (ST.extraSet) { ST.extraSet(ST.erection.problems()); ST.autoSet?.(ST.autopilot.problems()); ST.congSet?.(ST.congestion.problems()); ST.fndSet?.(ST.foundation.problems()); ST.frmSet?.(ST.framing.problems()); ST.rcSet?.(rcProblems(ST.rcb)); ST.ifaceSet?.(dcInterfaces(ST.model.state).problems); if (ST.consSet) { clearTimeout(ST.consTimer); ST.consTimer = setTimeout(() => ST.consSet?.(constructability(ST.model.state, ST.built, { cache: ST.consCache })), 400); } }   // 0.8 EG.72/73: their Problems follow the model, not the open tab
+    if (ST.extraSet) { ST.extraSet(ST.erection.problems()); ST.autoSet?.(ST.autopilot.problems()); ST.congSet?.(ST.congestion.problems()); ST.fndSet?.(ST.foundation.problems()); ST.cbSet?.(ST.corbel.problems()); ST.frmSet?.(ST.framing.problems()); ST.rcSet?.(rcProblems(ST.rcb)); ST.ifaceSet?.(dcInterfaces(ST.model.state).problems); if (ST.consSet) { clearTimeout(ST.consTimer); ST.consTimer = setTimeout(() => ST.consSet?.(constructability(ST.model.state, ST.built, { cache: ST.consCache })), 400); } }   // 0.8 EG.72/73: their Problems follow the model, not the open tab
     ST.problemsSync?.();
     ST.idsUi?.changed();   // 0.7.1 71.25: re-check the IFC export against the IDS
     renderReport();
@@ -499,6 +568,7 @@ async function start(root) {
     hiddenPhases.clear(); ST.curPhase = ST.model.state.phases?.[0]?.n || 1;
     ST.saveTarget = null;
     ST.clashRes = null;   // Manafe3 (changed file, browser check 2026-11-29): a new / opened model has no clash result (the tab count went with it)
+    ST.docFile = null;
     if (ST.view) ST.view.fitted = false;
     syncViewSelects();
     refresh();
@@ -522,7 +592,8 @@ async function start(root) {
     if (a.startsWith('tool:')) return setTool(a.slice(5));
     switch (a) {
       case 'new': return newModel();
-      case 'open': return pickAndOpen(OPEN_TYPES);
+      case 'close': return newModel(true);   // 0.12 FX.666 (m-1711): close = back to an empty model (asks about unsaved changes)
+      case 'open': return pickAndOpen(openTypes());
       case 'import': return pickAndOpen(IFC_TYPES);
       case 'save': return saveModel();
       case 'save-older': return saveOlder();   // 0.11 DC.27
@@ -534,6 +605,7 @@ async function start(root) {
       case 'gusset': return addGussets();
       case 'mitre': return addMitres();
       case 'similar': return applySimilar();
+      case 'plant': { const g = ST.sel?.kind === 'member' ? ST.model.member(ST.sel.id)?.gen : null; return openPlant(g ? { id: g.slice(0, g.indexOf(':')) } : {}); }   // 0.13 FX.745: a rack member selected opens its rack
       case 'undo': { const l = ST.model.undo(); print(l ? tr('app.undo.done', { label: l }) : tr('app.undo.nothing')); return; }
       case 'redo': { const l = ST.model.redo(); print(l ? tr('app.redo.done', { label: l }) : tr('app.redo.nothing')); return; }
       case 'delete': return deleteSelection();
@@ -542,6 +614,7 @@ async function start(root) {
       case 'paste': return pasteNewest();   // D8.15: the copied area when it is newer than DetailCraft's clipboard
       case 'paste-in-place': return startPaste(true);
       case 'duplicate': return duplicate();
+      case 'my-objects': return ST.myObjects?.open();   // 0.12 PO.3
       case 'move': return setTool('move');   // the M key's command (Edit › More), so menu styles can place and remap it
       case 'select-all': return selectAll();
       case 'select-none': { const had = selected().length; setSelection([]); print(tr(had ? 'app.sel.none.done' : 'app.sel.none.already')); return; }
@@ -549,14 +622,17 @@ async function start(root) {
       case 'ids': return ST.idsUi?.open();   // 0.7.1 71.25
       case 'usd': return exportUsd();   // 0.7 XF.8 (session usd)
       case 'nc': return exportNc();
+      case 'cutdxf': return exportCutDxf();   // FX.852
       case 'nc-send': return sendNc();
       case 'bom': return exportBom();
       case 'bending': return exportBending();
+      case 'rc-mesh': return ST.rcUi.meshCsv();   // MW.407: the mesh list as CSV
       case 'rc-sheets': return ST.rcUi.openSheets(null);   // 0.9 RC.1: reinforcement shop drawings and bending sheets
       case 'rc-tab': ST.reportTab = 'rc'; renderReport(); ui.report.focus(); print(tr('rc.tab.opened')); return;
       case 'shop': return openShop();
       case 'drawings': return openDrawings();
       case 'kiss': return exportKiss();
+      case 'weldlist': ST.reportTab = 'welds'; renderReport(); ui.report.focus(); print(tr('weld.tab.opened')); return;   // MW.659
       case 'report': ST.reportTab = 'phases'; renderReport(); ui.report.focus(); print(tr('rep.opened')); return;
       case 'fit': return ST.view?.fit();
     }
@@ -583,8 +659,8 @@ async function start(root) {
     const st = ST.model.state, content = any || st.stairs.length + st.connections.length > 0 || !!st.rc?.elements.length || !!st.rc?.loose.length;
     for (const b of ui.tools.querySelectorAll('[data-act]')) {
       const a = b.dataset.act;
-      if (a === 'new') b.disabled = !content && !ST.model.dirty;
-      else if (['save', 'ifc', 'nc', 'bom', 'bending', 'drawings', 'kiss', 'fit'].includes(a)) b.disabled = !content;
+      if (a === 'new' || a === 'close') b.disabled = !content && !ST.model.dirty;
+      else if (['save', 'ifc', 'nc', 'cutdxf', 'bom', 'bending', 'drawings', 'kiss', 'fit'].includes(a)) b.disabled = !content;
       else if (a === 'nc-send') { b.hidden = !machinesReady(); b.disabled = !content; }
     }
     setEdit('select-none', picked.length > 0, tr('app.bar.select-none'), tr('app.bar.select-none.why'));
@@ -615,12 +691,13 @@ async function start(root) {
     if (t === 'paste' && !ST.pasteClip) ST.tool = t = 'select';
     if (ST.view) { ST.view.placing = t !== 'select'; ST.view.boxSelect = t === 'select'; ST.view.rubberFrom = null; ST.view.ghost = ST.pasteClip ? clipSegments(ST.pasteClip) : null; ST.view.updateHover(); }
     ui.stage.classList.toggle('is-placing', t !== 'select');
+    plateUi.toolStarted(t);
     if (t !== 'select') ST.sel = null, ST.multi = [], ST.view?.setSelection(ST.moveRefs || []);
     renderBar();
     renderProps();
     if (t === 'move') { print(tr('xf.move.from')); return; }
     if (t === 'select') { print(tr('tool.select.how')); return; }
-    const how = ['beam', 'brace', 'plate', 'column', 'footing', 'stair', 'select', 'paste'].includes(t) ? tr('app.tool.how.' + t) : '';
+    const how = ['beam', 'brace', 'plate', 'column', 'footing', 'stair', 'select', 'paste', 'shape', 'taper', 'bolt', 'weld'].includes(t) ? tr('app.tool.how.' + t) : '';
     print(how || '');
   }
 
@@ -632,21 +709,39 @@ async function start(root) {
     ui.vgrid.replaceChildren(...elevationChoices(s).map((c) => el('option', { value: c.value }, tr('app.view.grid', { label: c.grid.label }))));   // Manafe3 (field fix 17): both grid axes
     if (s.levels.some((l) => l.name === lv)) ui.vlevel.value = lv;
     if (elevationChoices(s).some((c) => c.value === gv)) ui.vgrid.value = gv;
+    syncDepth();
+  }
+  /** DC.132: the depth box of the elevation shown, and the cut of the 3D elevation when the depth changed (an edit, an undo, a file). */
+  function syncDepth() {
+    const s = ST.model.state, grid = gridForChoice(s, ui.vgrid.value);   // Manafe3 (changed file, field fix 17): a numbered (x) grid too
+    const d = elevDepthOf(s, grid);
+    if (ui.vdepth.ownerDocument.activeElement !== ui.vdepth) { ui.vdepth.value = grid && grid.depth ? String(grid.depth) : ''; ui.vdepth.placeholder = String(elevDepthOf(s, null)); }
+    if (ST.view && ST.viewMode === 'elevation' && grid && ST.view.modeOpts.depth !== d) ST.view.setDepth(d);
   }
   function setView(mode) {
     ST.viewMode = mode;
     for (const b of root.querySelectorAll('[data-view]')) b.setAttribute('aria-checked', String(b.dataset.view === mode));
     ui.vlevel.hidden = mode !== 'plan';
     ui.vgrid.hidden = mode !== 'elevation';
+    ui.vdepthBox.hidden = mode !== 'elevation';   // DC.132
     const level = ST.model.state.levels.find((l) => l.name === ui.vlevel.value) || ST.model.state.levels[ST.model.state.levels.length - 1];
     const grid = gridForChoice(ST.model.state, ui.vgrid.value);   // Manafe3 (field fix 17): { label, at, axis }
     if (mode === 'plan' && level) ui.vlevel.value = level.name;
     if (mode === 'elevation' && grid) ui.vgrid.value = grid.axis === 'x' ? 'x:' + grid.label : grid.label;
-    ST.view?.setMode(mode, { level, grid });
+    ST.view?.setMode(mode, { level, grid, depth: elevDepthOf(ST.model.state, grid) });   // DC.132: the elevation's own depth
     ST.workspace?.refresh();
   }
   ui.vlevel.addEventListener('change', () => setView('plan'));
-  ui.vgrid.addEventListener('change', () => setView('elevation'));
+  /** A depth box's text as a number: '' = none (null), a calculation allowed, anything unreadable = NaN (the edit then says so). */
+  const depthIn = (txt) => { const x = String(txt).trim(); if (x === '') return null; const r = readNum(x); return r.ok ? r.value : NaN; };
+  ui.vgrid.addEventListener('change', () => { ui.vdepth.value = ''; syncDepth(); setView('elevation'); });
+  // DC.132: this elevation's depth, typed in the view bar (empty = the project default); one undo step
+  ui.vdepth.addEventListener('change', () => {
+    const label = ui.vgrid.value, txt = ui.vdepth.value.trim();
+    const g = gridForChoice(ST.model.state, label);   // Manafe3 (changed file, field fix 17): the shown grid's own axis ('x:1' = numbered line 1)
+    if (g && edit(tr('app.undo.elevdepth'), (tx) => tx.setGridDepth(g.axis, g.label, depthIn(txt)))) print(tr('app.elevdepth.done'));
+    else syncDepth();
+  });
 
   // ---- selection ----
   function select(ref) {
@@ -660,6 +755,7 @@ async function start(root) {
     for (const r of refs) { if (!r || !exists(r) || seen.has(refKey(r))) continue; seen.add(refKey(r)); list.push(r); }
     if (list.length <= 1) { ST.sel = list[0] || null; ST.multi = []; } else { ST.sel = null; ST.multi = list; }
     ST.view?.setSelection(selected());
+    if (ST.view) { ST.view.cornerMarks = plateUi.cornerMarks(); ST.view.drawOverlay(); }   // FX.852: a shaped plate's corner numbers
     renderProps();
     renderBar();
     for (const fn of selListeners) { try { fn(); } catch (e) { /* a listener must not stop the selection */ } }
@@ -743,6 +839,21 @@ async function start(root) {
     get viewMode() { return ST.viewMode; },
   });
 
+  // 0.12 PO.3: My objects. "Place as a picture" puts the object's plan drawing on a level as a reference picture at the object's own size (one undo step).
+  ST.myObjects = mountMyObjects({ app: 'detailcraft', t: tr, status: print, uses: [{ id: 'picture', label: tr('myobj.use.picture'), title: tr('myobj.use.picture.title'), run: async (card, io) => {
+    const item = await io.item();
+    const r = objectPicture(item);
+    if (!r) throw new Error(tr('myobj.use.noplan'));
+    const s = ST.model.state, lv = (ST.viewMode === 'plan' && s.levels.find((l) => l.name === ui.vlevel.value)) || s.levels[0] || { name: '', z: 0 };
+    const mid = (g) => (g.length ? (g[0].at + g[g.length - 1].at) / 2 : 0);
+    const pic = cleanPicture({ name: card.name, px: r.px, mmPerPx: r.mmPerPx, x: mid(s.grids.x), y: mid(s.grids.y), z: lv.z, opacity: 1, size: 'real', hash: srcHash(r.src) });
+    if (!pic) throw new Error(tr('myobj.use.noplan'));
+    const hash = ST.model.pictureSrcs.put(r.src);
+    const id = edit(tr('myobj.use.undo'), (tx) => tx.addPicture({ ...pic, hash }));
+    if (!id) return '';
+    io.close(); setSelection([{ kind: 'picture', id }]);
+    return tr('myobj.use.done', { name: card.name, w: mm(r.widthMm), h: mm(r.heightMm), level: lv.name });
+  } }] });
   const { addEndPlates, addShearTabs, addSplices, addGussets, addMitres, addBasePlate, applySimilar } = mountConnAdd({
     ST, selected, print, refresh, edit,
     get openMitre() { return openMitre; },
@@ -757,6 +868,8 @@ async function start(root) {
   });
 
   // ---- left panel ----
+  /** MW.659: the spot weld marks of the 3D view follow the model and the shown phases. */
+  function syncSpots() { if (ST.view && ST.welds) { ST.view.spotWelds = ST.welds.marksFor(hiddenPhases); ST.view.drawOverlay(); } }
   function renderLeft() {
     const s = ST.model.state;
     const focused = ui.name.ownerDocument.activeElement;   // the panel's own document: it may be in the panels window
@@ -767,6 +880,7 @@ async function start(root) {
       ui.gx.value = s.grids.x.map((g) => g.label).join(' '); ui.gxs.value = spacingsOf(s.grids.x);
       ui.gy.value = s.grids.y.map((g) => g.label).join(' '); ui.gys.value = spacingsOf(s.grids.y);
     }
+    if (!ui.edepthForm.contains(focused)) renderDepths(s);   // DC.132
     if (!ui.levelForm.contains(focused)) renderLevels(s.levels);
     if (!ui.phases.contains(focused)) renderPhases();
     syncViewSelects();
@@ -817,6 +931,7 @@ async function start(root) {
     // what is hidden cannot stay selected
     setSelection(selected().filter((r) => !hiddenPhases.has(r.kind === 'conn' ? connPhase(ST.model.state, ST.model.connection(r.id)) : (r.kind === 'member' ? ST.model.member(r.id) : r.kind === 'stair' ? ST.model.stair(r.id) : ST.model.footing(r.id))?.phase || 1)));
     renderPhases();
+    syncSpots();
     print(tr(on ? 'phase.shown' : 'phase.hidden', { phase: phaseName(n) }));
   }
   /** Phase select for the properties panel: puts refs (members and footings) in a phase, one undo step. */
@@ -832,6 +947,22 @@ async function start(root) {
     return field(tr('phase.prop'), s2);
   }
 
+  /** DC.132: the default elevation depth and one box per grid line (its own elevation's depth; empty = the default). */
+  function renderDepths(s) {
+    ui.edepth.value = s.elevDepth ? String(s.elevDepth) : '';
+    ui.edepth.placeholder = String(elevDepthOf(null, null));
+    const row = (axis, g) => el('li', {},
+      el('label', { for: 'dc-ed-' + axis + g.label }, tr('app.view.grid', { label: g.label })),
+      el('input', { type: 'text', inputMode: 'decimal', id: 'dc-ed-' + axis + g.label, className: 'dc-input', value: g.depth ? String(g.depth) : '', placeholder: String(elevDepthOf(s, null)), autocomplete: 'off', dataset: { edAxis: axis, edLabel: g.label } }));
+    ui.edepthList.replaceChildren(...s.grids.y.map((g) => row('y', g)), ...s.grids.x.map((g) => row('x', g)));
+  }
+  ui.edepthForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const rows = [...ui.edepthList.querySelectorAll('[data-ed-axis]')].map((i) => ({ axis: i.dataset.edAxis, label: i.dataset.edLabel, v: depthIn(i.value) }));
+    const def = depthIn(ui.edepth.value);
+    if (edit(tr('app.undo.elevdepth'), (tx) => { tx.setElevDepth(def); for (const r of rows) tx.setGridDepth(r.axis, r.label, r.v); })) print(tr('app.elevdepth.done'));
+    renderDepths(ST.model.state);
+  });
   function renderLevels(levels) {
     ui.levels.replaceChildren(...levels.map((l, i) => levelRow(l.name, l.z, i)));
   }
@@ -937,11 +1068,12 @@ async function start(root) {
     return s;
   }
   const { profileOptions, materialOptions, positionOptions, toolOptions, addByGridForm, pasteOptions, multiProps } = mountToolOptions({
-    ST, opts, print, act, placeAt, placeLine, deleteSelection, pasteClipAt, phaseField, renderProps, field, numIn, selectIn, deepAssign,
+    plateUi, freeUi, ST, opts, print, act, placeAt, placeLine, deleteSelection, pasteClipAt, phaseField, renderProps, field, numIn, selectIn, deepAssign,
     get footingForm() { return footingForm; },
     get stairForm() { return stairForm; },
     get ROW_START() { return ROW_START; },
     get manyEditor() { return manyEditor; },
+    get templateBlock() { return templateBlock; },
     get xfBlock() { return xfBlock; },
     get mm() { return mm; },
     get kg() { return kg; },
@@ -957,15 +1089,18 @@ async function start(root) {
     get settings() { return ST.settings; },
   });
 
+  const { openPlant } = mountPlant({ ST, print, edit, field, numIn, textIn, selectIn, profileOptions, materialOptions, root, restoreFocus });   // 0.13 FX.745
   const { memberProps } = mountMemberProps({
+    plateUi, get openPlant() { return openPlant; }, renderProps,
     ST, print, edit, deleteSelection, addEndPlates, addShearTabs, addBasePlate, phaseField, field, numIn, textIn, selectIn, profileOptions, materialOptions, positionOptions, ROW_START, xfBlock,
     get openShop() { return openShop; },
     get r1() { return r1; },
     get kg() { return kg; },
   });
 
-  const { connProps, pictureProps } = mountConnProps({
+  const { connProps, pictureProps, templateBlock } = mountConnProps({
     ST, print, edit, deleteSelection, openMitre, applySimilar, renderProps, field, numIn, textIn, selectIn,
+    get fileHost() { return fileHost; }, download: (...a) => download(...a),
     get openShop() { return openShop; },
     get r1() { return r1; },
     get mm() { return mm; },
@@ -1002,7 +1137,7 @@ async function start(root) {
     // loose bolts from an IFC import (D11): they stay where they are; one click takes them all out
     const nb = (s.bolts || []).length;
     if (nb) out.push(el('div', { className: 'dc-block' }, el('p', { className: 'dc-note' }, tr('app.bolts.loose', { n: nb })),
-      el('div', { className: 'dc-actions' }, el('button', { type: 'button', className: 'btn-line btn-sm-dc', dataset: { removeBolts: '' }, onclick: () => { if (edit(tr('app.undo.bolts-remove'), (tx) => tx.removeBolts(null))) print(tr('app.bolts.removed', { n: nb })); } }, tr('app.btn.bolts-remove')))));
+      el('div', { className: 'dc-actions' }, el('button', { type: 'button', className: 'btn-line btn-sm-dc btn-danger', dataset: { removeBolts: '' }, onclick: () => { if (edit(tr('app.undo.bolts-remove'), (tx) => tx.removeBolts(null))) print(tr('app.bolts.removed', { n: nb })); } }, tr('app.btn.bolts-remove')))));
     return out;
   }
 
@@ -1017,8 +1152,10 @@ async function start(root) {
     get exportReportPdf() { return exportReportPdf; },
     get exportBending() { return exportBending; },
     get kg() { return kg; },
+    /** Keeps every mark as it is now (true), or lets all go and numbers afresh (false): one undo step. */
+    keepMarks(on) { if (edit(tr(on ? 'marks.kept.undo.keep' : 'marks.kept.undo.release'), (tx) => (on ? tx.keepMarks(keptFrom(ST.marks, ST.model.state.footings)) : tx.releaseMarks()))) print(tr(on ? 'marks.kept.done.keep' : 'marks.kept.done.release')); },
   });
-  const { exportIfc, exportUsd, machinesReady, sendNc, exportNc, exportBom, exportNest, exportReport, exportReportPdf, exportKiss, exportBending } = mountExports({
+  const { exportCutDxf, exportIfc, exportUsd, machinesReady, sendNc, exportNc, exportBom, exportNest, exportReport, exportReportPdf, exportKiss, exportBending } = mountExports({
     bn,   // Manafe3 (changed file, field fix 14)
     print, safeName, download, nestResult, ask,
     get built() { return ST.built; },
@@ -1030,10 +1167,13 @@ async function start(root) {
     get settings() { return ST.settings; },
   });
   // ---- reports ----
-  ST.erection = mountErection({ getModel: () => ST.model, built: () => ST.built, marks: () => ST.marks, edit, print, download, safeName, rerender: renderReport, setProblems: (list) => { ST.extraProblems = list; ST.extraSet?.(list); } });
+  ST.welds = mountWelds({ ST, print, edit, selectIn, field, download, safeName, fileHost: { openFile: (o) => fileHost.openFile(o) }, rerender: () => renderReport(), describe: (r) => describeRef(r) });   // MW.659, MW.705
+  ST.prep = mountPrepUi({ ST, print, edit, field, numIn, selectIn, download, safeName, renderProps: () => renderProps() });   // FX.1153 / FX.1154
+  ST.erection = mountErection({ getModel: () => ST.model, view: () => ST.view, built: () => ST.built, marks: () => ST.marks, edit, print, download, safeName, rerender: renderReport, setProblems: (list) => { ST.extraProblems = list; ST.extraSet?.(list); } });
   window.detailcraftIssues = mountDetailIssues({ root, t: tr, model: () => ST.model, download: (data, name, type) => download(name, data, type) });   // 0.10 BK.48; tests
   ST.supply = mountSupply({ getModel: () => ST.model, edit, print, nest: nestResult, built: () => ST.built, rerender: renderReport, setProblems: (list) => ST.supplySet?.(list) });
   ST.framing = mountFraming({ getModel: () => ST.model, edit, print, download, safeName, rerender: renderReport, setProblems: (list) => ST.frmSet?.(list) });
+  ST.corbel = mountCorbel({ getModel: () => ST.model, edit, print, rerender: renderReport, setProblems: (list) => ST.cbSet?.(list) });   // MW.1055
   ST.foundation = mountFoundation({ getModel: () => ST.model, edit, print, rerender: renderReport, select, label: (id) => ST.marks?.footingMark?.get(id) || id, analysisResult: () => ST.analysis?.result || null, profileSize: (name) => { const p = getProfile(name, ST.model.state.customProfiles || []); return p ? [Math.round(p.width), Math.round(p.depth)] : null; }, setProblems: (list) => ST.fndSet?.(list) });
   // 0.9 RC.1: the Concrete tab, a concrete element's properties and the reinforcement shop drawings (rc-ui.js)
   ST.rcUi = mountRc({ getModel: () => ST.model, rb: () => ST.rcb, schedule: () => ST.schedule, edit, print, select: (ref) => { setTool('select'); select(ref); }, rerender: renderReport,
@@ -1043,6 +1183,7 @@ async function start(root) {
   ST.congestion = mountCongestion({ getModel: () => ST.model, rerender: renderReport, print, select, label: (id) => { const m = ST.marks?.footingMark?.get(id); return m || id; }, setProblems: (list) => ST.congSet?.(list) });
   ST.autopilot = mountAutopilot({ getModel: () => ST.model, edit, print, selected, rerender: renderReport, label: (id) => ST.marks?.partMark.get(id) || ST.model.member(id)?.name || id, setProblems: (list) => { ST.autoProblems = list; ST.autoSet?.(list); } });
   ST.analysis = mountAnalysis({ getModel: () => ST.model, getView: () => ST.view, edit, selected, select, print, download, safeName, rerender: renderReport, setFrameProblems: (list) => { ST.frameProblems = list; ST.frameProblemsSet?.(list); }, setBreakProblems: (list) => { ST.breakProblems = list; ST.breakSet?.(list); } });
+  mountReportsSplitter(root.querySelector('.dc-reports'), { label: tr('page.rep.resize') });
   root.querySelector('.dc-tabs').addEventListener('click', (e) => { const t = e.target.closest('[data-tab]'); if (t) { ST.reportTab = t.dataset.tab; renderReport(); } });
   root.querySelector('.dc-tabs').addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
@@ -1055,9 +1196,11 @@ async function start(root) {
   function safeName() { return (ST.model.state.name || 'model').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').trim().slice(0, 80) || 'model'; }
   // the shell's host adapter: the browser's picker and downloads, or the desktop's dialogs (saving in place there)
   const fileHost = getHost({ app: 'detailcraft' });
-  const MODEL_TYPES = [{ description: 'Manafe3', extensions: ['.json'] }];   // i18n-ignore: a file type label the OS shows
+  const MODEL_TYPES = [{ description: 'Manafe3', extensions: ['.manafe3'] }];   // i18n-ignore: a file type label the OS shows   // Manafe3 (changed file; user 2026-12-02): Save writes .manafe3 (upstream DC.130 .detailcraft; the same JSON inside)
   const IFC_TYPES = [{ description: 'IFC', extensions: ['.ifc'] }];             // i18n-ignore
-  const OPEN_TYPES = [{ description: 'Manafe3, IFC, project bundle', extensions: ['.json', '.ifc', '.ccbundle', '.zip'] }];   // i18n-ignore
+  /** Open's file types, plus what add-on importers read (window.ccAddons.importers()). */
+  const openTypes = () => { const ext = [...new Set((window.ccAddons?.importers?.() || []).flatMap((i) => i.extensions || []))]; return ext.length ? [...OPEN_TYPES, { description: 'Add-on files', extensions: ext }] : OPEN_TYPES; };   // i18n-ignore
+  const OPEN_TYPES = [{ description: 'Manafe3, IFC, project bundle', extensions: ['.manafe3', '.detailcraft', '.json', '.ifc', '.ccbundle', '.zip'] }];   // i18n-ignore   // Manafe3: Open keeps reading .detailcraft and .json
   ST.saveTarget = null;               // the HostFile the open model came from, when it can be written in place
   /** Every export and download: a copy (the browser downloads it; the desktop asks where). */
   function download(name, data, type) { fileHost.download(data, name, type); }
@@ -1067,6 +1210,7 @@ async function start(root) {
     select: (refs) => { setTool('select'); setSelection(refs); return selected().length; },
     busy: () => (ST.pending ? 'placing a member' : ST.moveRefs ? 'moving parts' : ST.tool === 'paste' ? 'pasting' : null),   // i18n-ignore: read by the assistant
     save: saveModel,
+    hasFile: () => !!ST.saveTarget,   // headless (AGENTS-SPEC § 9f): model_save without a path needs a file the model already has
     usd: async (format) => {   // 0.7 AS.6: as Output › USD (exportUsd) makes it
       const { steelUsd } = await import('./usd-detailcraft.js');
       const r = steelUsd(ST.built, ST.marks, { format, name: safeName() });
@@ -1100,6 +1244,10 @@ async function start(root) {
     .then(({ mountUnits }) => mountUnits({ model: () => ST.model, edit, print }))
     .then(() => import('./manafe3/design-ui.js'))   // Manafe3 (changed file, Phase 4 step 9): "Design…" — checks, sizing, 3D colours, calc sheets
     .then(({ mountDesign }) => mountDesign({ model: () => ST.model, edit, print, download, select: (refs) => { setTool('select'); setSelection(refs); }, colorize: (map) => ST.view?.setColors(map) }))
+    .then(() => import('./manafe3/conn-parts-ui.js'))   // Manafe3 (changed file, F2 batch 1): "Connection parts (F2)…"
+    .then(({ mountConnParts }) => mountConnParts({ model: () => ST.model, edit, print }))
+    .then(() => import('./manafe3/complete-ui.js'))   // Manafe3 (changed file, 2026-12-26): "Complete for fabrication…" for an imported building
+    .then(({ mountComplete }) => mountComplete({ model: () => ST.model, edit, print }))
     .catch((err) => console.warn('Manafe3: no PEB building / loads / analysis button —', err?.message || err));   // i18n-ignore: a console line
   import('./manafe3/output-ui.js')   // Manafe3: the "Plate list" output (plate cut list CSV)
     .then(({ mountOutputs }) => mountOutputs({ built: () => ST.built, marks: () => ST.marks, name: () => safeName(), download, print }))
@@ -1124,15 +1272,31 @@ async function start(root) {
     const goStatus = () => window.ccAccess.follow(ui.status, { max: 240 });
     for (const f of [goAccess, goStatus]) { if (window.ccAccess) f(); else document.addEventListener('cc-access-ready', f, { once: true }); }
   }
+  // MW.1212 (lab): the open model for About > Report a problem's "Attach a copy of the open file": what Save writes now, built only at Send
+  window.ccAboutFile = { name: () => safeName() + '.detailcraft', size: () => null, bytes: () => new Blob([ST.model.toJSON()], { type: 'application/json' }) };   // i18n-ignore: a file name
   async function saveModel() {
     ST.shellMount?.beforeSave();
-    const name = safeName() + '.detailcraft.json';
-    const r = await fileHost.save({ target: ST.saveTarget, data: ST.model.toJSON(), name, types: MODEL_TYPES });
+    const name = safeName() + '.manafe3';   // Manafe3 (changed file; user 2026-12-02): our extension (upstream DC.130 .detailcraft)
+    const was = ST.saveTarget;
+    const r = await fileHost.save({ target: was, data: ST.model.toJSON(), name, types: MODEL_TYPES });
     if (!r.ok) { if (!r.cancelled) print(tr('file.save.failed', { error: String(r.error?.message || r.error || '') })); return false; }
     if (r.target?.writable) ST.saveTarget = r.target;
     ST.model.markSaved();
+    // 2026-12-09: a NEW file the person named in the Save dialog (Studio, or a browser that saves in place) names the model: the title bar and the tab follow it.
+    // A plain Save over the same file, and a download, change nothing. The file is written once more with its new name inside, so opening it shows the same name.
+    const fileKey = (f) => (f && (f.path || f.name)) || '';
+    if (r.how === 'written' && fileKey(r.target) && fileKey(r.target) !== fileKey(was)) {
+      const stem = String(r.name || r.target?.name || '').replace(/^.*[\\/]/, '').replace(/\.(manafe3|detailcraft|json)$/i, '').trim();   // Manafe3: .manafe3 too
+      if (stem && stem !== safeName() && edit(tr('app.undo.rename-model'), (tx) => tx.setName(stem))) {
+        const again = await fileHost.save({ target: ST.saveTarget, data: ST.model.toJSON(), name: safeName() + '.manafe3', types: MODEL_TYPES });   // Manafe3 (changed file): our extension
+        if (again.ok) ST.model.markSaved();   // if this write fails the model stays marked unsaved, so the next Save writes it
+      }
+    }
     renderBar();
     refreshAutosave();
+    // MW.670: the start screen's picture of this file is the view as it is at this save (a browser save writes a new file)
+    if (r.target?.handle || r.path) ST.docFile = r.target;
+    if (ST.docFile && ST.view) { ST.view.renderNow(); fileHost.recentPicture(ST.docFile, ui.canvas); }
     print(r.how === 'written' ? tr('file.save.written', { file: r.path || r.name || name }) : tr('app.file.saved', { file: name }));
     return true;
   }
@@ -1142,7 +1306,7 @@ async function start(root) {
     ST.shellMount?.beforeSave();
     let data;
     try { data = olderCopy(ST.model.toJSON()); } catch { print(tr('file.older.full')); return false; }
-    const name = safeName() + ' (0.10).detailcraft.json';   // i18n-ignore: a file name
+    const name = safeName() + ' (0.10).manafe3';   // i18n-ignore: a file name   // Manafe3 (user 2026-12-02): upstream's DC.130 with our extension
     const r = await fileHost.save({ target: null, data, name, types: MODEL_TYPES });
     if (!r.ok) { if (!r.cancelled) print(tr('file.save.failed', { error: String(r.error?.message || r.error || '') })); return false; }
     print(tr('file.older.saved', { file: r.path || r.name || name }));
@@ -1156,15 +1320,16 @@ async function start(root) {
   fileHost.onOpenFiles(async (files) => { if (files?.[0]) await openFile(files[0]); });
   async function confirmDiscard() {
     if (!ST.model.dirty) return true;
-    const c = await ask({ title: tr('app.ask.unsaved.title'), text: tr('app.ask.unsaved.text', { name: ST.model.state.name }), buttons: [['cancel', tr('app.ask.cancel'), 'btn-line'], ['discard', tr('app.ask.unsaved.discard'), 'btn-line'], ['save', tr('app.ask.unsaved.save'), 'btn-plot']] });
+    const c = await ask({ title: tr('app.ask.unsaved.title'), text: tr('app.ask.unsaved.text', { name: ST.model.state.name }), buttons: [['cancel', tr('app.ask.cancel'), 'btn-line'], ['discard', tr('app.ask.unsaved.discard'), 'btn-line btn-danger'], ['save', tr('app.ask.unsaved.save'), 'btn-plot']] });
     if (c === 'save') return saveModel();
     return c === 'discard';
   }
-  async function newModel() {
+  async function newModel(closing = false) {
     if (!(await confirmDiscard())) return;
     setModel(new Model(freshState()));
     setTool('select');
-    print(tr('app.file.new'));
+    print(tr(closing ? 'app.file.closed' : 'app.file.new'));
+    window.dispatchEvent(new CustomEvent('cc-doc-new'));   // DI.1: the shell starts the model's details today (created = today, author = the signed-in name)
   }
   async function openSample() {
     if (!(await confirmDiscard())) return;
@@ -1179,24 +1344,39 @@ async function start(root) {
   /** A File or a host.js HostFile (both have name, size, text(); bytes from either). */
   const bytesOf = async (f) => (f.bytes ? f.bytes() : new Uint8Array(await f.arrayBuffer()));
   /** 0.8 BIM-BUNDLE-OPEN: a project bundle (.ccbundle.zip) opens as its model (shared reader and plan, ./bundle/plan.js). */
+  // Owner 2026-11-28: a file this app could not open leaves Recent files (host.recent.refused)
+  const refuseFile = async (f) => { try { await fileHost.recent.refused(f); } catch { /* the list stays */ } };
   async function openBundleModel(file) {
     const r = await (await import('./bundle/plan.js')).expandBundles([file], 'detailcraft', { prefer: ['model'], limit: 1 });
     const n = r.notes[0];
-    if (!n || n.code === 'failed') { print(tr('bundle.failed', { file: file.name, why: n ? n.why : '' })); return; }
-    if (n.code === 'empty' || !r.files.length) { print(tr('bundle.nomodel', { file: file.name })); return; }
+    if (!n || n.code === 'failed') { print(tr('bundle.failed', { file: file.name, why: n ? n.why : '' })); await refuseFile(file); return; }
+    if (n.code === 'empty' || !r.files.length) { print(tr('bundle.nomodel', { file: file.name })); await refuseFile(file); return; }
     print(tr('bundle.model', { file: file.name }));
     return openIfc(r.files[0]);
+  }
+  /** 0.12: a file an add-on importer reads (e.g. Steel shop files: .nc1). The importer returns { detailcraft: { name, members, notes } } (model.js modelFromImport). */
+  async function openFromAddon(file, imp) {
+    if (!(await confirmDiscard())) return;
+    try {
+      const got = await imp.read(file);
+      if (!got || !got.detailcraft) throw new Error(tr('app.file.wrong-type.native'));
+      const { model, notes, losses } = modelFromImport(got.detailcraft);
+      setModel(model); setTool('select');
+      print([tr('app.file.opened', { file: file.name }), ...notes, importLossText(losses)].filter(Boolean).join(' '));
+    } catch (err) { print(tr('app.file.open.error', { file: file.name, error: err.message })); await refuseFile(file); }
   }
   async function openFile(file) {
     if (/\.ccbundle$|ccbundle\.zip$/i.test(file.name)) return openBundleModel(file);
     if (/\.ifc$/i.test(file.name)) return openIfc(file);
-    if (!/\.json$/i.test(file.name)) { print(tr('app.file.wrong-type')); return; }
-    if (file.size > 400 * 1024 * 1024) { print(tr('app.file.too-big')); return; }   // PERF.20 (scale-11): one string still fits at 400 MB; the model keeps its first 20,000 members and says so in a warning
+    { const imp = window.ccAddons?.importerFor?.(file.name); if (imp) return openFromAddon(file, imp); }   // 0.12: an add-on that reads this kind of file (api.files.importer) is asked before the app refuses it, as BimCraft does
+    if (!/\.(manafe3|detailcraft|json)$/i.test(file.name)) { print(tr('app.file.wrong-type.native')); await refuseFile(file); return; }   // DC.130: the new name or an older .json (m.load checks the content); Manafe3 (changed file, user 2026-12-02): .manafe3 too
+    if (file.size > 400 * 1024 * 1024) { print(tr('app.file.too-big')); await refuseFile(file); return; }   // PERF.20 (scale-11): one string still fits at 400 MB; the model keeps its first 20,000 members and says so in a warning
     if (!(await confirmDiscard())) return;
-    const text = await file.text();
+    let text;
+    try { text = await file.text(); } catch (err) { print(tr('app.file.open.error', { file: file.name, error: err.message })); await refuseFile(file); return; }
     const m = new Model();
-    try { const { warnings } = m.load(text); m.takeIdBlock(); setModel(m); ST.saveTarget = file.writable ? file : null; setTool('select'); print(tr('app.file.opened', { file: file.name }) + (warnings.length ? ' ' + warnings.join(' ') : '')); }
-    catch (err) { print(tr('app.file.open.error', { file: file.name, error: err.message })); }
+    try { const { warnings } = m.load(text); m.takeIdBlock(); setModel(m); ST.saveTarget = file.writable ? file : null; ST.docFile = file.handle || file.path ? file : null; setTool('select'); print(tr('app.file.opened', { file: file.name }) + (warnings.length ? ' ' + warnings.join(' ') : '')); }
+    catch (err) { print(tr('app.file.open.error', { file: file.name, error: err.message })); await refuseFile(file); }
   }
   root.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); ui.drop.hidden = false; } });
   root.addEventListener('dragleave', (e) => { if (e.target === ui.drop || !root.contains(e.relatedTarget)) ui.drop.hidden = true; });
@@ -1240,7 +1420,10 @@ async function start(root) {
   m3ClashCount = m3Count;   // Manafe3 (changed file, browser check 2026-11-29)
 
   /** Cut list (D24): the linear parts nested into stock lengths; the stock, kerf, trim and keep length are settings. */
-  function nestResult() { const o = ST.settings.nest; return nestBars(piecesFromMarks(ST.marks), { stock: o.stock, kerf: o.kerf, trim: o.trim, keep: o.keep }); }
+  function nestResult() {
+    const o = ST.settings.nest;
+    return nestBars(o.splice ? piecesFromMarks(ST.marks, ST.built, { keep: o.spliceNot || '' }) : piecesFromMarks(ST.marks), { stock: o.stock, kerf: o.kerf, trim: o.trim, keep: o.keep, splice: o.splice ? { min: o.spliceMin || 1000 } : null });
+  }
   function nestPanel() {
     const o = ST.settings.nest;
     const setN = (patch) => { setSetting('nest', { ...ST.settings.nest, ...patch }); renderReport(); };
@@ -1249,19 +1432,32 @@ async function start(root) {
     const form = el('div', { className: 'dc-props dc-nest-form' }, ...field(tr('nest.stock'), stock),
       ...field(tr('nest.kerf'), numIn(o.kerf, (v) => setN({ kerf: Math.min(20, v) }), { min: 0 })), ...field(tr('nest.trim'), numIn(o.trim, (v) => setN({ trim: Math.min(500, v) }), { min: 0 })),
       ...field(tr('nest.keep-from'), numIn(o.keep, (v) => setN({ keep: v }), { min: 0 })));
+    // shop splices: off to start; its two settings show when it is on
+    const splice = el('input', { type: 'checkbox', checked: !!o.splice, dataset: { nestSplice: '' }, onchange: () => setN({ splice: splice.checked }) });
+    form.append(...field(tr('nest.splice'), splice));
+    if (o.splice) {
+      const not = el('input', { type: 'text', className: 'dc-input', value: o.spliceNot || '', dataset: { nestSpliceNot: '' }, size: 18, placeholder: 'L* HSS6x6x1/4 br3', onchange: () => setN({ spliceNot: not.value.slice(0, 200) }) });
+      form.append(...field(tr('nest.splice.min'), numIn(o.spliceMin || 1000, (v) => setN({ spliceMin: Math.max(100, Math.min(10000, v)) }), { min: 100 })), ...field(tr('nest.splice.not'), not));
+    }
     const res = nestResult(), T = cutListTables(res);
     const out = [el('div', { className: 'dc-rep-head' }, el('h3', {}, tr('nest.title', { bars: res.totals.bars, waste: (res.totals.waste * 100).toFixed(1) })),
       el('button', { type: 'button', className: 'dc-linkbtn', dataset: { nestCsv: '' }, onclick: exportNest }, tr('app.rep.csv'))), form];
-    if (!res.groups.length) { out.push(el('p', { className: 'dc-note' }, tr('nest.none'))); return out; }
-    out.push(table(T.summary, [2, 4, 5, 6]), el('div', { className: 'dc-rep-head' }, el('h3', {}, tr('nest.bars'))), table(T.bars, [1, 2, 4]), el('p', { className: 'dc-note' }, tr('nest.note')));
+    const plates = plateCutTable(ST.built, ST.marks);   // FX.852
+    const plateBlock = plates.length ? [el('div', { className: 'dc-rep-head' }, el('h3', {}, tr('nest.plates'))), table(plates, [1, 3, 4, 6, 7, 8, 9]), el('p', { className: 'dc-note' }, tr('nest.plates.note'))] : [];
+    if (!res.groups.length) { out.push(el('p', { className: 'dc-note' }, tr('nest.none')), ...plateBlock); return out; }
+    out.push(table(T.summary, [2, 4, 5, 6]), el('div', { className: 'dc-rep-head' }, el('h3', {}, tr('nest.bars'))), table(T.bars, [1, 2, 4]), el('p', { className: 'dc-note' }, tr('nest.note')),
+      ...(T.splices.length ? [el('div', { className: 'dc-rep-head' }, el('h3', {}, tr('nest.splices', { n: res.totals.splices }))), table(T.splices, [1, 3]), el('p', { className: 'dc-note' }, tr('nest.splices.note'))] : []), ...plateBlock);
     return out;
   }
 
-
-  const { openIfc } = mountIfcImport({
-    print, setModel, setTool, table, confirmDiscard, bytesOf, restoreFocus, root,
-    get lastFocus() { return ST.lastFocus; }, set lastFocus(v) { ST.lastFocus = v; },
-  });
+  let ifcImp = null;   // 0.15 PERF.51: mounted on the first IFC file (the module is read then), once
+  const openIfc = async (file) => {
+    ifcImp ||= (await import('./ifc-import-ui.js')).mountIfcImport({
+      print, setModel, setTool, table, confirmDiscard, bytesOf, restoreFocus, root,
+      get lastFocus() { return ST.lastFocus; }, set lastFocus(v) { ST.lastFocus = v; },
+    });
+    return ifcImp.openIfc(file);
+  };
 
   // ---- drawings dialog: GA plans and elevations + assembly drawings, made from the model on every open ----
   ST.dwgSet = null;
@@ -1288,9 +1484,9 @@ async function start(root) {
     return new Promise((done) => {
       ST.lastFocus = document.activeElement;
       const dlg = el('dialog', { className: 'dc-dialog dc-ask', 'aria-labelledby': 'dc-ask-h' },
-        el('div', { className: 'dc-dlg-head' }, el('h2', { className: 'dc-h', id: 'dc-ask-h' }, title)),
-        el('p', { className: 'dc-ask-text' }, text),
-        el('div', { className: 'dc-dlg-foot' }, ...buttons.map(([key, label, cls]) => el('button', { type: 'button', className: cls + ' btn-sm-dc', dataset: { key } }, label))));
+        el('div', { className: 'dc-dlg-head dlg-head-cc' }, el('h2', { className: 'dc-h', id: 'dc-ask-h' }, title)),
+        el('p', { className: 'dc-ask-text dlg-body-cc' }, text),
+        el('div', { className: 'dc-dlg-foot dlg-foot-cc' }, ...buttons.map(([key, label, cls]) => el('button', { type: 'button', className: cls + ' btn-sm-dc', dataset: { key } }, label))));
       let result = 'cancel';
       dlg.addEventListener('click', (e) => { const b = e.target.closest('button[data-key]'); if (b) { result = b.dataset.key; dlg.close(); } });
       dlg.addEventListener('close', () => { dlg.remove(); restoreFocus(); done(result); });
@@ -1335,6 +1531,11 @@ async function start(root) {
       return;
     }
     if (typing || e.altKey) return;
+    // FX.852: while an outline is being drawn, Enter makes the plate and Backspace takes the last point off
+    if (ST.tool === 'shape' && plateUi.sketching()) {
+      if (e.key === 'Enter' && !(t instanceof HTMLElement && t.closest('button, summary, a'))) { e.preventDefault(); plateUi.finishShape(); return; }
+      if (e.key === 'Backspace') { e.preventDefault(); plateUi.dropPoint(); return; }
+    }
     if (e.key === 'Escape') {
       if (ST.view?.cancelWindow()) { print(tr('sel.window.cancel')); return; }
       if (ST.view?.cancelDrag()) return;
@@ -1346,11 +1547,13 @@ async function start(root) {
       return;
     }
     if (e.key === 'Delete' || e.key === 'Backspace') { if (selected().length) { e.preventDefault(); deleteSelection(); } return; }
+    if (k === 'a' && selectAssemblyKey(e)) return;   // Manafe3 (changed file, F1 follow-up 2026-12-03): A / Shift+A = Select assembly
     const tools = { v: 'select', b: 'beam', c: 'column', r: 'brace', p: 'plate', f: 'footing', s: 'stair', m: 'move' };
     if (tools[k]) { e.preventDefault(); setTool(tools[k]); }
   });
 
   window.detailcraft = {
+    get myObjects() { return ST.myObjects; },
     get exportSet() { return exportSet; },   // Finalize and export in SuperCad Studio (SC.7): the outputs with options, no dialogs
     get model() { return ST.model; }, get built() { return ST.built; }, get marks() { return ST.marks; }, get schedule() { return ST.schedule; },
     get view() { return ST.view; }, get viewMode() { return ST.viewMode; }, get selection() { return ST.sel; }, get selected() { return selected(); }, get tool() { return ST.tool; },
@@ -1364,6 +1567,7 @@ async function start(root) {
     get autopilot() { return ST.autopilot; },
     get congestion() { return ST.congestion; },
     get foundation() { return ST.foundation; },
+    get corbel() { return ST.corbel; },
     get framing() { return ST.framing; },
     get rc() { return ST.rcUi; }, get rcBuild() { return ST.rcb; },   // 0.9 RC.1 (tests)   // 0.8 EG.6 (tests)   // 0.8 EG.5 (tests)   // 0.8 EG.74 (tests)   // 0.8 EG.73 (tests)
   };
@@ -1468,8 +1672,11 @@ async function start(root) {
       if (!P) return;
       const src = P.source({ id: 'detailcraft.build', kind: 'check', label: tr('problems.src.build') });
       const label = (r) => { try { return exists(r) ? describeRef(r).replace(/\.$/, '') : ''; } catch (e) { return ''; } };
+      // Manafe3 (changed file, MANAFE3-CHANGES.md; F1 step 6): the F1 detailing entries as their own source, never in built.problems
+      const f1Src = P.source({ id: 'manafe3.f1', kind: 'check', label: 'Manafe3 detailing (F1)' });   // i18n-ignore: Manafe3 words
       ST.problemsSync = () => {
-        src.set(dcProblems(ST.built, ST.model.state, { strings: langCatalog().strings, labelOf: label }));
+        src.set(dcProblems(ST.built, ST.model.state, { strings: (langStringsOnce ||= langStrings()), labelOf: label }));
+        f1Src.set(f1Problems(ST.model.state, ST.built, ST.marks).map((p) => ({ ...p, source: { name: 'manafe3.f1' }, about: p.about.map((r) => ({ ...r, label: label(r) })) })));
         P.store.loadAccepted(ST.model.state.problems?.accepted || []);
       };
       // an IDS problem (0.7.1 71.25) names the exported element by GlobalId: back to the member, connection, stair or footing it came from
@@ -1513,6 +1720,9 @@ async function start(root) {
       const fndSrc = P.source({ id: 'detailcraft.foundation', kind: 'engine', label: tr('problems.src.foundation') });
       ST.fndSet = (list) => fndSrc.set(list);
       ST.fndSet(ST.foundation.problems());
+      const cbSrc = P.source({ id: 'detailcraft.corbel', kind: 'engine', label: tr('problems.src.corbel') });   // MW.1055
+      ST.cbSet = (list) => cbSrc.set(list);
+      ST.cbSet(ST.corbel.problems());
       const brkSrc = P.source({ id: 'detailcraft.breakit', kind: 'engine', label: tr('problems.src.breakit') });
       ST.breakSet = (list) => brkSrc.set(list);
       ST.breakSet(ST.breakProblems);

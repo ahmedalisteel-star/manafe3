@@ -4,7 +4,7 @@
  * model by mep/pipe-specs-model.js), the starter specs' data, the in-line components (mep/inline.js: more valves, a strainer,
  * dampers on ducts), manufacturers' families on a run and as equipment (mep/oem-families.js), radiators and convectors
  * (mep/equip-more.js), and the files they make (IFC4 + IFC2X3; IfcOpenShell validates and reads the classes back when its venv
- * exists). `--only data|model` runs one section. Temp files go to a mkdtemp folder that is removed at the end.
+ * exists). `--only data|model|fit` runs one section (fit: the fittings table, MW.519). Temp files go to a mkdtemp folder that is removed at the end.
  */
 import path from 'node:path';
 import fs from 'node:fs';
@@ -84,13 +84,24 @@ export async function pipeSpecsMode({ APP, ROOT, WebIFC, IfcModel, quiet, args =
 
     console.log('== the starter specs (data from fetched pages, marked to be checked)');
     const st = SD.STARTER_SPECS;
-    ok(st.length === 4 && st.every((s) => SP.cleanSpec(s).spec && s.source.url.startsWith('https://') && s.source.url2.startsWith('https://') && s.source.fetched === '2026-11-11' && s.source.edition), 'four starters, each with two source pages, the fetch date and what the pages say of the edition');
+    ok(st.length === 13 && st.every((s) => SP.cleanSpec(s).spec && s.source.url.startsWith('https://') && s.source.url2.startsWith('https://') && /^2026-1[12]-\d\d$/.test(s.source.fetched) && s.source.edition && (s.region === 'inch' || s.region === 'metric')), 'thirteen starters (four first, nine added 0.14), each with two source pages, the fetch date, what the pages say of the edition, and a region')
     ok(st.every((s) => SP.cleanSpec(SD.starterSpec(s.builtin)).spec.check === true && SP.cleanSpec(s).spec.roughness === null), 'each is marked "check against your project standard"; none claims a roughness');
     const bpe = SP.cleanSpec(SD.starterSpec('asme-bpe-tube')).spec, din = SP.cleanSpec(SD.starterSpec('en-10357-a')).spec, enM = SP.cleanSpec(SD.starterSpec('en-10255-m')).spec, enH = SP.cleanSpec(SD.starterSpec('en-10255-h')).spec;
     const row = (s, n) => { const z = s.sizes.find((x) => x.name === n); return z ? z.od + 'x' + z.wall : ''; };
     ok(bpe.sizes.length === 11 && row(bpe, '1/4"') === '6.35x0.89' && row(bpe, '1"') === '25.4x1.65' && row(bpe, '4"') === '101.6x2.11' && row(bpe, '6"') === '152.4x2.77', 'ASME BPE tube: 11 sizes as recorded (1/4" 6.35 × 0.89 … 6" 152.4 × 2.77)');
     ok(din.sizes.length === 13 && row(din, 'DN10') === '13x1.5' && row(din, 'DN50') === '53x1.5' && row(din, 'DN65') === '70x2' && row(din, 'DN200') === '204x2', 'EN 10357 series A / DIN 11850 row 2: 13 sizes as recorded (DN10 13 × 1.5 … DN200 204 × 2)');
     ok(enM.sizes.length === 11 && row(enM, 'DN15') === '21.3x2.6' && row(enM, 'DN50') === '60.3x3.6' && row(enM, 'DN150') === '165.1x5' && enH.sizes.length === 10 && row(enH, 'DN15') === '21.3x3.2' && row(enH, 'DN125') === '139.7x5.4', 'EN 10255 medium (DN15–150) and heavy (DN15–125) as recorded; rows only one page gave are left out');
+
+
+    // 0.14 (MW.519): the added series. Values were hand-worked: wall in inches x 25.4 mm, two pages agreeing.
+    const nr = (a, b) => Math.abs(a - b) < 1e-9;
+    const sp = (k) => SP.cleanSpec(SD.starterSpec(k)).spec, rw = (s, n) => s.sizes.find((x) => x.name === n);
+    for (const s of st) { const c = SP.cleanSpec(SD.starterSpec(s.builtin)).spec; ok(c.sizes.length >= 9 && c.sizes.every((z, i) => z.od - 2 * z.wall > 0 && (i === 0 || z.od > c.sizes[i - 1].od)), s.builtin + ': ' + c.sizes.length + ' sizes, outside diameters ascend, inside = outside - 2 x wall is positive'); }
+    ok(rw(sp('steel-sch40-nps'), '4"').od === 114.3 && rw(sp('steel-sch40-nps'), '4"').wall === 6.02 && rw(sp('steel-sch80-nps'), '2"').wall === 5.54 && sp('steel-sch40-nps').sizes.length === 13 && !rw(sp('steel-sch40-nps'), '10"'), 'steel sch 40: 4" is 114.3 x 6.02; sch 80: 2" wall 5.54; NPS 10 and 12 left out (one page)');
+    ok(nr(rw(sp('copper-k-b88'), '1/2"').od, 15.875) && nr(rw(sp('copper-k-b88'), '1/2"').wall, 1.2446) && nr(rw(sp('copper-l-b88'), '2"').wall, 1.778) && !rw(sp('copper-l-b88'), '4"') && !rw(sp('copper-m-b88'), '1/2"') && rw(sp('copper-m-b88'), '4"').wall === 2.413, 'copper: 0.625 in = 15.875 mm, 0.049 in = 1.2446 mm, 0.070 in = 1.778 mm; type L 4" and type M 1/2" left out (pages disagree)');
+    ok(nr(rw(sp('pvc-sch40-d1785'), '2"').od, 60.325) && nr(rw(sp('pvc-sch40-d1785'), '2"').wall, 3.9116) && !rw(sp('pvc-sch40-d1785'), '8"') && !rw(sp('pvc-sch80-d1785'), '10"') && nr(rw(sp('pvc-sch80-d1785'), '6"').wall, 10.9728), 'PVC: 2" 60.325 x 3.9116 (sch 40), 6" sch 80 wall 10.9728; 8" (sch 40) and 10" (sch 80) left out');
+    ok(rw(sp('pe100-sdr11'), 'd110').wall === 10 && rw(sp('pe100-sdr11'), 'd315').wall === 28.6 && !rw(sp('pe100-sdr11'), 'd32') && sp('pe100-sdr17').sizes.length === 10 && rw(sp('pe100-sdr17'), 'd160').wall === 9.5, 'PE 100: SDR 11 d110 x 10, d315 x 28.6 (d32 left out: pages disagree); SDR 17 d160 x 9.5');
+    ok(Math.abs(rw(sp('pe100-sdr11'), 'd110').od / rw(sp('pe100-sdr11'), 'd110').wall - 11) < 1e-9 && Math.abs(315 / 28.6 - 11.0140) < 1e-3, 'SDR check by hand: 110 / 10 = 11 exactly; 315 / 28.6 = 11.01 (wall rounded up to 0.1 mm)');
 
     console.log('== in-line components and families (DOM-free)');
     ok(IL.inlineKindsFor('pipe').join() === 'gate,ball,butterfly,globe,check,balancing,control,strainer' && IL.inlineKindsFor('duct').join() === 'damper-volume,damper-fire', 'pipes carry gate, ball, butterfly, globe, check, balancing, control, strainer; ducts a volume and a fire damper');
@@ -116,6 +127,65 @@ export async function pipeSpecsMode({ APP, ROOT, WebIFC, IfcModel, quiet, args =
       'equipment classes: radiator IfcSpaceHeater RADIATOR, convector CONVECTOR; air handler AIRHANDLER, diffuser DIFFUSER, grille GRILLE (already there)');
     const rad = E.buildEquipment('radiator', {}).built.ports;
     ok(rad.map((q) => q.name + ':' + q.system + ':' + q.direction).join() === 'flow:hhw:in,return:hhw:out' && rad[0].nominal === '1/2', 'a radiator has a flow and a return connection, heating water, 1/2"');
+  }
+
+  // ============================================================================================ 1b. the fittings table (MW.519)
+  if (!only || only === 'fit') {
+    console.log('== the fittings table: CSV, JSON, layout lengths, fallback');
+    const FCSV = '# name: Fit tube\nSize,OD (mm),Wall (mm),Elbow (mm),Tee run (mm),Tee branch (mm)\nA50,60,3,76,64,60\nA80,90,3,,,\nA100,114,4,152,105,105\nFrom,To,Reducer (mm),Tee run (mm),Tee branch (mm)\nA100,A80,102,,\nA50,A100,,105,89\n';
+    const f = SP.specFromCsv(FCSV).spec;
+    const two = SP.cleanSpec({ ...f, source: { url: 'https://a.example/1', url2: 'https://b.example/2' } }).spec;
+    ok(SP.specFromCsv(SP.specToCsv(two)).spec.source.url2 === 'https://b.example/2', 'the CSV keeps both source pages');
+    ok(f && f.sizes[0].e90 === 76 && f.sizes[0].teeRun === 64 && f.sizes[1].e90 === undefined && f.pairs.length === 2 && f.pairs[1].from === 'A100' && f.pairs[1].to === 'A50', 'CSV with fitting columns and size pairs (the larger size put first)', JSON.stringify(f));
+    ok(JSON.stringify(SP.specFromCsv(SP.specToCsv(f)).spec) === JSON.stringify(f) && JSON.stringify(SP.specsFromJson(SP.specToJson(f)).specs[0]) === JSON.stringify(f), 'the table goes out and in again as CSV and as JSON');
+    ok(SP.cleanSpec({ name: 'x', sizes: [{ name: 'A', od: 100, wall: 3, e90: 40 }] }).error === 'mep.spec.err.fit' && SP.cleanSpec({ name: 'x', sizes: [{ name: 'A', od: 10, wall: 1 }], pairs: [{ from: 'A', to: 'B', length: 5 }] }).error === 'mep.spec.err.pairsize', 'an elbow inside its own pipe, or a pair naming a size the spec lacks: refused');
+    const sch40 = SD.starterSpec('steel-sch40-nps');
+    ok(sch40.sizes.every((z) => z.e90 > z.od / 2) && sch40.sizes.find((z) => z.name === '4"').e90 === 152.4 && sch40.sizes.every((z) => z.teeRun === undefined), 'the steel starter carries the cited elbow lengths only (4": 152.4), no tee numbers');
+    SP.setModelSpecs([f]);
+    const mat = SP.specMaterial(f.id);
+    ok(SP.specStamp(f.id) !== (SP.setModelSpecs([{ ...f, pairs: [] }]), SP.specStamp(f.id)), 'the stamp changes with the table');
+    SP.setModelSpecs([f]);
+    const run = (guid, size, points) => ({ guid, kind: 'pipe', system: 'chw', mat, cls: '', size, points, slope: 0, valves: [], ends: [null, null] });
+    const main = run('m', 'A100', [[0, 0, 0], [3000, 0, 0], [3000, 3000, 0]]), small = run('s', 'A80', [[3000, 3000, 0], [3000, 5000, 0]]), br = run('b', 'A100', [[1500, 0, 0], [1500, -2000, 0]]);
+    const L = M.planLayout([main, small, br]);
+    const parts = [...L.runs.values()].flatMap((x) => x.parts), len = (p) => Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1], p.b[2] - p.a[2]);
+    const bend = parts.find((p) => p.kind === 'bend'), tee = parts.find((p) => p.kind === 'tee'), red = parts.find((p) => p.kind === 'reducer');
+    ok(near(bend.T, 152) && bend.fit.by === 'spec' && near(tee.m, 105) && near(tee.mb, 105) && tee.fit.by === 'spec' && near(len(red), 102) && red.fit.by === 'spec', 'elbow 152, tee 105/105 and reducer 102 as the table says', JSON.stringify([bend.T, tee.m, tee.mb, len(red)]));
+    const first = L.runs.get('m').parts[0];
+    ok(first.kind === 'segment' && near(len(first), 1500 - 105), 'the pipe before the tee is shorter by the tee\'s run length', String(len(first)));
+    const L2 = M.planLayout([run('m', 'A50', [[0, 0, 0], [3000, 0, 0]]), run('b', 'A50', [[1500, 0, 0], [1500, -2000, 0]]), run('z', 'A80', [[3000, 0, 0], [3000, 2000, 0]])]);
+    const p2 = [...L2.runs.values()].flatMap((x) => x.parts);
+    ok(p2.find((p) => p.kind === 'tee').fit.by === 'spec' && p2.find((p) => p.kind === 'reducer').fit.by === 'run' && p2.find((p) => p.kind === 'bend').fit.by === 'spec', 'a pair without a reducer length falls back and is marked; the rest keep the table');
+    const red2 = M.planLayout([run('m', 'A100', [[0, 0, 0], [3000, 0, 0]]), run('b', 'A50', [[1500, 0, 0], [1500, -2000, 0]])]);
+    const t2 = [...red2.runs.values()].flatMap((x) => x.parts).find((p) => p.kind === 'tee');
+    ok(near(t2.m, 105) && near(t2.mb, 89) && t2.fit.by === 'spec', 'a reducing tee takes its size pair\'s lengths');
+    SP.setModelSpecs([{ ...f, sizes: f.sizes.map((z) => (z.name === 'A100' ? { ...z, e90: 400 } : z)) }]);
+    const zig = [[0, 0, 0], [1000, 0, 0], [1000, 500, 0], [2000, 500, 0]], tight = M.planLayout([run('m', 'A100', zig)]).runs.get('m').parts.filter((p) => p.kind === 'bend');
+    ok(tight.length === 2 && tight.every((p) => p.fit.by === 'run' && near(p.R, 171)), 'a leg with no room for two table elbows: both sized from the run (1.5 × 114), not refused', JSON.stringify(tight.map((p) => [p.R, p.fit])));
+    SP.setModelSpecs([SP.cleanSpec({ name: 'Plain', sizes: [{ name: 'A', od: 100, wall: 3 }] }).spec]);
+    const plain = M.planLayout([{ ...run('m', 'A', [[0, 0, 0], [3000, 0, 0], [3000, 3000, 0]]), mat: 'spec:plain' }]).runs.get('m').parts;
+    ok(plain.every((p) => p.fit === undefined) && near(plain.find((p) => p.kind === 'bend').R, 150), 'a spec without a table: nothing marked, elbows at 1.5 × OD as before');
+
+    // in a model: the fittings' sets, the schedule's rows, the Connections check, save and open
+    SP.setModelSpecs([]);
+    const eng = await quiet(IfcModel.create)(WebIFC, null);
+    await quiet((x) => eng.load(x))(new TextEncoder().encode(N.newBuilding({ name: 'FIT', levels: N.stackLevels(1, 3000, () => 'Level 1'), fileName: 'f.ifc', now: new Date('2026-12-14T12:00:00Z') })));
+    const ed = new IfcEditor(WebIFC, eng), w = () => new ModelWriter(WebIFC, ed.api, ed.mid);
+    const go = (op, label) => ed.modelChange(op, { label });
+    const L1 = U.val(ed.api.GetLine(ed.mid, U.ids(ed.api, ed.mid, 'IFCBUILDINGSTOREY')[0], false).GlobalId);
+    go(SM.saveSpecs([f], {}), 'specs');
+    for (const x of [['A100', [[0, 0, 2700], [3000, 0, 2700], [3000, 3000, 2700]]], ['A80', [[3000, 3000, 2700], [3000, 5000, 2700]]], ['A100', [[1500, 0, 2700], [1500, -2000, 2700]]]]) go(M.placeRun({ storey: L1, kind: 'pipe', system: 'chw', mat, cls: '', size: x[0], points: x[1] }), 'run');
+    const S = M.runSchedules(w()), row = (k) => S.fittings.find((x) => x.what === k);
+    ok(row('bend')?.fit?.by === 'spec' && near(row('bend').fit.c, 152) && near(row('tee').fit.cb, 105) && near(row('reducer').fit.len, 102) && row('reducer').size === 'A100 × A80', 'the schedule rows name the size and the table\'s lengths', JSON.stringify(S.fittings.map((x) => [x.what, x.size, x.fit])));
+    ok(!C.checkConnections(w()).issues.some((i) => i.code === 'spec-length'), 'nothing listed while every fitting has its length');
+    go(SM.saveSpecs([{ ...SP.modelSpecs()[0], pairs: [] }], {}), 'no pairs');
+    ok(M.runSchedules(w()).fittings.find((x) => x.what === 'reducer').fit.by === 'run' && C.checkConnections(w()).issues.filter((i) => i.code === 'spec-length').length === 1, 'the reducer length removed: the run is made again, sized from the run, and the Connections check says so');
+    ed.undo();
+    const eng2 = await quiet(IfcModel.create)(WebIFC, null);
+    await quiet((x) => eng2.load(x))(ed.api.SaveModel(ed.mid));
+    const ed2 = new IfcEditor(WebIFC, eng2), S2 = M.runSchedules(new ModelWriter(WebIFC, ed2.api, ed2.mid));
+    ok(SP.modelSpecs()[0].pairs.length === 2 && near(S2.fittings.find((x) => x.what === 'reducer').fit.len, 102), 'saved and opened again: the table and the lengths are kept');
+    SP.setModelSpecs([]); SP.setSystemSpecs({});
   }
 
   // ============================================================================================ 2. in the model

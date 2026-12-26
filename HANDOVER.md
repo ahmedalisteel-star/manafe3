@@ -20,6 +20,20 @@ Everything NOT FOR ISSUE: analysis only, no member design.
 
 ## Next task
 
+**Imported IFC buildings can be completed for the shop (2026-12-26; first part merged into `fast-track` as 70baa5d2 on the user's word; the anchor rod part is on `claude/project-thread-v8etpk` and waits for it).** PEB › "Complete for fabrication…":
+detailing gaps closed with referenced assumptions, structural ones as proposals a named design engineer approves, the rest as questions. 22 x 48 sample: 50 bolt clashes,
+10 short ends and 108 missing welds → 0. Bracing plates standing on anchor rods (6 bases in the sample, seen by the user) → proposal P2. Record and limits: `docs/reports/ifc-complete.md`. Tests: `test-manafe3-complete.mjs`, `engine/tests/test_complete.py`.
+Open: the engineer's word on P1 (brace ends) and P2 (flange braces); the four questions on the sheet; a file from Tekla or Revit to try.
+
+**IFC files made for fabrication are read in full (2026-12-25; MERGED into fast-track on the user's word).** Holes in tapered members, slots,
+weld sizes, bolts and anchor rods from another program's IFC, and a complete shop set from them (test file: 203 sheets, 3 772 holes, 1 822 bolts + 128 rods, every bolt in its holes).
+Members the file writes turned over are turned back and said. Four faults of the sheets corrected 2026-12-26 (general notes sheet, C / Z sizes, long position tables, lipped-C holes): merged into `fast-track` (user, 2026-12-26).
+Record, the file's faults and limits: `docs/reports/ifc-import-fabrication.md`; test `test-manafe3-ifc-fab.mjs`.
+
+**IFC import of full buildings DONE, in fast-track (PR 1, merged by the user 2026-12-24).** Tapered members, several solids, `IfcCsgSolid`, C / Z / L outlines and round bars are read; unread items
+are listed one by one. Test building: 135 → 561 of 561 elements, 47,420.7 → 72,902.6 kg. Record, weight comparison and limits:
+`docs/reports/ifc-import-solids.md`. Tests: `test-manafe3-ifc-solids.mjs`; app suite passed, engine suite not run (no engine change).
+
 **Phase 5 — connections. Plan APPROVED by the user (2026-11-10), below ("Phase 5 plan"). Steps 1 (joints and design
 forces), 2 and 2b (base plates, anchors, anchor reinforcement) and 3 (knee / ridge / splice end plates) done in the
 engine (2026-11-12); step 3 with its follow-ups APPROVED AS DONE by the user (2026-11-12); step 4 (flange-to-web
@@ -37,10 +51,133 @@ AS DONE by the user (2026-11-17, "Step 5d — review 1"; open items 13 and 14 st
 "Open items" 7). Open item 15 DONE (2026-11-18, committed; purlins and eave struts accepted, NOT FOR ISSUE until the R table is
 confirmed). DetailCraft 0.10 MERGED (2026-11-19). Open item 16 DONE (2026-11-23, committed; values
 approved by the user, "Open items" 16, `docs/reports/item16.md`). **NEXT (user decision 2026-11-24): open item 17 (apex
-haunch; DONE 2026-11-24, approved, `d13ec662`) → **item 17b** (kink flange braces; DONE 2026-11-24, approved by the user) → merge DetailCraft 0.11 (**DONE 2026-11-30**, `0077e3be`) → **field-test step 4(a) (NEXT, below)** → engine test speed-up (roadmap "Small task") → step 7 (7a–7f).**
+haunch; DONE 2026-11-24, approved, `d13ec662`) → **item 17b** (kink flange braces; DONE 2026-11-24, approved by the user) → merge DetailCraft 0.11 (**DONE 2026-11-30**, `0077e3be`) → **FAST TRACK (NEXT, user 2026-11-30, next paragraphs)**. The older order after the merge (4(a) → test speed-up → step 7) is superseded.**
 **DetailCraft 0.11 MERGED into main 2026-11-30** (user; `0077e3be`, no fast-forward, `upstream-merge-011` at `8f3d02bb`; the branch is kept until the user says to delete it). The merged tree is identical to the branch's (`git rev-parse <commit>^{tree}`: both `678248f5`). Results: "Tests (0.11 in main, 2026-11-30)" below. The user's browser check in Microsoft Edge PASSED: a large real-project IFC opens quickly, edits take about 3 s [user's message 2026-11-30]; the Chrome "Opening…" hang is open item 21.
 **Before every upstream or long-branch merge into main: `docs/pre-merge-checklist.md`** (uncached engine run, UI smoke with the app and engine running, full app suite, re-brand). Until `test-speedup` is merged, main's normal full engine run is the uncached run.
-**NEXT — field-test step 4(a), on main as its own step** (approved with additions, user 2026-11-29). Read FIRST, on ENG04-PC (outside the repo, not on the laptop): `D:\Manafe3-pending\field-test-TEST-WH-30x45\DECISIONS-2026-11-29.md` (the decisions; they go into this file when 4(a) starts, its decision 2), with `REPORT.md` and the failing test `test-manafe3-assemblies.mjs` beside it. The stop rule applies to mark / BOM / fixture changes. 4(b) is parked until Phase 6.
+**NEXT — FAST TRACK to fabrication drawings** (user 2026-11-30), on branch `fast-track` from main, BEFORE the test speed-up, the rest of step 8 and step 9. Goal: drawings that show columns, rafters and all their connection parts.
+**F1 DONE (2026-12-02, branch `fast-track`, pushed; NOT merged into main).** Build steps 1 (`00c73e10`), 2 (`7260a1ad`), 3 (`1dcc7c5f`), 3b (`c7544d8d`), 4 + 5 (`bee01c38`), 6 (`9f5ddff7`) and 7 (docs: this record) are done; "F1 — what was built" below. **NEXT (user 2026-12-02): the DetailCraft 0.12.1 merge, REPORT ONLY first** (what changes, what conflicts with Manafe3's changed files, old → new test numbers; no merge until the user approves). **Order changed (user 2026-12-02): 0.12.1 merge → F2 → F3 → item 14** (item 14 moved after F3: post-and-beam end walls may need rework later; rigid end frames are the priority). The 0.12.1 merge is being done on the trial branch `upstream-merge-0121` (from `fast-track`; user decisions 2026-12-02 in `docs/reports/merge-0121.md`); it stops before merging back into `fast-track`. No merge of `fast-track` into main without the user's word (`docs/pre-merge-checklist.md` first).
+**F1 follow-up (user browser test 2026-12-02, decisions 2026-12-03; branch `fast-track`):** assembly sheets flag NOT ATTACHED / NOT DESIGNED parts (only A-P1 and A-P2 change in building1, apex, post-and-beam); Building… on an untouched File > New starter replaces the starter grids and drops its Level 2 (merge mode; anything changed merges as before); the Design summary weight says "members, centreline lengths, no cleats" (BOM − Design on building1 = 288.5 kg: cleats 238.2, knee and end cuts 55.6, rods −7.5, purlins / girts 2.1); "Select assembly" (Properties button, A, Shift adds). Test `tests/bin/test-manafe3-f1-followup.mjs`.
+**Order (user decision 2026-12-02, replaces 2026-12-01): F1 (DONE) → DetailCraft 0.12.1 merge (NEXT; trial branch `upstream-merge-0121`) → F2 → F3 → item 14.** (2026-12-01 had item 14 before F2; moved after F3 because post-and-beam end walls may need rework later and rigid end frames are the priority.) Item 13 option B stays after the fast track (user 2026-11-30). **F1 plan, old → new tables and decisions: `docs/reports/fast-track-f1.md` on branch `fast-track`; read it before any F1 code.** Option B for the top gable girt row was measured and rejected under the "large" rule; **option A chosen (user 2026-12-01)**. The F1 build steps 1–7 and the Q2 lengths with the 302 mm cap are approved (user 2026-12-01; report, "Build steps: the user's answers"). **Build steps 1–7 are done (above). No merge without the user's word.** **The new s4 values in the report ("s4 re-measured with the foot rule") are approved (user 2026-12-01); the old s4 approval stays VOID.** The user approves after each build step. **At the end of every step: the full engine suite, the full app suite and the UI smoke test (user 2026-12-01).** Before any merge into main: `docs/pre-merge-checklist.md`. The earlier order started with 13(a); that step is closed without a geometry change (open item 13). Items 14 and 13 B are stop-rule steps of their own. The user approves after EVERY step, and every value that would change is reported old → new BEFORE any expected value is edited.
+**`test-speedup` MERGED into `fast-track` (user decision 2026-12-03, trial branch `speedup-trial`):** the analysis cache
+(`engine/analysis/analysis_cache.py`, `.cache/analysis`, git-ignored; ON only in `tools/run-tests-by-file.py`, never in the
+app) and up to 3 test files at once (`--jobs`, longest first, memory gate). Engine tests **370 -> 381** (+10
+`test_analysis_cache.py`, +1 slow apex test). On ENG04-PC 2026-12-03: `--no-cache` 381 passed in 3 032 s; cached (cold
+cache) 381 passed in 2 167 s; the same per-file results in all 48 files; control (e) cached = fresh solve passed in both.
+The cached suite is not 8-14 min: `test_design_run.py` (1 391 s) and the other monkeypatch tests solve fresh by design.
+**Rule (user 2026-11-25): a fully uncached run is REQUIRED before any upstream merge into main and once a week:**
+`powershell -ExecutionPolicy Bypass -File .\end-work.ps1 -NoCache -Message "..."` (or `-NoCache -DryRun`).
+Record: `docs/reports/test-speedup.md`, `docs/reports/f2-prep.md`.
+**F2 step 1 DONE (2026-12-06, branch `f2-step1` merged into `fast-track`): the column part list**
+(`engine/connections/parts.py`, tests `engine/tests/test_parts.py`). Record, sketches and old -> new tables:
+`docs/reports/f2-prep.md` section 9. User decisions 2026-12-06:
+- **Frame-base rods 100 x 120 (along the depth x across), the DEFAULT, used as a minimum** (`BaseSettings.frame_rods`;
+  each spacing = max(the rule, the setting); `None` = the rule), washer 63.5 x 63.5 x 7.9. **Old -> new
+  (`test_building_1_bases`, building 1 placeholder frames, the test's small pedestal 600 x 500 x 700):** the end-frame
+  bases F1 / F5 DESIGNED -> DESIGNED WITH ANCHOR REINFORCEMENT - DEVELOPMENT NOT EVALUATED, 17.7.2 shear breakout U 0.984
+  -> 1.010; counts DESIGNED 10 / WITH REINFORCEMENT 6 -> 6 / 10. The three longhand tests stay on the rule; new default by
+  hand: inside-plate t 9.055 -> 8.999, St 37 11.120 -> 11.052, interaction 0.885 -> 0.878. On the buildings (no pedestal)
+  only t_inside moves (9.63 -> 9.56 interior); plates stay 12.
+- **D4, hole 27 and the bolt lengths unchanged, VERIFIED False** until the user checks the DG 1 / J3.3M pages and the
+  washer catalogue. Stiffener corner clip 20 approved. The knee end plate belongs to the RAFTER assembly; the column gets
+  the holes and bolts.
+- **K1 (a), stepped top:** only the column's inner part (web + inner flange) is extended above the roof line, from a step
+  at q = 100 (from the outer flange face) to the inner face; column top at the inner face = the end plate top rounded up
+  to 5 (building1 / apex 6 130, +80.5), the taper continued. The outer part (q 0 - 100) is closed by a cap at the roof line;
+  the eave strut and sheeting unchanged (67.7 clear). Column mass old -> new: end 299.08 -> 301.57, interior -> 301.51 kg.
+- **K2 (b):** the rafter end plate lies on the tapered inner flange (1.657 deg); rafter start cut 0.1 -> 0.129304; gap
+  16.6 -> 0; end plate 655 for detailing (design 650). The existing end plate check with this geometry (report only):
+  every U slightly lower, t 18 -> 18 (f2-prep 9.8); design values unchanged.
+- **Option A:** the outer cap is the outer end of the top stiffener (PL15 interior / PL12 end), one plane with the top
+  stiffener pair, top flush with the rafter top flange face (2.5 / 1 mm off the flange centreline, Claude's judgement,
+  VERIFIED False). Inner cap PL12. Cap welds 5 mm all round "J2.4 MINIMUM, NOT DESIGNED" (the outer cap's takes the
+  stiffener's 10 mm on interior knees: **accepted by the user 2026-12-06**).
+- Knee stiffeners parallel to and in line with the rafter flanges; the bottom pair follows the haunch flange at 9.88 deg
+  (not 1:10, the haunch web tapers). Diagonal outer-top to inner-bottom corner (42.96 deg, cos 0.732 vs 0.7084 designed).
+  **Accepted by the user 2026-12-06:** outer cap weld 10 mm on interior knees, bottom stiffeners 9.88 deg, diagonal
+  42.96 deg. F2 now runs in batches (user 2026-12-06): batch 1 = F2 steps 2, 3, 4, 5 and 8 (preview); 6 and 7 later.
+- **F2 batch 1 DONE (2026-12-08, `f2-batch1` squashed into `fast-track`):** option (a) (user 2026-12-08) - the knee parts
+  follow the rafter as the app DRAWS it, no overlaps: bottom stiffeners 9.88 -> **9.80 deg** (467.47 -> 464.65), top
+  386.68 -> 385.71, diagonal 629.62 / 42.96 -> **616.44 / 42.71 deg**, lower bolt rows 5 600.65 / 5 510.61 -> 5 599.67 /
+  5 509.50, end plate bottom extension 79.88 -> 78.78 (replaces the accepted 9.88 / 42.96: same rule). PEB ›
+  "Connection parts (F2)…" (`POST /peb/connections`, `app/manafe3/conn-parts.js`) draws the base plates (the app's own
+  baseplate connection, below the column, washers welded, rods NOT MODELLED), the stepped column top, the rafter trim,
+  caps, stiffeners, diagonals, the end plate, the knee holes and bolts; Drawings shows ONE preview assembly sheet (F2-CA)
+  stamped PREVIEW - NOT FOR ISSUE. Record, old -> new and the 16 decisions for review: `docs/reports/f2-prep.md` section 10.
+  End run: engine 399, app 30 of 30, UI smoke ok; preview `docs/reports/f2-batch1-preview.png`.
+  **NEXT: F2 steps 6 and 7 (weld rows, marks) after the user's A / B answers.**
+- **F2 batch 2 (2026-12-08, `f2-batch2`, PAUSED by the user, NOT merged): #16 Design stays current after Connection
+  parts; #3 plate washers LOOSE, FIELD WELD (BOM, notes, NC); #9 knee bolts confirmed in the BOM (test); #6 clips 20 cut
+  and stiffener / diagonal ends shaped onto their faces (gaps 0; STT 386.68, STB 467.46, DG 627.20 - the diagonal +10.76,
+  over the 5 mm line, is the gap closed); #12 F3 note below.** Record, old -> new, 12 decisions for review:
+  `docs/reports/f2-prep.md` section 11. **STOPPED (your word): ridge / splice end plates (the flush D1 height cannot
+  hold the engine's +M 4E bottom row: options in 11.4); items 18 / 20 (brace lengths feed the brace U and weights: stop
+  rule); item 19 (fix ready as a patch but it opens 378 new clashes on apex - sag rods, laps, item 20 - and takes 41 s);
+  the clash / gap test waits for those.** End run interrupted by the user's pause: app 30 / 30, smoke ok, engine not finished; NOT merged.
+  **2026-12-16 (cloud):** washer marks p2/p3 fixed; the item 19 pass made opt-in (it had broken 3 app test files); app 31 / 31.
+  **DetailCraft 0.14.2 is out (13 Dec): REPORT ONLY `docs/reports/detailcraft-0.14.md`** (FX.852 draws a built-up web face on
+  with both depths and gives shaped plates part sheets with a point table: much of F3; 31 code conflict hunks in 12 files).
+  **Later 2026-12-16 (cloud, branch `claude/project-thread-8fz214`):** 0.14.2 merged; ridge / splice end plates option (a);
+  **items 20 and 18 DONE** (f2-prep section 13, old -> new): every flange brace bears on one web face (26 mm off the
+  centre plane for Z200x2), M12 hole 25 from its end + the web hole, bolt length BLANK; item 18 = the wind-column-top brace
+  at the NEXT purlin clear of the cap (user's card; N7's slide gave FAILS), WF1/WF3 now FLAGGED "no flange brace at the
+  wind-column top" (U 0.4786, DESIGNED). Still open: N6 frame-end clip, M12 bolt length, lap nesting, item 19 rules.
+  **2026-12-23 (cloud, same branch):** fast-track moved to 9f63dcc5 (user's yes). Flange-brace bolts DONE: N10 has M12
+  (washer 2.5, nut 10.8, pitch 1.75, VERIFIED False): M12 x 25 on one web, x 30 at a lap and at the clip; real bolts in
+  the model (`state.m3fbolts`). **N6 DONE** (f2-prep section 14, old -> new): a PL8x60x100 clip at every brace's frame
+  end, on the flange face as the app builds it, welded into the host assembly, NOT DESIGNED; building1 clashes 378 -> 72
+  (0 shown). Next: DetailCraft 0.16.0 (22 Dec) review and merge on the branch, then D5/D7 wind-column top clip, weld rows,
+  item 19, marks, F3.
+  **2026-12-23 (cloud, same branch), DetailCraft 0.16.0 merged:** docs/reports/detailcraft-0.16.md. No weight, mark or bolt
+  changed. Two faults found on the printed column sheet and fixed: NaN paint area, notes over the title block. On each PC run
+  `npm run fetch-vendor` once (new fonts). Next: D5/D7 clip, weld rows, item 19, marks check, F3, item 14.
+  **2026-12-23 (cloud, same branch), D5/D7 wind-column tops and weld rows DONE** (f2-prep section 15, old -> new): the top gable
+  row 6250 -> 6200 on apex and sized (item 24), the column stops 35 mm (side) / 70 mm (ridge) short, slotted PL10x150 clip, PL8
+  slot washer, 2 x M16, a rafter web stiffener pair at the side columns; hand checks only, VERIFIED False. Every welded part has
+  a weld row (`app/manafe3/welds.js`); a size the engine does not have prints BLANK.
+  **2026-12-23 (cloud, same branch), F3 sheets DONE:** after Connection parts, Drawings has an assembly sheet for every built-up column
+  and rafter (19 on building1-sized; was one preview): tapered web and stepped top (#12), holes, cleats, clips, weld symbols, part list with
+  kg and paint, both ends enlarged, NOT FOR ISSUE stamp (`app/manafe3/bu-sheet.js`, `test-manafe3-f3-sheets.mjs`). A2, or A1 over 9 m.
+  Without connection parts the marks are listed as left out, as before. Marks checked and item 19 done the same day (f2-prep section 16).
+  **2026-12-23 (cloud, same branch), item 14 DONE** (f2-prep section 17, old -> new): each end wall asks "expandable", default NO = end rafter bolted on
+  its wind columns (4 x M16 per top), flange braces at every top, the end-rafter splice off the column with end plates, eave nodes checked. The
+  braces that take a wind column's push get 2 purlin bolts (main end frames too). The end rafter's RIDGE joint: 2 end plates
+  PL15x250x395, 6 x M20, the ridge column 20 short of them, bolted to a clip under one plate (wc_top.py `ridge_checks`). OPEN: the purlins' check does not include the push; all longhand, VERIFIED False.
+  MERGED into fast-track 2026-12-24 on the user's word, with DetailCraft 0.16.0; sheets stay NOT FOR ISSUE (joint checks unverified; the 10 failing cleats: fixed, next lines).
+  **Also MERGED into fast-track 2026-12-24 on the user's word:** full column and rafter sheets for imported
+  IFC buildings (`app/manafe3/ifc-assemble.js`, `docs/reports/ifc-import-drawings.md`); and the 10 failing cleats PL8 -> PL10 with 8 mm
+  fillets, set by Connection parts (item 32, `docs/reports/f2-prep.md` section 18).
+  **MERGED into fast-track 2026-12-25 on the user's word:** an imported building gets a full set: grid lines and levels
+  read from its columns, 3D views, frame sections, side elevations, base / mezzanine / crane / roof plans (`ifc-import-drawings.md`, "The whole set").
+  **MERGED into fast-track 2026-12-25 on the user's word:** sheets a fitter can build from: exploded 3D, positions, order of
+  assembly, and every plate with its angles (`app/manafe3/fab-sheet.js`, same report, "Sheets to build from"). NEXT: holes, bolts and welds of an imported building need its connections designed.
+- **F3 note (#12, user 2026-12-08):** the built-up assembly sheet must draw the tapered web and the stepped column top.
+- **Proved detailing-only:** the Design result (`check_building`, building1-sized) with the K1 / K2 detail on the generator
+  output equals the plain run byte for byte (`test_design_result_identical_with_knee_detail`, negative control included).
+- The app does not draw these parts yet (F2 step 2 onward). **NEXT: F2 step 2** (the plan in f2-prep section 8), after the
+  user's word.
+- **Detailing only: no new connection design checks.** A part the engine does not size takes a detailing-rule size and reads NOT DESIGNED on the drawings, BOM, NC and IFC. An engine-sized part keeps its real status (DESIGNED / FAILS / NOT EVALUATED). Drawings stay NOT FOR ISSUE. Reuse DetailCraft.
+- **F1** = field-test 4(a), below. **F2** = step 7 core, geometry only: knee / ridge / splice end plates, base plates, stiffeners, cap plates, the wind-column top clip PL10x150 + 2 × M16, holes, bolts with washers, weld rows, all attached to their member's assembly; items 18, 19 and 20. Parts: F2a part list, F2b parts and outputs, F2c items 18 / 20, F2d item 19, the gap test and closing every clash and gap on building1, building1-apex and TEST-WH-30x45. **F3** = built-up assembly sheets for columns and rafters (upstream `assemblySheet` extended; 7f in `shop.js`).
+- **Rough size (Claude's estimate, not a commitment):** F1 3–4 (as in `docs/reports/fast-track-f1.md`), F2 7–10, F3 5–7 sessions; 14 and 13 B not estimated.
+- **Not in hand: the user's A1–A12 / B1–B9 decisions** (on the laptop). The user sends them before F2; F1 does not wait for them.
+- **Decisions (user 2026-11-30):**
+  - N1: one new engine file, `engine/connections/parts.py`, is allowed (it converts results only); no new app module.
+  - N2: Autopilot stays off PEB members.
+  - N3: "zero" = no overlap over 1 mm with nothing hidden and no exceptions list, and no gap over 1 mm where faces should touch; deliberate clearances are listed. Item 19 is fixed first.
+  - N4: item 13(a) first, as its own stop-rule step; SUPERSEDED the same day (open item 13: the rod stays, option B after the fast track; until then the item 13 note below goes on drawings, BOM and Problems). N5: item 14 before F2, as its own stop-rule step (default end wall post-and-beam, decided 2026-11-26).
+  - N6: flange brace, frame end: a clip welded to the inner flange + 1 × M12, no flange hole. Clip PL8x60x100 S355, 5 mm fillet both sides, 1 hole 14 mm, NOT DESIGNED. Size from the user's reviewer's memory, VERIFIED False. For the frame end this replaces item 20's "bolted to the rafter / column flange".
+  - N7 (item 18): the brace's low end moves along the rafter, 25 mm clear of the cap plate and its weld.
+  - N8: model the engine's wind-column slots with plate washers, flagged "beyond AISC long slot, item 14 open".
+  - N9: Claude drafts the detailing-rule table (stiffeners, cap plates, clips, edge distances, welds; each value with its source or VERIFIED False). The user approves it before F2a. No approved size = the part is not made and is listed NOT MODELLED.
+  - N10: Claude proposes bolt lengths from ISO 4014 / 4017 in 5 mm steps for approval; 1 washer under the head + 1 under the nut, plate washers where the engine asks.
+    **Changed by the user 2026-12-03:** ISO 4014 / 4017 8.8, ISO 4032 nut, ONE ISO 7089 washer under the nut; L = grip + washer + nut + at least 2 threads, rounded up to 5 mm; M24 hole 27 (AISC J3.3M); flush end plate height = the member depth measured in the plate's own plane, rounded up to 5 mm (splice 320, building1 ridge 325, apex ridge 475). VERIFIED False until the user confirms the AISC page. N10 lengths APPROVED 2026-12-03 (M24 knee 60, splice / building1 ridge 70, M20 apex ridge 60, M16 clip 40 or 50 with a plate washer), VERIFIED False until the washer / nut sizes are confirmed from a catalogue. Table: `docs/reports/f2-prep.md` section 4.
+  - N11: no force-sized joints when forces are missing or out of date; after an edit, existing ones are marked out of date and never resized silently.
+  - N12: TEST-WH-30x45 stays local, NOT in git; the user will send its inputs.
+  - N13: without pedestal data, the engine's steel base plate and rods; the concrete checks stay NOT EVALUATED, and the anchor plan says so.
+  - Step 7 decisions 1–7 ("Step 7 — decisions"): kept as updated here. In decision 4 the clip is modelled, its J2.4 / J3.10 / J4.3 checks are deferred, so it stays NOT DESIGNED; decision 6 also covers NOT DESIGNED, and "For fabrication" stays blocked. Decision 8: one basic "Make connection parts" action with one undo step comes now; the rest of step 8 stays deferred.
+  - 4(b) 1–12 (no longer parked; now F3): 1 one shipping piece per sheet; 2 A3, or A2 for long pieces, no broken views on tapered pieces (split view with match lines); 3 web elevation, both flanges at true length, both ends, sections at stiffeners and splices; 4 running dimensions from the base plate underside (column) or the lower end-plate face (rafter), web depth at both ends and every kink; 5 every attached part in true position with its mark; 6 end-plate and base-plate hole groups dimensioned in detail views, a hole table for the rest; 7 weld symbols from the weld rows + a general note for repeated welds; 8 part list with real cut size, thickness, grade, quantity, weight and status + single-part sheets for shaped webs and flanges; 9 one mark for identical pieces, separate marks for opposite hands; 10 forced NOT FOR ISSUE, which a revision cannot remove; 11 weight and centre of gravity from the model, paint / tolerances / weld inspection from job data only, else blank; 12 extend `assemblySheet`, at most a small outline helper.
+- **Open, for the user (do not assume):** Item 14's 2026-11-26 decision wants the post tops and the end-rafter eave transfer CHECKED in 5d, which also conflicts with "no new checks": the user decides before item 14 starts.
+- **Deferred:** the test speed-up, the rest of step 8, step 9, all new connection checks, item 8 (pedestal), the shear-lug breakout, the items 9 / 12 reviews, the engine open items from the field test, and step 7's record of the column version behind each base plate (except N11's out-of-date flag).
+**F1 — field-test step 4(a), now on `fast-track`** (approved with additions, user 2026-11-29). Read FIRST, on ENG04-PC (outside the repo, not on the laptop): `D:\Manafe3-pending\field-test-TEST-WH-30x45\DECISIONS-2026-11-29.md` (the decisions; they go into this file when 4(a) starts, its decision 2), with `REPORT.md` and the failing test `test-manafe3-assemblies.mjs` beside it. The stop rule applies to mark / BOM / fixture changes. 4(b) is now F3 (above).
 **DetailCraft 0.11.0 (tag `detailcraft-v0.11.0`, 23 Nov 2026) — REPORT ONLY, not merged (2026-11-24):**
 `docs/reports/detailcraft-0.11.md`. Dry-run merge (`git merge-tree`, no files written): 305 help / language conflicts +
 11 others — README (ours), 5 platform READMEs (delete again), `devshell/index.html` (upstream's + our mark), `build.js`
@@ -130,6 +267,90 @@ and G rules TO CONFIRM, ch. 6 / mono-symmetric flexure to be added to ecp205-lrf
 "Design…" in the browser) and step 10 done (2026-11-10). PHASE 4 DONE — NOT FOR ISSUE until the user confirms the open
 items (DG 25, the AISI R table, the ECP K / G rules). The repository is PUBLIC and Apache-2.0 (2026-11-10).
 Next: the user's confirmations; then Phase 5 (connections) as planned.**
+
+## F1 — what was built (fast track, field-test 4(a); 2026-12-01 / 02, branch `fast-track`)
+
+Plan, every old → new table and the user's answers: `docs/reports/fast-track-f1.md` (its "Build step … record" sections).
+All values: V 45 m/s, exposure C, through-fastened roof, AISC; this software's own output, not independently verified; NOT FOR ISSUE.
+
+| Step | Commit | What it did |
+|---|---|---|
+| 1 | `00c73e10` | the engine sets `host_id` on every cleat and cap plate by the foot rule (steel under the whole foot, else no host); PL12 cleats bear on the web (24 move 2 mm) |
+| 2 | `7260a1ad` | option A: the 4 top-row gable-girt cleats on building1 become 302 mm long cleats on the rafter web (`designed` false) |
+| 3 | `1dcc7c5f` | the checks take a cleat's host from `host_id`; no host or a long cleat → NOT EVALUATED, no U |
+| 3b | `c7544d8d` | member check rows resting on no-host cleats carry a note (U unchanged); flange-brace guard test |
+| 4 + 5 | `bee01c38` | the app welds each cleat / cap plate to its host's piece (`m3weldTo`, `app/manafe3/attach.js`); IFC link = IfcRelAggregates, with a role marker |
+| 6 | `9f5ddff7` | NOT ATTACHED / NOT DESIGNED / long-cleat / item 13 / Q8 / NOT DRAWN / missing-clip flags on drawings, BOM, CSV, NC, IFC and Problems; Design rows for NOT EVALUATED and FAILS cleats |
+| 7 | this commit | docs: item 22 closed, this record, the 2026-11-29 decisions, open item 33 |
+
+**Final values (old = before F1, new = after step 6):**
+
+| | building1 | apex | sized | post-and-beam |
+|---|---|---|---|---|
+| Cleats DESIGNED / FAILS / NOT EVALUATED, with brace forces | 196 / 0 / 0 → 166 / 0 / 30 | 186 / 10 / 0 → 160 / 10 / 26 | as apex | 196 / 0 / 0 → 166 / 0 / 30 |
+| Cleats attached / loose; cap plates attached (app) | 0 / 196; 0 → 170 / 26; 6 | 0 / 196; 0 → 170 / 26; 6 | 0 / 196; 0 → 170 / 26; 6 | → 166 / 30; 10 |
+| Part / assembly marks | 51 / 43 → 54 / 51 | 49 / 40 → 51 / 44 | 47 / 39 → 49 / 43 | 63 → 64 (step 6 only) / – |
+| Assemblies | 636 → 460 | 654 → 478 | 638 → 462 | – |
+| Total, kg | 21,411.342 → 21,427.971 | 16,956.239 → 16,969.804 | 16,870.106 → 16,883.671 | – |
+| Clashes (shown), steps 4–6 | 404 (4), unchanged | 524 (14), unchanged | 480 (14), unchanged | – |
+| IFC marker sets `Manafe3_Plate` | 0 → 202 (10 NOT DESIGNED) | 0 → 202 (6) | – | 0 → 206 (10) |
+| Problems (Manafe3 F1 source; `built.problems` 0) | 0 → 12 | 0 → 12 | 0 → 12 | 0 → 11 |
+| Design rows / not evaluated / FAILS (before step 6 → after) | 309 / 0 / 0 → 339 / 30 / 0 | 322 / 0 / 0 → 358 / 26 / 10 | 306 / 0 / 0 → 342 / 26 / 10 | 285 / 0 / 0 → 315 / 30 / 0 |
+| Largest Design ratio (before step 6 → after) | 0.7268, unchanged | 0.8783 → 1.0431 | 0.8965 → 1.0639 | 0.7268, unchanged |
+
+Building1's old marks / weight are the step-1 app (before the long cleats); the apex / sized old cleat values are the
+engine before step 3. "–" = not measured for that layout (post-and-beam came in as a fixture in step 4 + 5). Other approved
+changes: the PL8 cleat weld load 478.43 → 385.83 N/mm on building1 only because the eave-strut cleats are NOT EVALUATED —
+**never use it to reduce a weld** (item 28); unverified Design rows 285 → 315 / 298 → 334 / 282 → 318 / 253 → 283.
+
+**Runs at `9f5ddff7`** (the last code commit; step 7 changed docs only and was not re-run, user 2026-12-02): full engine suite,
+slow tests included, 370 passed, 0 failed; app suite 25 of 25 files (upstream 12,997); UI smoke test passed (exit 0; 636
+members, clashes 432 / 4 shown, Design Check 157 s, 352 rows). Deliberate faults in step 6: 15 of 15 (app), 6 of 6 (engine).
+
+**What F1 changed in the outputs** (detailing only, no new connection design):
+- **Drawings:** the first GA sheet has a NOTES column (NOT FOR ISSUE): NOT ATTACHED marks, the long-cleat note, item 13
+  (roof rod position open, holes may move) and NOT DRAWN.
+- **BOM / CSV:** a plate that is not attached has its own part mark and "NOT ATTACHED - needs detail (item 28)" in its row; a
+  Notes section lists NOT ATTACHED, long-cleat and item 13 lines. Cleats and cap plates ship in their host's assembly.
+- **NC:** comment lines `** NOT ATTACHED…` and `** NOT DESIGNED` on those plates.
+- **IFC:** attached plates are in their host's IfcElementAssembly (IfcRelAggregates); every generated cleat / cap plate has
+  `Manafe3_Plate { Role[, Design NOT DESIGNED] }`; round trips restore every link; pre-F1 files import as before.
+- **Problems:** a separate Manafe3 source: lost links (host gone, foot off), NOT ATTACHED, long cleats, Q8 tight weld (the
+  measured gap), NOT DRAWN, item 13, the NOT MODELLED wind-column top clips.
+- **Design Check:** a row per NOT EVALUATED cleat (no ratio) and per FAILS cleat (U as ratio, the engine's fix option, no resize).
+
+### Field-test decisions (user 2026-11-29, `DECISIONS-2026-11-29.md`), written in at F1 step 7
+
+1. The field-test report and failing test stay in `D:\Manafe3-pending\field-test-TEST-WH-30x45\` (not in git, N12). Done.
+2. Order: 0.11 browser check → 0.11 merged into main → 4(a) as its own step → test speed-up / step 7. **Superseded** by the
+   fast track (user 2026-11-30 / 12-01): 4(a) became F1 on `fast-track`.
+3. 4(a) approved with additions — F1 status:
+   - `host_id` from the engine only, no guessing in the browser: **done** (steps 1, 4).
+   - Old saved files without `m3weldTo` → a Problems entry, never silently loose: **done** as the general NOT ATTACHED entry
+     (step 6), not with the words "cleat not linked to host".
+   - NOT MODELLED Problems entry for the wind-column top clip PL10x150 + 2 × M16: **done** (step 6); the clip itself is F2.
+   - The 4 gable-girt cleats above the wind-column tops: **fixed** as long cleats on the rafter web (option A, step 2; still
+     NOT EVALUATED / NOT DESIGNED). The hard-coded `PL8x100` in `cleatMember`: **fixed** (the engine's profile, step 4).
+   - Marks / BOM / fixtures under the stop rule: **done** (every change reported old → new and approved).
+   - Attach hook only; weld rows stay in step 7 decision 2a: **kept** (weld rows are F2).
+   - NOT DRAWN list on the first GA sheet and in Problems: **done** (step 6).
+   - Test `test-manafe3-assemblies.mjs` into `tests/bin/` with its negative control: **added (user 2026-12-02), adapted to
+     the F1 code** (36 checks). The host comes from geometry alone (every point of a cleat's foot within 1 mm of a built-up
+     part's steel; a cap plate on the end of the member whose axis is along its normal), never from `host_id` / `m3weldTo`:
+     on steel → in that piece's assembly; on none → loose and NOT ATTACHED (building1 with its opening 170 / 26, apex 170 /
+     26, post-and-beam 166 / 30; cap plates 6 / 6 / 10). The 4 cleats above the wind-column tops are long cleats on the
+     rafter web, attached. Bolted parts stay loose: 128 L50x5 flange braces and 108 rods on building1 (the prototype's 68
+     flange braces was its own count; the user gave 128, as measured). NOT DRAWN on the first GA sheet and in Problems.
+     Negative controls on altered results, and 5 of 5 deliberate app faults caught (one first try changed no result and
+     was replaced by host guessing in the browser).
+4. 4(b) parked until Phase 6; extend upstream `assemblySheet`, no new builtup-sheet.js. Unchanged (F3 follows it).
+5. Engine items: in "Engine open items from the field test" (Open items), unchanged.
+6. What the 20 frame ASD combinations are used for (answer from the code): frame sway under wind
+   (`design/serviceability.py`, the 18 with wind; the rafter vertical check uses unfactored Lr); wind-column top slot lengths
+   (`connections/eave_transfer.py`, every ASD combination, dead load excluded); the end-wall apex deflection (reported, not
+   checked); STAAD `.std` export; the Analysis diagrams. 1.0D and 1.0D+1.0Lr are computed but read by no check. NOT used for
+   strength (LRFD only), foundation reactions (unfactored cases) or the cold-formed deflections (`cfs_checks`' own 3 / 2).
+7. Wait for the user's 0.11 browser check: done (passed in Edge, 2026-11-30).
 
 ## Phase 5 plan (approved 2026-11-10)
 
@@ -349,7 +570,7 @@ Next: the user's confirmations; then Phase 5 (connections) as planned.**
   5); knee transverse stiffeners 12 mm (J10.7 force: J10.1 flange bending governs), no panel-zone diagonal needed; shear
   max 0.80 (compression-side bolts).
 - **Building 1, sized frames (fixture):** 25 DESIGNED; 4E, M24 8.8, plate 18; flange fillets 8, web 5; interior knees
-  transverse stiffeners 16 mm and a **panel-zone diagonal pair 12 mm** (Vu 701.3 > φVpanel 562.7: As = 138.6 × 10³ /
+  transverse stiffeners 16 mm (superseded 2026-11-15 (42af8a78): 90 x 15) and a **panel-zone diagonal pair 12 mm** (Vu 701.3 > φVpanel 562.7: As = 138.6 × 10³ /
   (0.9 × 355 × 0.708) = 612 mm²); at the ridge and splices the **flush top side governs** (four-bolt flush).
 - Tests (`test_endplates.py`, 9): DG 16 arithmetic longhand (2729.94 / 3614.82), extended rows by hand, the full-strength
   flange weld (8 mm, 736.07 kN) and the CJP switch, J2.4 by the thinner part, the CONCURRENT pair (never max M with max T
@@ -1846,11 +2067,37 @@ manafe3.py starts both (stdlib only; runs `uv sync` on first use)
      68 → 78 (34 FAILS (AISI) + 4 FAILS + 40 PARTIAL; braces 116 → 132); cleats 174 DESIGNED / 22 FAIL (unchanged), weld
      6 mm (capped), J2.2b over-max 22. Base uplift (test_welds): F1 / F5-BA −35.526 → −35.509, F2 / F4-BA −44.341 →
      −44.309 kN (the braces' dead load; the old values asserted with the setting off). Sizes unchanged (test_sizing).
-13. **Braced-bay lowest roof-brace node** (user 2026-11-17, step 5d): at the interior braced-bay frames 2 and 4 (side A)
+13. **DECIDED (user 2026-11-30): option B after the fast track, one approved exception to no-new-checks.** B = the rod into the
+   column top, with the eave strut as its strut, and its own detail and check. It is NOT designed and NOT measured yet: it gets
+   its own plan and old → new list first, and it may not pass.
+   - **Now (option C): no geometry change.** The lowest roof-rod node stays at the first purlin past the knee, and the eave
+     checks keep showing FAILS at frames 2 and 4 (table below). The 150 mm strut rule (`brace_axial.NODE_TOL`) stays as it is:
+     no change to RA1 / RB1 or their cleats.
+   - **Note until B is done**, for every rafter with a lowest roof-rod hole, on drawings, BOM and Problems: "roof rod position
+     open (item 13) - holes may move". Not built yet.
+   - **Option A (haunch web at 100 mm) REJECTED (user 2026-11-30):** the pass only holds at the tuned 100 mm, and no purlin
+     lines up with the new node, so that node would have no strut. The report's 100 mm point is not on the eave strut line
+     (597 mm up the roof from it on building 1). This replaces the 2026-11-26 choice of "(a)" as that report modelled it; the
+     aim, the node at the eave strut line, is now option B.
+   - **Measured 2026-11-30** [session measurement on ENG04-PC, engine code of `eb7e3332` with the lowest node moved in a
+     scratch copy (since removed; scripts not in the repo); fixtures `building1-sized.json` and `building1-apex.json`]. The
+     worst 5d "top flange alone" U at frames 2 / 4 (side A governs; limit 1.0) against the distance past the column's inner face:
+
+     | | Today, 688.5 mm | 50 | 100 | 150 | 200 |
+     |---|---|---|---|---|---|
+     | Building 1 | **1.066 FAILS** | **1.002 FAILS** | 0.984 | **1.005 FAILS** | **1.022 FAILS** |
+     | Building 1 apex | **1.042 FAILS** | 0.980 | 0.961 | 0.982 | 0.999 |
+
+     Today's eave nodes: building 1, 4 DESIGNED / 4 FAILS (side B 1.008); apex, 6 / 2 (side B 0.985 passes). Today's values
+     reproduce the 2026-11-26 report. At each moved distance the 150 mm rule also took RA1 / RB1 off the strut list, and 8 of
+     their cleats went from PL12 to PL8; at 100 mm, 4 of those 8 (CL7, CL9, CL62, CL64) failed at U 1.1563 in step 5c. These are the results
+     of the engine's own checks, not an independent verification, and none of them is for option B.
+   - Earlier report and decision: `docs/reports/items-13-14.md` on branch `test-speedup` (not in main; its notes 2 and 5
+     apply). Original item — **Braced-bay lowest roof-brace node** (user 2026-11-17, step 5d): at the interior braced-bay frames 2 and 4 (side A)
    the eave transfer fails the top flange alone (U 1.047); options: move the roof brace's lowest node to the eave strut, or
    add an eave-panel brace — the user's decision later (report only until then). With open item 7 (2026-11-17): side A
    1.0662 and side B 1.0074 (was 0.9887) — both sides added by the user.
-14. **Wind-column slots beyond the AISC long slot** (user 2026-11-17, step 5d): the ridge wind columns need 136 mm, the
+14. **DONE 2026-12-23, the end-rafter ridge joint included (f2-prep section 17). DECIDED (user 2026-11-26), same report:** a per-end-wall input "expandable" (default NO). NO = post-and-beam end wall, its end rafters and posts sized, the post-top connection and the end-rafter eave transfer checked in 5d. YES = rigid end frame with the sliding bracket; a ridge slot beyond AISC J3 stays open, flagged unverified. Its place in the order is now after F1 and before F2, no longer after the test speed-up (user 2026-11-30). Original item — **Wind-column slots beyond the AISC long slot** (user 2026-11-17, step 5d): the ridge wind columns need 136 mm, the
    quarter-span ones 76–77 mm, against 2.5 d = 40 mm (M16). Alternatives in the report: a sliding bracket with slots in
    both plates (each about half), or a stiffer end-frame rafter — the user's decision later.
 15. **Cold-formed purlin / eave-strut failures** (user 2026-11-17) — investigate BEFORE step 7: the purlin struts (1.78)
@@ -1995,7 +2242,7 @@ manafe3.py starts both (stdlib only; runs `uv sync` on first use)
    the generated-joint filter on: not a generated joint). The brace clip (step 7) would land on the same patch of flange.
    Recommended for step 7: shift the brace's low end along the rafter, clear of the 356 mm cap plus a clearance (value TO
    CONFIRM). The user decides at step 7.
-19. **clashCheck misses thin overlaps — fix in step 7d (clash closure)** (user 2026-11-24): a clash is a SAMPLE point of one
+19. **DONE 2026-12-23** (f2-prep section 16: the dense pass is on, holes and laps are rules, the girts at the corners and the door framing trimmed; open: the corner clip, one 5 mm flange brace). Was: **clashCheck misses thin overlaps — fix in step 7d (clash closure)** (user 2026-11-24): a clash is a SAMPLE point of one
    part more than tol (1 mm) inside the other. A point of a 2 mm sheet can never be more than 1 mm inside it, so a 2 mm
    purlin crossed by a 5 mm angle leg is found only when one of the purlin's samples (≤ 40 stations over its reach, plus
    section points) happens to land inside the leg: overlaps thinner than about 2 × tol depend on the grid alignment.
@@ -2026,13 +2273,175 @@ manafe3.py starts both (stdlib only; runs `uv sync` on first use)
    - **Likely cause, NOT confirmed** (no console output was captured): the attached extension or a stored file permission [user's message 2026-11-30].
    - **Code:** upstream's `app/host.js`. Recent files awaits `queryPermission` / `requestPermission` (lines 324–326) while the row shows `shell.recent.opening` (line 1891); Import IFC uses `showOpenFilePicker` (line 450), which is a different step, so its hang may have another cause. [code read at `0077e3be`; the merge's changes to `host.js` do not touch these lines: git diff `aad723da..0077e3be`]
    - **Not the IFC reader:** headless Chrome with the file given to the app's file input (no picker, no stored handle) imported a 4.42 MB real-project IFC in 0.7 s on `8f3d02bb` and 0.9 s on `aad723da`, with no console error [session measurement 2026-11-30, scratch script not kept]. It does not test the picker or Recent files.
+22. **CLOSED by F1 (2026-12-02; steps 1–6, `00c73e10` … `9f5ddff7`; "F1 — what was built").** No cleat without steel under
+   its whole foot reads DESIGNED: it has no host and reads NOT EVALUATED with no U (building1 30, apex and sized 26,
+   post-and-beam 30); the 4 long cleats have a host and still read NOT EVALUATED; the app leaves every no-host cleat loose
+   and flags it NOT ATTACHED on the BOM, CSV, NC, GA and Problems; Design Check counts and shows each one. The details of those
+   cleats stay open as item 28 (F2). Record kept below.
+   **A cleat with no supporting steel can read DESIGNED — fix in F1** (user 2026-12-01). **Required: no host → NOT EVALUATED,
+   never DESIGNED.**
+   - **Cause:** `joints.py` takes the NEAREST primary member within `HOST_TOL` (1000 mm) as a cleat's host, and the cleat
+     check (`cleats.py`) does not test whether there is steel under the cleat's foot.
+   - **Real counts (corrected 2026-12-01; the first count, 4, covered only the top gable row):** cleats with no steel at the
+     whole foot: **building1 30** of 196 (10 eave-strut, 16 corner gable, 4 top gable row), **apex and sized 26** of 196 each
+     (10 eave-strut, 16 corner gable), **TEST-WH-30x45's dimensions at default sizes 42** of 342 (14 eave-strut, 24 corner gable,
+     4 top row), **post-and-beam 30** of 196 (10 eave-strut, 16 end side girts, 4 top row). Today's checks read all 30 on
+     building1 and all 26 on apex and sized as DESIGNED (eave struts up to U 0.65); the other two were not run through the
+     checks. Details and gaps: item 28. The engine's coordinates and the app's solids agree on every cleat; both start from the
+     engine's positions. Evidence: `D:\Manafe3-pending\fast-track-f1\step1\`.
+   - **Rule (user 2026-12-01):** no steel at the whole foot → no host, loose, listed in Problems, NOT EVALUATED. This covers
+     eave struts, corner gable girts, the top gable row, post-and-beam end side girts and wide-span first purlins. The only
+     exception is a top-row cleat that becomes a long cleat (option A, below): it gets a host and still reads NOT EVALUATED.
+     Build step 1 sets `host_id` this way. **Build step 3 (done 2026-12-01): the checks use it.** Cleats with no host and the
+     long cleats read NOT EVALUATED, with no U, and no flange-brace or weld result may use one. **Build step 3b (done
+     2026-12-01):** every member check row resting on a cleat with no host carries "result depends on cleats with no host (NOT
+     ATTACHED, item 28)", with U unchanged. A guard test fails if a frame or wind-column check counts a flange brace whose
+     cleat is NOT EVALUATED. The checks themselves still do not read the cleats: the guard covers the layouts it runs.
+   - **First seen on building 1 at default sizes:** the gable girt row at z 6250 is 86.2 mm above its quarter-span wind columns
+     (top 6163.8). CL171, CL173, CL194 and CL196 hang free, yet read DESIGNED at U 0.141 (`building_cleats`, before the
+     flange-brace forces, with the loads of `building1-sized.json`) [session measurement 2026-12-01, engine code of
+     `252478b8`]. The field test found the same 4 floating cleats on building 1 and 4 on TEST-WH-30x45 (its `REPORT.md`,
+     section 2). `building1-sized` and `building1-apex` have none **at this row** (column top 6268.4).
+   - **Post-and-beam end walls:** the 4 end eave-strut cleats are at z 6000, 423.7 mm above the corner posts (top 5576.3)
+     [same session, default sizes]. They get no host until item 14: loose, listed in Problems, NOT EVALUATED (user
+     2026-12-01).
+   - **Fix (F1):** the checks take their host from the engine's `host_id`, never from the nearest member. **Option A (user
+     2026-12-01)** for the 4 floating cleats on building 1: PL8x100x302, NOT DESIGNED, check NOT EVALUATED, with a drawing
+     note that the long cleat is flexible and not designed (`docs/reports/fast-track-f1.md`). **Cap 302 mm:** 300 mm frame
+     flanges (spans 36–60 m) and Z225 / Z250 girts give 326–352 mm. By design, those cleats get no host, NOT EVALUATED and
+     the Problems entry "long cleat needs a detail". The real detail is F2 work. The numbers above are the engine's own
+     output, not an independent check of a cleat.
+23. **Top gable girts: the sheeting width the check counts — no fix in F1** (user 2026-12-01). **Proposed only, VERIFIED False.**
+   - **Today** (`cfs_checks.building_lines`): above the top row, the check counts half the spacing to the row below. On
+     building 1 and both fixtures, rows 4 (z 5000) and 5 (z 6250) each get a constant 1250 mm.
+   - **Proposed** (usual PEB practice, from the user): the gable sheeting is fixed to the end-wall rafter. A girt then
+     carries half the distance down to the next row plus half the distance up to the rafter, which varies along the girt.
+   - **Arithmetic for these buildings** (up to the roof line: eave 6000, slope 0.1; not an engine run):
+     - Row 5 needs 775 mm at its ends (y 5500), 800 at the quarter columns and **1100 at the ridge**. All are below 1250,
+       so the check is conservative along the whole row.
+     - The shortfall near the eave is on **row 4**, where it is the top girt (beyond row 5's ends). It needs 1250 mm at
+       y 2500 and 1400 at y 5500, so the check is up to 150 mm (12 %) short between those points, and on the other half
+       (y 18500–21500). At y 0 it needs 1125.
+   - **Not settled:** no rake member or sheeting fixing is modelled. The level where the sheeting is really fixed, which may
+     be above the roof line, would change these widths.
+24. **Top gable row against the wind-column cap plate, on apex and sized — DONE in F2 (2026-12-23): the row moves 6250 -> 6200.**
+   Option A of 2026-12-23, picked by Claude as the detailing engineer (the user was told and can reverse it); it replaces the
+   2026-12-01 decision below. The girt design was run again first and passes: GF5 / GL5 0.727 -> 0.648. Switch back: engine input
+   `gable_top_row_clear=False` (the old file comes back byte for byte except the new input, checked). Record: f2-prep section 15.
+   **The 2026-12-01 text, kept for the record:** solve in F2 WITHOUT moving the row, no fix in F1 (user 2026-12-01). Lowering the
+   row breaks the stop rule.
+   - **First end wall:** the girt's inner flange points up, from z 6250 to 6314. At the quarter columns the cap plate
+     projects 20 mm past the column face, and the underside of its low edge is at 6258.9, so the flange passes through the
+     plate. This is the 2 × cap plate × gable girt clash shown on each building (N3). The zero-clearance limit is 6191.9
+     with an assumed 5 mm cap weld and 6194.9 with no weld (`docs/reports/fast-track-f1.md`, "Option B result").
+   - **Options (user's examples):** flip the girt so its flange points down at that end wall, or use a local detail. Neither
+     is chosen.
+   - **Flipping alone is not enough:** it gives the last end wall's layout, where the cleat is above the web (z 6255, top
+     face 6259). There the cleat's low corner is only **4.35 mm** below the cap plate, less than the PL8 cleat weld in the
+     engine's results (5 mm, or 6 mm with the brace forces), before any cap weld. The clash check finds no clash there,
+     because welds are not modelled. F2 must therefore fix both end walls [coordinates from the fixtures' engine output;
+     arithmetic, no flipped model was run].
+25. **The sizer uses one girt profile for the gable and side walls, so the top gable row sets the side-wall girts — no fix in
+   F1** (user 2026-12-01). `sizing.size_cold_formed` puts `girt` and `gable_girt` in one role.
+   - On building1, building1-apex and building1-sized, Z200x65x20x1.5 misses the 0.90 target only because of the top gable rows (GF5 / GL5, 0.990). The
+     sizer therefore picks Z225x65x20x1.5 (GF5, 0.848) for the side walls as well.
+   - In the option B trials (top row lowered or dropped), the sizer picks Z200x65x20x1.5. Side-wall girt GA1 then governs at
+     0.896 on building1 and 0.897 on the other two, against 0.90.
+   - These are this software's own numbers (V 45 m/s, exposure C), from the cold-formed sizing step on the current frames,
+     not a full Size run [session measurement 2026-12-01, evidence in `D:\Manafe3-pending\fast-track-f1\option-b\`].
+   - **2026-12-23:** the top row is now 50 mm lower (item 24), so a new Size run may pick the lighter Z200x65x20x1.5; not run.
+26. **End-wall girt orientation: the two end walls do not repeat — no fix in F1, solve together with item 24 in F2** (user
+   2026-12-01). Shop practice wants the end-wall members to repeat.
+   - **Cause:** the gable cleats are 5 mm below the girt row at the first end wall and 5 mm above it at the last. This adds
+     **7 assembly marks** on building 1 in the void s4 values. With the last wall's cleats moved down 10 mm, the real marking
+     code gives 46 marks instead of 53. This is only a test: the moved cleats no longer fit their girts. Control: moving both
+     walls' cleats still gives 53. [session measurement 2026-12-01, option A (s4) prototype, evidence in
+     `D:\Manafe3-pending\fast-track-f1\q1-marks\`]
+   - **With the foot rule:** the offset adds **5 marks** (51 → 46 in the same test; apex 44 → 41, sized 43 → 40). The corner
+     cleats are now loose, so the end columns no longer split. The 46 is the same number for a different set of marks. Once
+     item 28 attaches the corner cleats, the offset can split the end columns again. [session measurement 2026-12-01,
+     evidence in `D:\Manafe3-pending\fast-track-f1\s4-foot-rule\`]
+   - **F2:** one layout at both end walls that also clears the cap plate and its weld (item 24). **Target: 46 marks** (building
+     1 at stage s4, before F2 adds its own parts). Measure the target again with item 28's details.
+27. **Frame 3 strut-line cleats are PL8, at frames 1, 2, 4 and 5 they are PL12 — not in F1, the user decides later** (user
+   2026-12-01). F1 decision 3 stays as approved.
+   - **Cause:** frame 3 is not at a braced bay, so its 6 cleats on lines RA1, RA5, RA10, RB1, RB5 and RB10 stay PL8. This
+     splits the old rafter marks B1 and B2 (**+2 marks** on building 1).
+   - **Option:** PL12 at frame 3 too. Arithmetic, not a run: 6 × 0.565 = 3.39 kg more, and it should remove those 2 marks.
+28. **Cleats with no steel at the foot: real details — F2, no fix in F1** (user 2026-12-01). Until then, item 22's rule applies.
+   Counts: building1 / apex and sized (each) / TEST-WH dimensions / post-and-beam. Gaps are from the foot to the nearest
+   built-up plate. **Every candidate detail is a proposal, VERIFIED False.**
+   - **Eave-strut cleats: 10 / 10 / 14 / 10, gap 36 mm.** Candidate: the cleat on the inboard / up-slope side, so its foot lands
+     on the column top or the rafter flange. *Note:* on the inside of the C's web, the cleat's inboard face is still 22 mm
+     outside the column. The column has no top plate, and the rafter's flange starts past the column. **Solve it with the F2
+     knee detail, not by moving the strut** (user 2026-12-01): in normal PEB knees, the eave-strut clip lands on the column
+     cap plate or on the outer flange, extended at the knee. Proposal from the user's practice, VERIFIED False.
+     **F2 step 1 numbers (2026-12-06, `engine/peb/secondary.py` geometry, Claude's reading):** the eave strut (C200x65,
+     centred on s = 0, bottom on the roof line) spans y -52.2 ... +32.3; its PL8 cleat (at the back of the web) spans
+     **y -58.2 ... -32.3, wholly outside the column's outer face (y 0): no column steel behind it.** The F2 outer cap (option
+     A, q 0 - 100, top on the roof line) now carries the strut itself. Idea (user 2026-12-06), not built: **the outer cap
+     extended outward to host the cleat.** Not fixed in F2 step 1.
+   - **PL8 cleat weld load: never use the lower value to reduce a weld** (user 2026-12-01). In build step 3, the largest PL8
+     weld load before brace forces fell from **478.43 to 385.83 N/mm** (building1) ONLY because the governing eave-strut cleats
+     (CL2, 4, 57 and 59) are now NOT EVALUATED. When F2 details them, the demand returns to about 478. Apex 475.73 → 385.97,
+     sized 473.20 → 385.97, post-and-beam 485.64 → 385.83, for the same reason. **The PL8 weld leg is unchanged on all four
+     buildings:** 5 mm before brace forces and 6 mm with them (the group's leg and every evaluated cleat's). With brace forces
+     the largest load does not change (building1 784.22). Every old value above the new maximum is an eave-strut cleat's.
+   - **Corner gable-girt cleats: 16 / 16 / 24 / 0, gap 63–121 mm (apex and sized 40–97).** Candidate: a cleat welded to the
+     column web, or a plate across the flange tips. *Note:* a cleat to the web is 301 mm long on building1 and TEST-WH's
+     dimensions (277 on apex and sized). Like the 302 mm cleats, it is flexible and needs a design.
+   - **Top gable row cleats: 4 / 0 / 4 / 4, gap 54–74 mm.** On main-frame walls, option A's 302 mm cleats (build step 2) give
+     them a host, but they are not designed. On post-and-beam walls they stay loose until item 14. The real detail is still
+     needed (items 22 and 24).
+   - **Post-and-beam end side-girt cleats: – / – / – / 16, gap 84–122 mm** (the foot is at y 0, and the corner post's flange
+     starts at y 50). No candidate detail yet; decide it with item 14.
+   - **Wide-span first-purlin cleats (RA1 / RB1): 10 per building** at spans of 36, 42, 48 and 60 m (4 bays, default sizes; none
+     at 24 or 30 m). The purlin is over the column's top, before the rafter starts. Only the middle of the foot touches steel,
+     the 8 mm edge of the column web; the foot's edges are 24 mm (36 m span) or 46 mm (the others) from steel. The foot starts
+     44 mm (36 m) to 789 mm (60 m) before the rafter. Candidate: move the first purlin onto the rafter flange. This changes
+     the purlin spacing, so it is **a stop-rule step**.
+   - Counts and gaps are this software's own geometry at default sizes (apex and sized: their fixture sizes), not an
+     independent check. Evidence: `D:\Manafe3-pending\fast-track-f1\step1\` and `D:\Manafe3-pending\fast-track-f1\s4-foot-rule\`.
+29. **The build step 3b brace guard does not cover the eave-transfer, wind-column-top and apex-kink checks — no fix now**
+   (user 2026-12-02). The guard (`engine/tests/test_cleat_checks.py`) compares only the frame and wind-column checks'
+   restraints with and without the flange braces whose cleats are NOT EVALUATED. One of the other three checks could count
+   such a brace and no test would fail. Not measured for those checks.
+30. **After the DetailCraft 0.12.1 merge (IFC 4.3): revisit the attached-plate marker** (user 2026-12-02). F1 build step 5 marks
+   an attached plate with a property set (its role only; the link is IfcRelAggregates; renamed `Manafe3_Plate` and put on every
+   generated cleat and cap plate in step 6, user 2026-12-02), because the
+   app exports IFC4, whose IfcPlateTypeEnum has only CURTAIN_PANEL, SHEET, USERDEFINED and NOTDEFINED. IFC4X3_ADD2 adds
+   WEB_PLATE, FLANGE_PLATE, STIFFENER_PLATE and others (ifcopenshell 0.8.5 and the app's schema tables agree). If the merged
+   app exports IFC 4.3, consider a standard IfcPlate PredefinedType instead of the marker. Files with the marker must still import.
+31. **A skew mirror splits 3 gable-girt part marks by rounding — existed before F1 build step 4** (user 2026-12-02). Mirroring
+   the whole of building1 about a line through (0, 0) and (1, 0.3) gives part marks 53 → 54 (b12, b14 and b16, Z200 gable
+   girts, × 4 / × 4 / × 2). The same happens with the plate links removed (assembly marks 45 → 46 then). Mirrors about the X or
+   Y axis change nothing. Not fixed; the cause (coordinate rounding in the part signature) is Claude's reading, not traced.
+32. **FIXED 2026-12-24 (user: "fix please"; merged into fast-track): Connection parts makes them PL10 with 8 mm, f2-prep section 18.** Before: **10 cleats FAIL weld metal on apex and sized — candidate fix PL10 with an 8 mm fillet; the user decides later, NOT in F1**
+   (user 2026-12-02). With the flange-brace forces, the PL8 cleats CL8 / CL63 (RA1 / RB1), CL12 / 14 / 67 / 69 (RA2 / RB2) and
+   CL127 / 129 / 147 / 149 (GA4 / GB4) fail weld metal at the 6 mm maximum fillet on PL8 (J2.2b): U 1.0020–1.0639 (apex 1.0431 /
+   1.0101 / 1.0020; sized 1.0639 / 1.0369 / 1.0183). They show as FAILS rows in Design Check with the engine's fix option ("a
+   PL10 cleat (J2.2b max 8 mm) → U … at 8 mm"); the model is not resized (N11). Candidate fix: PL10 with an 8 mm fillet at those
+   brace points. Not independently verified. The 386 N/mm PL8 weld load must never be used to reduce a weld (item 28).
+33. **Design Check runs the building analysis a second time for the flange-brace cleat forces — reuse the one it has; no fix
+   now** (user 2026-12-02). F1 step 6's FAILS rows (`design_run.cleat_fail_rows`) call `analyse_building` again for
+   `building_stability_braces`. Cost: UI smoke Design Check 125 → 157 s, `test_check_building_1` 222 → 393 s. Fix later: pass
+   the analysis Design Check already has; an identical-rows test is required (as the `cfs_checks._column_Pr` speed item).
+   **DONE 2026-12-03 (user decision the same day; awaiting the user's approval):** `check_building` keeps its AISC frame-line
+   results (`evaluate` -> `_solve`: the same `analyse_frame_line` call, step 0.10, p_delta, fy) and passes them to
+   `cleat_fail_rows(..., line_results)`; `building_analysis.analysis_with_lines` builds the building analysis from them (a
+   line not given is solved as before; ECP-only runs and callers without lines solve as before; no STAAD text on reused
+   lines). Design results byte-identical before / after (whole result JSON) on building1, apex, sized and post-and-beam
+   (339 / 358 / 342 / 315 rows; 0 / 10 / 10 / 0 FAILS cleats). Time, direct `check_building`, fresh process each, ENG04-PC:
+   building1 234 -> 151 s, apex 185 -> 122 s, sized 149 -> 106 s, post-and-beam 268 -> 200 s (the cleat phase 81 -> 2,
+   63 -> 2, 47 -> 2, 101 -> 37 s). Test `engine/tests/test_item33_reuse.py` (3, slow; the analysis value for value, a
+   missing line solved inside; NEGATIVE CONTROL: moments x 1.5 change the cleat rows). Record: `docs/reports/f2-prep.md`.
 
 **Engine open items from the field test — do NOT fix yet** (user 2026-11-29, the last one 2026-11-30). Sources: [D5] = `DECISIONS-2026-11-29.md` item 5; [5A] / [5B] / [5C] = `REPORT.md` section 5, both in the field-test folder named under "Next task". The [5A] ratios use an ASSUMED wind (V 45 m/s, exposure C; REPORT's introduction).
 - **Blank roof panel:** it silently applies the strict uplift rule to 466 members [D5; 5C row 23]. Proposal: a required input with through-fastened pre-selected; the R table stays VERIFIED False until the user confirms it [D5].
 - **Sizer:** why it leaves purlins at 1.22 against the 0.9 target [D5; 1.222 with through_fastened: 5A].
 - **Speed:** reuse the AISC solve for the strut forces in `cfs_checks._column_Pr` (~148 s of 339 s) [D5; 5B]; an identical-forces test is required [D5].
 - **325 mm end overhangs:** deflection fails at 2 L / 150, purlin 1.165 (5.05 > 4.33 mm), eave strut 1.127 [D5; mm values 5A].
-- **Drift wind basis: ASD 0.6W or a 10-year wind** [the question and "10-year": user's message 2026-11-30; no other source found, nothing verified]. Today the sway check takes every ASD combination that contains wind [`engine/design/serviceability.py`, `frame_serviceability`]; the ASD wind factor is 0.6 [`engine/analysis/frame_loads.py` line 15, "ASD 0.6D + 0.6W"]. The user decides the basis.
+- **Drift wind basis: ASD 0.6W or a 10-year wind** [the question and "10-year": user's message 2026-11-30; no other source found, nothing verified]. Today the sway check takes every ASD combination that contains wind [`engine/design/serviceability.py`, `frame_serviceability`]; the ASD wind factor is 0.6 [`engine/analysis/frame_loads.py` line 15, "ASD 0.6D + 0.6W"]. 10-year option = AISC Design Guide 3 serviceability wind, from the user's reviewer's memory, VERIFIED False [user's message 2026-11-30]. The user decides the basis.
 
 **Known limits, left as they are:**
 - "Model changed since this check" stays after an undo (user 2026-11-29). This is the Clashes tab: it compares the model's version with the check's [`app/clash-ui.js`, `clash.stale`]. The Design banner is separate and does clear on undo [UI smoke 2026-11-30, `staleUndo: false`].

@@ -24,16 +24,16 @@ let M = null;
 /** The app's modules, loaded once. */
 export async function cadModules() {
   if (M) return M;
-  const [docm, cmd, geom, dxf, dxf2000, imp, read, save, plot, sheets, units, agents] = await Promise.all([
+  const [docm, cmd, geom, dxf, dxf2000, imp, read, save, plot, sheets, units, agents, dxfver, dxfbin] = await Promise.all([   // ORS3.4: dxfver, dxfbin
     load(APP, 'doc.js'), load(APP, 'commands.js'), load(APP, 'geom.js'), load(APP, 'dxf.js'), load(APP, 'dxf2000.js'),
     load(APP, 'dwg-import.js'), load(APP, 'dwg/read.js'), load(APP, 'dwg-save.js'), load(APP, 'plot.js'), load(APP, 'sheets.js'), load(APP, 'units.js'),
-    load(APP, 'agents.js'),
+    load(APP, 'agents.js'), load(APP, 'dxfver.js'), load(APP, 'dxf-binary.js'),
   ]);
   // plotted PDFs embed this font when a text needs more than Windows-1252 (plot.js; Node has no fetch for files)
   const fontDir = vendorDir('liberation-sans');
   if (fontDir && plot.setPdfFont) plot.setPdfFont(async () => new Uint8Array(fs.readFileSync(path.join(fontDir, 'LiberationSans-Regular.ttf'))));
   M = { Doc: docm.Doc, Engine: cmd.Engine, cmd, G: geom, readDxf: dxf.readDxf, writeDxf: dxf.writeDxf, writeDxf2000: dxf2000.writeDxf2000,
-    importDwg: imp.importDwg, readDwg: read.readDwg, saveDwg: save.saveDwg, DWG_VERSIONS: save.DWG_VERSIONS, dwgVersionKey: save.dwgVersionKey, P: plot, S: sheets, U: units, A: agents };
+    importDwg: imp.importDwg, readDwg: read.readDwg, saveDwg: save.saveDwg, DWG_VERSIONS: save.DWG_VERSIONS, dwgVersionKey: save.dwgVersionKey, parseDxfFormat: dxfver.parseDxfFormat, dxfVersion: dxfver.dxfVersion, DXF_VERSIONS: dxfver.DXF_VERSIONS, textToBinaryDxf: dxfbin.textToBinaryDxf, P: plot, S: sheets, U: units, A: agents };
   return M;
 }
 
@@ -172,13 +172,30 @@ export class CadSession {
       const { bytes, report } = M.saveDwg(d, { version: v });
       return { bytes, notes: report?.notes || [], format: 'DWG ' + v, ext: 'dwg' };
     }
-    if (format === 'dxf2000') { const { text, report } = M.writeDxf2000(d); return { bytes: new TextEncoder().encode(text), notes: report?.notes || [], format: 'DXF 2000', ext: 'dxf' }; }
+    const pf = M.parseDxfFormat(format);   // ORS3.4: dxf2000 / dxf2000b take the version from `version` (default 2000); dxf2004 … dxf2018 (+ b = binary) carry their own
+    if (pf) {
+      const legacy = format === 'dxf2000' || format === 'dxf2000b';
+      const dv = M.dxfVersion(legacy ? (version === '2000' || version === '2004' || version === '2007' || version === '2010' || version === '2013' || version === '2018' ? version : '2000') : pf.version);
+      const { text, report } = M.writeDxf2000(d, { version: dv.key });
+      const bytes = pf.binary ? M.textToBinaryDxf(text) : new TextEncoder().encode(text);
+      return { bytes, notes: report?.notes || [], format: 'DXF ' + dv.key + (pf.binary ? ' (binary)' : ''), ext: 'dxf' };
+    }
     if (format === 'dxf') { const { text, report } = M.writeDxf(d); return { bytes: new TextEncoder().encode(text), notes: report?.notes || [], format: 'DXF R12', ext: 'dxf' }; }
-    throw new Error('Formats: dwg, dxf (R12), dxf2000.');
+    throw new Error('Formats: dwg, dxf (R12), dxf2000 (with --version), dxf2004 to dxf2018, and each with b for binary.');
   }
 
   /** A PDF (or with svg: true an SVG) of a sheet (layout) or of the model. */
-  plot(o = {}) { return o.svg ? M.A.plotSvg(this.doc, o) : M.A.plotPdf(this.doc, o); }
+  plot(o = {}) { return o.png ? this.plotPng(o) : o.svg ? M.A.plotSvg(this.doc, o) : M.A.plotPdf(this.doc, o); }
+
+  /** MW.1198: a PNG of a sheet or of the model (cad-raster.mjs). `dpi` 50 to 600, default 150. → {bytes, sheet, width, height, dpi, pictures, missingGlyphs} */
+  async plotPng(o = {}) {
+    const dpi = o.dpi == null ? 150 : +o.dpi;
+    if (!(dpi >= 50 && dpi <= 600)) throw new Error('--dpi is between 50 and 600 (default 150).');
+    const { list, sheet } = M.A.plotList(this.doc, o);
+    const { rasterPlot } = await import('./cad-raster.mjs');
+    const r = await rasterPlot(list, { dpi, pen: +o.pen || 0.25 });
+    return { ...r, sheet, list };
+  }
 
   /** The 3D model as OpenUSD bytes (agents.js drawingUsd, as the live window). */
   usd(o = {}) { return M.A.drawingUsd(this.doc, o); }
@@ -187,6 +204,12 @@ export class CadSession {
   /** diagram_from_text's headless twin (0.8 SU.883): the same engine as the live tool (diagram.js drawDiagramInto), one undo step. */
   async diagram(text, o = {}) {
     const dg = await load(APP, 'diagram.js');
+    // 0.14 SZ.7: the P&ID and Electrical symbols reach diagram.js through addon-registry.js while those add-ons are on; headless has no loader, so it registers the ones this build carries
+    const reg = await load(APP, 'addon-registry.js');
+    for (const [set, id] of [['pid', 'pid'], ['el', 'electrical']]) {
+      if (reg.symbolSet(set)) continue;
+      try { reg.registerSymbolSet(set, (await load(APP, 'addons/' + id + '/lib/symbolset.js')).symbolSet); } catch { /* this build does not carry that add-on: its symbols are not drawn */ }
+    }
     return dg.drawDiagramFrom(this.doc, text, { format: o.format || 'auto', x: o.x || 0, y: o.y || 0, th: o.textHeight, layer: o.layer || 'Diagram', label: this.undoPrefix + 'Diagram from text' });
   }
   async insert(o) {

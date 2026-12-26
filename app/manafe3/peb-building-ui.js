@@ -8,7 +8,7 @@
  * member) or "New building". Updating regenerates only that building's generated members; your own members, footings
  * and the other buildings stay. The mapping is peb-building.js.
  */
-import { BUILDING_DEFAULTS, buildingRequest, keptLineProfiles, filterLineProfiles, GAUGES_CLEARED, requestBuilding, applyBuilding, removeBuilding, buildingsOf, membersOfBuilding, buildingOfMember, SIZE_FIELDS, SPAN_REFS, ROOF_TYPES, roofTypeFlag } from './peb-building.js';
+import { BUILDING_DEFAULTS, buildingRequest, keptLineProfiles, keptCleatSizes, filterLineProfiles, GAUGES_CLEARED, requestBuilding, applyBuilding, removeBuilding, buildingsOf, membersOfBuilding, buildingOfMember, SIZE_FIELDS, SPAN_REFS, ROOF_TYPES, roofTypeFlag } from './peb-building.js';
 import { requestDefaults, APEX_FIELDS, apexDefaults } from './peb-frame.js';
 import { STARTER } from './coldformed.js';
 import { pebMenuItem } from './peb-menu.js';
@@ -17,6 +17,9 @@ import { addPadFootings, footingsWithoutColumn, removeFootingsWithoutColumn, add
 import { GRADES } from './builtup.js';
 
 const NEW = '(new)';
+// item 14 (user 2026-11-26): the end wall's type asked as "can the building be extended past it?"
+const EXPANDABLE = [['rafter', 'No: end rafter on wind columns'], ['frame', 'Yes: rigid end frame']];
+const EXPAND_HINT = 'No = a light end wall (the end rafter bolted on the wind columns); it must be replaced to extend the building. Yes = a full frame, the wind columns slide under it.';
 const GROUPS = [
   ['Building', [['which', 'Building', 'the building to edit, or a new one', [NEW]], ['name', 'Name', 'e.g. STORE, F&S-1', null, 'text'],
     ['grids_mode', 'Building grids', 'merge: add the building\'s grid lines where none is (nothing removed); none: leave the grids; replace: the building\'s grids replace yours (asks first)', ['merge', 'none', 'replace']],
@@ -36,7 +39,7 @@ const GROUPS = [
   ['Roof', [['roof_spacing_a', 'Purlin spacing A (mm)'], ['roof_spacing_b', 'Purlin spacing B (mm)'], ['roof_first_a', 'Eave strut A from eave (mm)'],
     ['roof_first_b', 'Eave strut B from eave (mm)'], ['apex_gap', 'Ridge purlin from apex (mm)', '150 to 300, along the roof']]],
   ['Walls', [['girt_spacing_a', 'Girt spacing A (mm)'], ['girt_spacing_b', 'Girt spacing B (mm)'], ['girt_first', 'First girt height (mm)'],
-    ['gable_spacing', 'Gable girt spacing (mm)'], ['end_first', 'End wall at frame 1', '', ['frame', 'rafter']], ['end_last', 'End wall at the last frame', '', ['frame', 'rafter']],
+    ['gable_spacing', 'Gable girt spacing (mm)'], ['end_first', 'End wall at frame 1 expandable', EXPAND_HINT, EXPANDABLE], ['end_last', 'End wall at the last frame expandable', EXPAND_HINT, EXPANDABLE],
     ['wc_braces_first', 'Wind-column flange braces, wall at frame 1', 'a pair from the gable girts to each wind column\'s inner flange at every n-th girt, counted from the top (2 = every second); 0 = none'],
     ['wc_braces_last', 'Wind-column flange braces, last wall', 'the same for the end wall at the last frame; 0 = none']]],
   ['Bracing, laps, bolts', [['braced_bays', 'Braced bays', 'e.g. 1, 4 — empty = the first and the last bay', null, 'text'], ['end_braced_bays', 'End-wall braced bays', 'bays of the end walls counted from line A, e.g. 1 — empty = 1 on an end-rafter wall, none on a main-frame wall', null, 'text'], ['brace_type', 'Bracing', '', ['rod', 'angle']], ['ridge_tie', 'Ridge tie', 'Ties the two ridge purlins across the apex at every sag-rod row', ['rod', 'strap']],
@@ -62,7 +65,7 @@ function buildDialog() {
     ...fields.map(([k, label, hint, opts, kind]) => {
       const id = 'm3-b-' + k;
       let inp;
-      if (Array.isArray(opts)) { inp = h('select', { id, class: 'form-select form-select-sm' }, ...opts.map((o) => h('option', { value: o, text: o === '' ? '(blank: not given — strict, flagged)' : o }))); }
+      if (Array.isArray(opts)) { inp = h('select', { id, class: 'form-select form-select-sm' }, ...opts.map((o) => (Array.isArray(o) ? h('option', { value: o[0], text: o[1] }) : h('option', { value: o, text: o === '' ? '(blank: not given — strict, flagged)' : o })))); }
       else if (kind === 'area') inp = h('textarea', { id, rows: '3', class: 'form-control form-control-sm', placeholder: 'A 7000 4000 0 4000' });
       else inp = h('input', { id, type: kind === 'text' ? 'text' : 'number', step: 'any', class: 'form-control form-control-sm', list: opts === 'cf' ? 'm3-cf-list' : null });
       inputs[k] = inp;
@@ -106,7 +109,7 @@ export function mountPebBuilding({ model, edit, print, fit, selected }) {
   function load(id) {
     const st = model().state, b = buildingsOf(st).find((x) => x.id === id) || null;
     const kept = b?.spec || null;
-    const vals = { ...BUILDING_DEFAULTS, grade: 'S355', ...(kept || {}), name: b?.name ?? '', grids_mode: 'merge' };   // never remembers 'replace'
+    const vals = { ...BUILDING_DEFAULTS, grade: 'S355', ...(kept ? { end_first: 'frame', end_last: 'frame', ...kept } : {}), name: b?.name ?? '', grids_mode: 'merge' };   // never remembers 'replace'
     for (const [k, inp] of Object.entries(ui.inputs)) if (k !== 'which') inp.value = vals[k] ?? '';
     edited.clear();
     if (kept) SIZE_FIELDS.forEach((k) => { if (kept[k] !== undefined && kept[k] !== '') edited.add(k); });
@@ -142,6 +145,8 @@ export function mountPebBuilding({ model, edit, print, fit, selected }) {
     // Manafe3 open item 16.4: Design… Apply's per-line gauges — cleared when the line geometry changes, dropped when the
     // role changes depth, and only ids the regenerated building has are sent
     const kl = keptLineProfiles(buildingsOf(model().state).find((x) => x.id === which())?.spec, form);
+    const cs = keptCleatSizes(buildingsOf(model().state).find((x) => x.id === which())?.spec, form);   // item 32
+    if (cs) form.cleat_sizes = cs;
     let body;
     try { body = buildingRequest(form, model().state); } catch (err) { ui.note.textContent = err.message; return; }
     if (form.grids_mode === 'replace' && !window.confirm('Replace ALL grid lines of the model with the building\'s grids? Your other grid lines will be removed (Undo brings them back).')) return;

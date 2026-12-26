@@ -39,9 +39,11 @@ function diff(app, eng, at = '') {
 
 /** The app's two requests, through the given modules (the real ones, or a negative-control copy). */
 function requests(B, PF) {
-  const plain = B.buildingRequest({ ...B.BUILDING_DEFAULTS, openings: 'A 7000 4000 0 4000' });
+  // item 14 (2026-12-23): the app asks "expandable", default NO = 'rafter'; the engine's two copies are the expandable building (rigid end frames)
+  const YES = { end_first: 'frame', end_last: 'frame' };
+  const plain = B.buildingRequest({ ...B.BUILDING_DEFAULTS, ...YES, openings: 'A 7000 4000 0 4000' });
   // a new building as the form starts it (peb-building-ui.js load + fill): defaults, grade S355, the span rules' sizes, the apex rule
-  const form = { ...B.BUILDING_DEFAULTS, grade: 'S355' };
+  const form = { ...B.BUILDING_DEFAULTS, ...YES, grade: 'S355' };
   for (const k of PF.SIZE_FIELDS) form[k] = String(Math.round(ENGINE_APEX.sizes[k] * 10) / 10);
   const ad = PF.apexDefaults(form.span, form.hw_rafter);
   for (const k of PF.APEX_FIELDS) form[k] = String(ad[k]);
@@ -55,6 +57,8 @@ const PF = await import(pathToFileURL(path.join(APP, 'manafe3/peb-frame.js')).hr
   const d1 = diff(plain, ENGINE_DEFAULT), d2 = diff(apex, ENGINE_APEX);
   ok(d1.length === 0, 'Building… defaults + the door: the app request = the engine tests\' BUILDING1_REQUEST, field by field', d1);
   ok(d2.length === 0, 'a new building (span-rule sizes, apex haunch ON): the app request = BUILDING1_APEX_DEFAULT_REQUEST, field by field', d2);
+  const dn = diff(B.buildingRequest({ ...B.BUILDING_DEFAULTS, openings: 'A 7000 4000 0 4000' }), ENGINE_DEFAULT);
+  ok(dn.join(' | ') === 'end_first: app "rafter", engine "frame" | end_last: app "rafter", engine "frame"', 'the defaults themselves differ only by the two end walls: not expandable', dn);
   ok(!('sizes' in plain) && apex.sizes.apex_haunch_length === 1600 && apex.sizes.hw_apex === 600, 'the plain defaults send no sizes (span rules); the new building sends the apex haunch 1600 / 600', apex.sizes);
   ok(Object.keys(plain).length === Object.keys(ENGINE_DEFAULT).length && Object.keys(plain).length > 20, 'the comparison covers every top-level field', Object.keys(plain).length);
   ok(diff({ a: { b: 1 } }, { a: { b: 2 }, c: 3 }).join(' | ') === 'a.b: app 1, engine 2 | c: app (absent), engine 3', 'a difference is named by its field path (and a missing field)');

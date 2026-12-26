@@ -36,6 +36,9 @@ export function mountPlace(ctx) {
       ctx.pasteClipAt(ST.pasteClip, [n.p[0] - b[0], n.p[1] - b[1], n.p[2] - b[2]], 'at', { node: nodeName(s, n.p) });
       return;
     }
+    if (ST.tool === 'shape') return ctx.plateUi.shapeClick(n);   // FX.852: a corner of the outline
+    if (ST.tool === 'taper') return ctx.plateUi.placeTaper(n);
+    if (ST.tool === 'bolt' || ST.tool === 'weld') return ctx.freeUi.click(n);   // FX.852: one bolt or one weld, anywhere on the plane
     if (ST.tool === 'column') {
       const above = s.levels.filter((l) => l.z > n.p[2] + 0.5);
       const top = above.find((l) => l.name === opts.column.to) || above[0];

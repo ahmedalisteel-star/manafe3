@@ -70,7 +70,7 @@ export function m3Tools(app) {
         const s = M().state;
         const old = a.id ? buildingsOf(s).find((b) => b.id === a.id) : null;
         if (a.id && !old) throw new Error('No building ' + a.id + ': see peb_buildings.');
-        const form = { ...BUILDING_DEFAULTS, grade: 'S355', ...(old?.spec || {}), ...(a.more || {}) };
+        const form = { ...BUILDING_DEFAULTS, grade: 'S355', ...(old ? { end_first: 'frame', end_last: 'frame', ...old.spec } : {}), ...(a.more || {}) };
         for (const k of SPEC_KEYS) if (a[k] !== undefined) form[k] = String(a[k]);
         const body = buildingRequest(form, s);
         const res = await app.requestBuilding(body);

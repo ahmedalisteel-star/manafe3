@@ -42,9 +42,14 @@
     }
     return typeof forms[c] === 'string' ? forms[c] : forms.other;
   }
+  // 0.13 PERF.55: a lab page may ship only the keys it reads at start and load the other groups on first use (the app's i18n.js,
+  // globalThis.ccI18n). The shell's own copy of the catalog never loads them, so a key it lacks is asked of the app's (2026-12-04: the
+  // ribbon layouts showed "tool.select" for every MarkupCraft tool).
+  function app() { var I = window.ccI18n; return I && typeof I.has === 'function' && typeof I.t === 'function' ? I : null; }
   window.ccShellT = function (key, vars) {
     var c = catalog(), v = c.strings[key];
     vars = vars || {};
+    if ((v === undefined || v === null) && app() && app().has(key)) return app().t(key, vars);
     if (v === undefined || v === null) return key;
     var text = typeof v === 'string' ? v : plural(v, vars.n, c.locale);
     return String(text === undefined ? key : text).replace(/\{\{|\}\}|\{([A-Za-z_][A-Za-z0-9_]*)\}/g, function (m, k) {
@@ -56,7 +61,7 @@
   window.ccShellT.locale = function () { return catalog().locale; };
   // header.inc writes lang="en"; the page's text is in the catalog's language.
   if (document.getElementById('cc-lang') && document.documentElement.lang !== catalog().locale) document.documentElement.lang = catalog().locale;
-  window.ccShellT.has = function (key) { var c = catalog(); return Object.prototype.hasOwnProperty.call(c.strings, key); };
+  window.ccShellT.has = function (key) { var c = catalog(); return Object.prototype.hasOwnProperty.call(c.strings, key) || !!(app() && app().has(key)); };
 })();
 
 /* The desktop app (window.cadcraftDesktop, set by the desktop shell before the page loads) runs the browser edition
@@ -147,6 +152,10 @@
     var out = [];
     var bar = document.querySelector('.app-bar');
     if (bar) out.push(bar);
+    // 0.12: a workspace layout's top chrome (ribbon, toolbox, menu bar: .ws-top) is a bar too, stacked UNDER the app bar. Before, it sat fixed at top 0
+    // over the app bar, so in full screen the exit, Help and Settings buttons could not be clicked.
+    var wsTop = document.querySelector('body.ws-chrome-on .ws-top');
+    if (wsTop && !wsTop.hidden && out.indexOf(wsTop) === -1) out.push(wsTop);
     var main = document.querySelector('body.app-shell > main');
     if (main) for (var i = 0; i < main.children.length; i++) {
       if (main.children[i].getAttribute('role') === 'toolbar' && !main.children[i].hidden) out.push(main.children[i]);
@@ -292,6 +301,256 @@
   window.addEventListener('resize', function () { if (mode === 'autohide') place(); });
 })();
 
+/* Canvas panels (owner request m s-3032, 2026-12-19): every control that floats over a drawing or model canvas, in every app.
+ *   find      no marking is needed: a direct child of a canvas's stage that is positioned over it (absolute or fixed), smaller than the stage,
+ *             takes the pointer, and is not a menu, tooltip, dialog or a box the app places by script (inline left/top) is a canvas panel.
+ *             The script tags it data-canvas-chrome="auto"; an app can also tag one by hand (data-canvas-chrome) or exclude one (data-canvas-chrome-ignore).
+ *   hide      Alt+Shift+O, or the button after the screen-mode button in the app bar (made here, only where a panel exists): body.shell-overlays-off,
+ *             app-shell.css hides every [data-canvas-chrome]. Kept per app in localStorage "cc-canvas-overlays:<slug>".
+ *   move      from the keyboard: Alt+Shift+M picks a panel, the arrows move it (Shift: farther), Tab picks the next, Home puts it back, Enter ends.
+ *   move      pause the pointer on a panel (a third of a second) and a grip appears at its top edge; drag the grip to move the panel (CSS `translate`,
+ *             so a panel's own transform is kept), double-click it to put the panel back. The place is kept per app in "cc-canvas-places:<slug>" and
+ *             pulled back inside the stage when the window is smaller. A touch press on a panel shows the grip the same way.
+ * window.ccShellOverlays is the small API the tests use. */
+(function () {
+  'use strict';
+  var body = document.body, fs = document.querySelector('[data-fs-cycle]');
+  if (!body || !body.classList.contains('app-shell') || !fs) return;
+  // New words wait for the shell's language lists (a lab-only string must not enter assets/lang/shell/en.json: every released /use page embeds it),
+  // so each has its English text here until the release that carries it.
+  var EN = { 'shell.overlays.hide': 'Hide canvas panels', 'shell.overlays.show': 'Show canvas panels', 'shell.overlays.btn.title': '{next} ({key})',   // i18n-ignore: held until the release
+    'shell.overlays.say.off': 'Canvas panels hidden. Press {key} to show them.', 'shell.overlays.say.on': 'Canvas panels shown.',   // i18n-ignore: held until the release
+    'shell.overlays.grip': 'Drag to move this panel. Double-click to put it back.',   // i18n-ignore: held until the release
+    'shell.overlays.move.start': 'Moving {name}: arrows move it (Shift: farther), Tab picks the next panel, Home puts it back, Enter ends.',   // i18n-ignore: held until the release
+    'shell.overlays.move.end': 'Panel moving ended.', 'shell.overlays.move.none': 'No canvas panels to move here.', 'shell.overlays.move.off': 'The canvas panels are hidden. Press {key} to show them first.' };   // i18n-ignore: held until the release   // i18n-ignore: held until the release
+  var T = function (k, v) {
+    if (window.ccShellT && window.ccShellT.has && window.ccShellT.has(k)) return window.ccShellT(k, v);
+    return String(EN[k] === undefined ? k : EN[k]).replace(/\{(\w+)\}/g, function (m, n) { return v && v[n] !== undefined ? v[n] : m; });
+  };
+  var hp = document.querySelector('[data-help-panel][data-app]');
+  var slug = (hp && hp.getAttribute('data-app')) || location.pathname.split('/')[2] || 'app';
+  var KEY = 'cc-canvas-overlays:' + slug, PKEY = 'cc-canvas-places:' + slug, off = false, places = {};
+  try { off = localStorage.getItem(KEY) === 'off'; } catch (e) { off = false; }
+  try { places = JSON.parse(localStorage.getItem(PKEY) || '{}') || {}; } catch (e) { places = {}; }
+  function savePlaces() { try { localStorage.setItem(PKEY, JSON.stringify(places)); } catch (e) { /* private window: not kept */ } }
+
+  var btn = document.createElement('button');
+  btn.type = 'button'; btn.className = 'app-bar-fs app-bar-overlays'; btn.hidden = true;
+  btn.innerHTML = '<i class="bi bi-layers-half" aria-hidden="true"></i><span class="app-bar-fs-label"></span>';
+  fs.insertAdjacentElement('afterend', btn);
+  function marked() { return document.querySelector('[data-canvas-chrome]'); }
+
+  // ---- finding the panels
+  var SKIP = '.shell-bar, dialog, [role=dialog], [role=menu], [role=listbox], [role=tooltip], .dropdown-menu, .tooltip, [data-canvas-chrome-ignore], [data-cc-grip]';
+  function stagesOf(canvas) {
+    var r = canvas.getBoundingClientRect(), out = [];
+    if (r.width < 200 || r.height < 140 || canvas.closest('dialog, .shell-bar')) return out;
+    for (var a = canvas.parentElement, n = 0; a && a !== document.body && n < 3; a = a.parentElement, n++) {
+      var q = a.getBoundingClientRect();
+      if (q.width * q.height > r.width * r.height * 1.35) break;   // the stage is no bigger than its canvas (a little room for borders)
+      out.push(a);
+    }
+    return out;
+  }
+  function isPanel(el, stage, sr) {
+    if (el.nodeType !== 1 || /^(CANVAS|INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.matches(SKIP) || el.querySelector('canvas')) return false;
+    if (el.hasAttribute('data-canvas-chrome')) return true;
+    if (el.style.left || el.style.top || el.style.right || el.style.bottom) return false;   // the app puts this one by script (a cursor label, an editor)
+    var cs = getComputedStyle(el);
+    if (cs.position !== 'absolute' && cs.position !== 'fixed') return false;
+    if (cs.pointerEvents === 'none') return false;
+    if (/(^|[\s-])(tour|hint|busy|drop|splash|start|recover|toast|help|scrim|veil|modal|empty|fill)([\s-]|$)/i.test(String(el.className))) return false;   // cards and covers, not controls
+    if (cs.display === 'none') return true;   // drawn only when asked for: tagged now, so the hide switch covers it when it shows
+    var r = el.getBoundingClientRect();
+    if (r.width < 8 || r.height < 8) return false;
+    return !(r.width > sr.width * .85 && r.height > sr.height * .85);
+  }
+  function scan() {
+    var seen = new Set();
+    document.querySelectorAll('canvas').forEach(function (c) {
+      stagesOf(c).forEach(function (st) {
+        if (seen.has(st)) return; seen.add(st);
+        var sr = st.getBoundingClientRect();
+        [].forEach.call(st.children, function (el) {
+          if (!el.hasAttribute('data-canvas-chrome') && isPanel(el, st, sr)) el.setAttribute('data-canvas-chrome', 'auto');
+        });
+      });
+    });
+  }
+
+  // ---- hide / show
+  function render() {
+    body.classList.toggle('shell-overlays-off', off);
+    var next = T(off ? 'shell.overlays.show' : 'shell.overlays.hide');
+    btn.setAttribute('aria-pressed', off ? 'true' : 'false');
+    btn.setAttribute('aria-label', next);
+    btn.title = T('shell.overlays.btn.title', { next: next, key: 'Alt+Shift+O' });
+    btn.querySelector('.app-bar-fs-label').textContent = next;
+    btn.hidden = !marked();
+    if (off) hideGrip();
+  }
+  function set(v, quiet) {
+    off = !!v;
+    try { localStorage.setItem(KEY, off ? 'off' : 'on'); } catch (e) { /* private window: just not kept */ }
+    if (off) { var a = document.activeElement; if (a && a.closest && a.closest('[data-canvas-chrome]')) a.blur(); }
+    render();
+    if (!quiet && window.ccShellScreen && ccShellScreen.say) ccShellScreen.say(T(off ? 'shell.overlays.say.off' : 'shell.overlays.say.on', { key: 'Alt+Shift+O' }));
+  }
+  btn.addEventListener('click', function () { set(!off); });
+  // Capture phase, like Ctrl+Shift+F: the apps send typing to their own command lines.
+  window.addEventListener('keydown', function (e) {
+    if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyO') { e.preventDefault(); e.stopPropagation(); set(!off); }
+  }, true);
+
+  // ---- moving
+  function idOf(el) {
+    var base = el.getAttribute('data-canvas-chrome-id') || el.id;
+    if (!base) {
+      var cl = String(el.className).split(/\s+/).filter(function (c) { return c && c !== 'cc-chrome-pick'; }).slice(0, 3).join('.');
+      var d = [].find.call(el.attributes, function (a) { return /^data-/.test(a.name) && a.name !== 'data-canvas-chrome'; });
+      base = cl || (d ? d.name : el.tagName.toLowerCase());
+    }
+    var sib = [].filter.call(el.parentElement ? el.parentElement.children : [], function (o) { return o.getAttribute('data-canvas-chrome') !== null; });
+    var same = sib.filter(function (o) { return o !== el && !o.id && String(o.className).replace(/ ?cc-chrome-pick/, '') === String(el.className).replace(/ ?cc-chrome-pick/, ''); });
+    return base + (same.length ? '#' + sib.indexOf(el) : '');
+  }
+  function stageOf(el) { return el.parentElement; }
+  function put(el, x, y) { if (x || y) el.style.translate = Math.round(x) + 'px ' + Math.round(y) + 'px'; else el.style.removeProperty('translate'); }
+  // keep a panel's moved place inside its stage: x and y are the offsets from where the app's own style puts it
+  function clamp(el, x, y) {
+    var st = stageOf(el); if (!st) return [x, y];
+    var cur = el.style.translate, ox = 0, oy = 0;
+    el.style.removeProperty('translate');
+    var r = el.getBoundingClientRect(), s = st.getBoundingClientRect();
+    if (cur) el.style.translate = cur;
+    if (!r.width) return [x, y];
+    var minX = s.left - r.left, maxX = s.right - r.right, minY = s.top - r.top, maxY = s.bottom - r.bottom;
+    return [Math.min(Math.max(x, Math.min(minX, 0)), Math.max(maxX, 0)), Math.min(Math.max(y, Math.min(minY, 0)), Math.max(maxY, 0))];
+  }
+  function restoreAll() {
+    document.querySelectorAll('[data-canvas-chrome]').forEach(function (el) {
+      var p = places[idOf(el)];
+      if (!p || el.dataset.ccMoving) return;
+      var c = clamp(el, p.x, p.y); put(el, c[0], c[1]);
+    });
+  }
+
+  var grip = document.createElement('button'), gripFor = null, showT = 0, hideT = 0, dragging = null;
+  grip.type = 'button'; grip.className = 'cc-chrome-grip'; grip.hidden = true; grip.setAttribute('data-cc-grip', '');
+  grip.innerHTML = '<i class="bi bi-grip-horizontal" aria-hidden="true"></i>';
+  grip.setAttribute('aria-label', T('shell.overlays.grip')); grip.title = T('shell.overlays.grip');
+  body.appendChild(grip);
+  function placeGrip() {
+    if (!gripFor) return;
+    var r = gripFor.getBoundingClientRect(), gw = 34, gh = 14;
+    grip.style.left = Math.round(Math.max(2, Math.min(innerWidth - gw - 2, r.left + r.width / 2 - gw / 2))) + 'px';
+    grip.style.top = Math.round(Math.max(2, r.top - gh / 2)) + 'px';
+  }
+  function showGrip(el) { if (off || dragging) return; gripFor = el; grip.hidden = false; placeGrip(); }
+  function hideGrip() { clearTimeout(showT); clearTimeout(hideT); if (dragging) return; grip.hidden = true; gripFor = null; }
+  function panelAt(t) { var el = t && t.closest ? t.closest('[data-canvas-chrome]') : null; return el && !el.closest('[data-cc-grip]') ? el : null; }
+  document.addEventListener('pointerover', function (e) {
+    if (off || dragging || e.buttons) return;
+    if (e.target === grip || (e.target.closest && e.target.closest('[data-cc-grip]'))) { clearTimeout(hideT); return; }
+    var el = panelAt(e.target);
+    if (el) {
+      clearTimeout(hideT);
+      if (el === gripFor && !grip.hidden) return;
+      clearTimeout(showT);
+      showT = setTimeout(function () { showGrip(el); }, e.pointerType === 'touch' ? 0 : 300);   // the pause
+    } else {
+      clearTimeout(showT);
+      if (!grip.hidden) { clearTimeout(hideT); hideT = setTimeout(hideGrip, 350); }
+    }
+  }, true);
+  grip.addEventListener('pointerdown', function (e) {
+    if (!gripFor || e.button > 0) return;
+    e.preventDefault(); e.stopPropagation();
+    var el = gripFor, p = places[idOf(el)] || { x: 0, y: 0 };
+    dragging = { el: el, sx: e.clientX, sy: e.clientY, x0: p.x, y0: p.y, id: e.pointerId };
+    el.dataset.ccMoving = '1';
+    try { grip.setPointerCapture(e.pointerId); } catch (x) { /* an old engine: the window listeners still follow */ }
+  });
+  grip.addEventListener('pointermove', function (e) {
+    if (!dragging || e.pointerId !== dragging.id) return;
+    var c = clamp(dragging.el, dragging.x0 + e.clientX - dragging.sx, dragging.y0 + e.clientY - dragging.sy);
+    put(dragging.el, c[0], c[1]); dragging.at = c; placeGrip();
+  });
+  function endDrag(e) {
+    if (!dragging || (e && e.pointerId !== dragging.id)) return;
+    var d = dragging; dragging = null; delete d.el.dataset.ccMoving;
+    if (d.at) { if (d.at[0] || d.at[1]) places[idOf(d.el)] = { x: d.at[0], y: d.at[1] }; else delete places[idOf(d.el)]; savePlaces(); }
+    placeGrip();
+  }
+  grip.addEventListener('pointerup', endDrag); grip.addEventListener('pointercancel', endDrag);
+  grip.addEventListener('dblclick', function () { if (!gripFor) return; delete places[idOf(gripFor)]; put(gripFor, 0, 0); savePlaces(); placeGrip(); });
+  grip.addEventListener('pointerleave', function () { if (!dragging) { clearTimeout(hideT); hideT = setTimeout(hideGrip, 350); } });
+  window.addEventListener('resize', function () { restoreAll(); placeGrip(); });
+  window.addEventListener('scroll', function () { if (!grip.hidden) placeGrip(); }, true);
+
+  // ---- moving from the keyboard: Alt+Shift+M picks a panel, arrows move it (Shift = 4 times as far), Tab / Shift+Tab pick the next or previous,
+  // Home puts it back, Enter or Esc ends. The place is kept like a dragged one.
+  var pick = null;
+  function visiblePanels() { return [].filter.call(document.querySelectorAll('[data-canvas-chrome]'), function (e) { var r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; }); }
+  function say(k, v) { if (window.ccShellScreen && ccShellScreen.say) ccShellScreen.say(T(k, v)); }
+  function pickPanel(el) {
+    if (pick) pick.classList.remove('cc-chrome-pick');
+    pick = el; if (!el) return;
+    el.classList.add('cc-chrome-pick');
+    try { el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) { /* an old engine */ }
+  }
+  function moveBy(el, dx, dy) {
+    var id = idOf(el), p = places[id] || { x: 0, y: 0 }, c = clamp(el, p.x + dx, p.y + dy);
+    put(el, c[0], c[1]);
+    if (c[0] || c[1]) places[id] = { x: c[0], y: c[1] }; else delete places[id];
+    savePlaces();
+  }
+  function endPick(quiet) { pickPanel(null); if (!quiet) say('shell.overlays.move.end'); }
+  window.addEventListener('keydown', function (e) {
+    if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyM') {
+      e.preventDefault(); e.stopPropagation();
+      if (pick) { endPick(); return; }
+      if (off) { say('shell.overlays.move.off', { key: 'Alt+Shift+O' }); return; }
+      var all = visiblePanels(); if (!all.length) { say('shell.overlays.move.none'); return; }
+      pickPanel(all[0]); say('shell.overlays.move.start', { name: idOf(all[0]) });
+      return;
+    }
+    if (!pick) return;
+    if (!pick.isConnected || off) { endPick(true); return; }
+    var k = e.key, step = e.shiftKey ? 64 : 16;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (k === 'ArrowLeft') moveBy(pick, -step, 0); else if (k === 'ArrowRight') moveBy(pick, step, 0);
+    else if (k === 'ArrowUp') moveBy(pick, 0, -step); else if (k === 'ArrowDown') moveBy(pick, 0, step);
+    else if (k === 'Home') { delete places[idOf(pick)]; put(pick, 0, 0); savePlaces(); }
+    else if (k === 'Tab') {
+      var all2 = visiblePanels(), i = all2.indexOf(pick), n = all2.length;
+      if (!n) { endPick(true); return; }
+      var nx = all2[(i + (e.shiftKey ? -1 : 1) + n) % n]; pickPanel(nx); say('shell.overlays.move.start', { name: idOf(nx) });
+    }
+    else if (k === 'Escape' || k === 'Enter') endPick();
+    else return;   // any other key is the app's own
+    e.preventDefault(); e.stopPropagation();
+    placeGrip();
+  }, true);
+  grip.addEventListener('keydown', function (e) {   // the grip is a button: with the focus on it the arrows move the panel too
+    var st = e.shiftKey ? 64 : 16, m = { ArrowLeft: [-st, 0], ArrowRight: [st, 0], ArrowUp: [0, -st], ArrowDown: [0, st] }[e.key];
+    if (!m || !gripFor) return;
+    e.preventDefault(); moveBy(gripFor, m[0], m[1]); placeGrip();
+  });
+
+  // ---- keeping up with the apps (they draw many panels late)
+  var timer = 0;
+  function later() { if (timer) return; timer = setTimeout(function () { timer = 0; scan(); restoreAll(); render(); }, 400); }
+  scan(); restoreAll(); render();
+  if (typeof MutationObserver === 'function') {
+    new MutationObserver(function (list) {
+      for (var i = 0; i < list.length; i++) { var t = list[i].target; if (t && t.nodeType === 1 && !(t.closest && t.closest('[data-cc-grip]'))) { later(); return; } }
+    }).observe(body, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'class'] });
+  }
+  window.addEventListener('load', later);
+  window.ccShellOverlays = { pick: function () { return pick; }, set: function (v) { set(v, true); }, hidden: function () { return off; }, toggle: function () { set(!off); }, scan: function () { scan(); restoreAll(); render(); }, places: function () { return places; } };
+})();
+
 /* Dialogs (0.7 D7.05, session studio-07; map docs/apps/app-dialogs.md): every in-page <dialog> can be moved by its title bar,
  * and a dialog that asks for it (data-popout) opens in a window of its own in Studio, as the panels do.
  *
@@ -360,6 +619,18 @@
     var p = load()[nameOf(d)];
     if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) put(d, p.x, p.y); else centre(d);
   }
+  /** An open dialog is shown whole (owner 2026-12-17: a place kept on a big screen must not leave it off a laptop's). The kept place
+   *  is applied again first and not overwritten, so the big screen gets it back. */
+  function fit(d) {
+    if (!d.open || small.matches || d.classList.contains('shell-dw-dialog')) return;
+    restore(d);
+    if (!d.style.left) return;   // centred by its stylesheet: already on screen
+    var w = d.ownerDocument.defaultView, r = d.getBoundingClientRect();
+    d.style.left = Math.round(Math.max(0, Math.min(r.left, w.innerWidth - r.width))) + 'px';
+    d.style.top = Math.round(Math.max(0, Math.min(r.top, w.innerHeight - r.height))) + 'px';
+  }
+  window.addEventListener('resize', function () { [].forEach.call(document.querySelectorAll('dialog[open]'), function (d) { if (set.has(d)) fit(d); }); });
+  var sized = typeof ResizeObserver === 'function' ? new ResizeObserver(function (list) { list.forEach(function (e) { fit(e.target); }); }) : null;   // opening, and content filled in after it
   function say(t) { if (window.ccShellScreen && ccShellScreen.say) ccShellScreen.say(t); }
 
   function setup(d) {
@@ -417,6 +688,7 @@
     }
     d.addEventListener('close', function () { var p = popEntry(d); if (p) dock(p, false); });
     restore(d);
+    if (sized) sized.observe(d);
   }
 
   /* ---------------- Own window (Studio) ---------------- */
@@ -558,4 +830,58 @@
     }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden'] });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
+
+/* Owner 2026-11-28 ("make a modal (not js alert)"): window.ccConfirm(message, { ok, cancel, danger }) asks a yes/no question in the app's own dialog instead of the
+ * browser's confirm() box, and resolves true or false (Esc, the backdrop and Cancel = false). `ok` is the word on the button that goes ahead (the caller's own verb, such
+ * as "New" or "Delete"; default "OK"); `cancel` defaults to the shell's "Cancel". One question at a time: a second call while one is open answers false. */
+(function () {
+  'use strict';
+  var open = null;
+  window.ccConfirm = function (message, opts) {
+    opts = opts || {};
+    if (open || typeof HTMLDialogElement === 'undefined') return Promise.resolve(open ? false : !window.confirm || window.confirm(String(message)));
+    return new Promise(function (resolve) {
+      var T = function (k, d) { var v = typeof window.ccShellT === 'function' ? window.ccShellT(k) : k; return v && v !== k ? v : d; };
+      var dlg = document.createElement('dialog'), p = document.createElement('p'), row = document.createElement('div'), no = document.createElement('button'), yes = document.createElement('button');
+      dlg.className = 'cc-confirm'; dlg.setAttribute('role', 'alertdialog'); p.className = 'cc-confirm-text'; p.id = 'cc-confirm-' + Date.now(); dlg.setAttribute('aria-describedby', p.id);
+      p.textContent = String(message); row.className = 'cc-confirm-row';
+      no.type = 'button'; no.className = 'cc-confirm-btn btn-line btn-sm-cc'; no.textContent = opts.cancel || T('shell.iu.cancel', 'Cancel');
+      yes.type = 'button'; yes.className = 'cc-confirm-btn is-go btn-plot btn-sm-cc' + (opts.danger ? ' is-danger btn-danger' : ''); yes.textContent = opts.ok || 'OK';
+      row.append(no, yes); dlg.append(p, row); document.body.appendChild(dlg);
+      var back = document.activeElement, done = function (v) { if (!open) return; open = null; try { dlg.close(); } catch (e) {} dlg.remove(); try { if (back && back.focus) back.focus(); } catch (e) {} resolve(v); };
+      open = dlg;
+      no.addEventListener('click', function () { done(false); }); yes.addEventListener('click', function () { done(true); });
+      dlg.addEventListener('cancel', function (e) { e.preventDefault(); done(false); });
+      dlg.addEventListener('click', function (e) { if (e.target === dlg) done(false); });   // the backdrop
+      dlg.showModal(); yes.focus();
+    });
+  };
+})();
+
+/* Owner 2026-12-14 ("full screen, bug reporting, help, settings (far right)"): on the app bar, Report a problem, Help, Settings and Full screen
+ * are the last four buttons, whatever the shell and the apps add later (they insert in front of Settings). Report and Help are moved to sit
+ * just before Settings; Settings and Full screen keep their places. The phone bar orders itself (app-phone.js) and is left alone. */
+(function () {
+  'use strict';
+  var bar = document.querySelector('.app-bar');
+  if (!bar || typeof MutationObserver === 'undefined') return;
+  var SEL = ['.app-bar-report', '.app-bar-help', '.app-bar-settings', '.app-bar-fs'];
+  var busy = false;
+  function keep() {
+    busy = false;
+    if (document.documentElement.classList.contains('cc-phone')) return;
+    var four = [];
+    SEL.forEach(function (s) { var n = bar.querySelector(':scope > ' + s); if (n) four.push(n); });
+    if (four.length < 2) return;
+    var last = four[four.length - 1], inside = false, stray = false;
+    for (var n = four[0]; n && n !== last; n = n.nextElementSibling) {
+      if (four.indexOf(n) >= 0) { inside = true; continue; }
+      if (inside && n.tagName === 'BUTTON' && !n.hidden) { stray = true; break; }
+    }
+    if (!stray) return;
+    for (var i = 0; i < four.length - 1; i++) bar.insertBefore(four[i], last);   // in order, just before the last of the four
+  }
+  new MutationObserver(function () { if (!busy) { busy = true; (window.requestAnimationFrame || setTimeout)(keep); } }).observe(bar, { childList: true });
+  keep();
 })();

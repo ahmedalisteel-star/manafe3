@@ -7,7 +7,9 @@ Weighed from the generated members (not typed): steel 7850 kg/m³ → 76.982 kN/
     roof           purlins, ridge purlins, eave struts, sag rods, ridge ties, roof braces, flange braces and cleats on
                    the rafters — per m² of SLOPING roof (both slopes × the building length between the end frame lines)
     walls          girts, wall braces, flange braces and cleats on the columns — per m² of side wall (2 × length × eave)
-    not counted    the end walls (gable girts, wind columns, cap plates: their own load path, step 7) and opening framing
+    not counted    the end walls (gable girts and their cleats, wind columns, cap plates: their own load path, step 7) and
+                   opening framing. A gable-girt cleat (frame None) is left out whatever its host: option A's long cleats
+                   stand on the rafter (fast track F1) and must not change every frame's dead load
 """
 
 from __future__ import annotations
@@ -66,6 +68,8 @@ def secondary_kpa(out: dict) -> dict:
         by_role[r] = by_role.get(r, 0.0) + w
     for c in out.get("cleats", []):
         host = c.get("host", "")
+        if "frame" in c and c["frame"] is None:
+            continue                                                 # a gable-girt cleat: the end wall's own load path
         if not (host.startswith("rafter") or host.startswith("column")):
             continue
         w = area_mm2(c["profile"]) * c["height"] * 1e-9 * STEEL_KN_M3

@@ -112,6 +112,75 @@ export async function runMotionTests({ ok, section, M }) {
     ok(csv.charCodeAt(0) === 0xfeff && lines.length === 22 && /Slide/.test(lines[0]) && lines[1].split(',').length === lines[0].split(',').length, 'CSV: a byte-order mark, a header and 21 rows of the same width');
     const evil = MO.csv({ ...run, tracks: [{ ...run.tracks[0], name: '=cmd()' }] });
     ok(/'=cmd\(\) x/.test(evil), 'a name that starts with = is quoted so a spreadsheet does not run it');
+
+    // 0.14 MW.342: Save video — the frame plan, the stop-at-contact cut, the settings round trip
+    const MV = await import(DEV + 'motion-video.js');
+    const hinge = setup('revolute');
+    const study = MO.motionStudy(hinge.asm, hinge.builds, M, { joint: hinge.j.id, from: 0, to: 90, duration: 2, steps: 24, clearance: undefined });
+    const own = MV.framePlan(study, 0);
+    ok(own.frames.length === 25 && own.frames[0].time === 0 && near(own.frames[24].time, 2) && near(own.fps * 2, 24, 1e-9) && own.frames.every((fr, i) => fr.i === i && (i === 0 || fr.time > own.frames[i - 1].time)), 'video plan, own time: one frame per step (25), in order, from 0 to 2 s, played at steps ÷ time');
+    const f24 = MV.framePlan(study, 24);
+    ok(f24.frames.length === 49 && f24.fps === 24 && near(f24.frames[12].time, 0.5) && near(f24.frames[12].value, 22.5, 1e-9) && near(f24.frames[48].value, 90, 1e-9), 'video plan at 24 per second: 49 frames over 2 s; the value at 0.5 s is 22.5° (interpolated)');
+    const cut = { ...study, rows: study.rows.slice(0, 10) };
+    const pc = MV.framePlan(cut, 0), pf = MV.framePlan(cut, 30);
+    ok(pc.frames.length === 10 && near(pc.duration, study.rows[9].time) && near(pf.frames[pf.frames.length - 1].value, study.rows[9].value, 1e-9) && pf.frames.length === Math.round(study.rows[9].time * 30) + 1, 'a run that stopped at contact (rows cut) is planned up to the stop, in either mode');
+    ok(MV.framePlan({ rows: [] }, 0).frames.length === 0, 'no run, no frames');
+    const sset = MV.videoSettings({ format: 'gif', width: 1920, fps: 24, text: true });
+    ok(JSON.stringify(sset) === JSON.stringify(MV.videoSettings(JSON.parse(JSON.stringify(sset)))) && sset.format === 'gif' && sset.text === true, 'settings: a round trip through JSON keeps them');
+    const junk = MV.videoSettings({ format: 'exe', width: 7, fps: -1, text: 'yes' });
+    ok(junk.format === 'webm' && junk.width === 1280 && junk.fps === 0 && junk.text === false, 'settings: unknown values fall back to the defaults');
+    const saved = { ...hinge.asm, motion: { joint: hinge.j.id, key: 'angle', from: 0, to: 90, duration: 2, steps: 24, law: 'linear', clearance: true, limit: null, tracks: [], video: sset } };
+    const back = A.readAssembly(A.toJSON(saved));
+    ok(back.motion?.video?.format === 'gif' && back.motion.video.fps === 24 && back.motion.video.text === true && back.motion.video.width === 1920, 'the last Save video choices are kept with the study in the assembly file');
+    const say = (k, v) => (k.startsWith('asm.joint') ? 'Angle (°)' : JSON.stringify(v));
+    ok(/"time":"0.5"/.test(MV.overlayText(f24.frames[12], study, say)) && /"key":"Angle"/.test(MV.overlayText(f24.frames[12], study, say)), 'the corner text carries the time and the value\'s name without its unit');
+  }
+  section('MW.67 motion from a script: the tools');
+  {
+    const [T, P, FX] = await Promise.all([import(DEV + 'motion-tools.js'), import(DEV + 'part.js'), import(path.join(HERE, 'fixtures-mw67.mjs'))]);
+    const tool = Object.fromEntries(T.MOTION_TOOL_DEFS.map((d) => [d.name, d]));
+    const world = (c) => {
+      const builds = new Map(Object.entries(c.asm.parts).map(([pid, q]) => [pid, K.regenerate(q.part, M)]));
+      const commits = [];
+      return { ctx: { prefix: 'Script: ', asm: async () => c.asm, builds: () => builds, manifold: () => M, commit: (l, fn) => { commits.push(l); return fn(); } }, builds, commits };
+    };
+    const c = FX.crankAssembly(), w = world(c);
+    const list = await tool.assembly_joints.exec(w.ctx, {});
+    ok(list.total === 1 && list.joints[0].name === 'Crank pivot' && list.joints[0].values[0].key === 'angle' && list.joints[0].values[0].min === -90 && list.joints[0].values[0].max === 90, 'assembly_joints: the joint, its value and its limits');
+    const free = A.toJSON(c.asm);
+    const args = { joint: 'Crank pivot', from: 0, to: 90, duration: 3, steps: 30, law: 'ease', follow: { part: c.crank.id, point: [60, 0, 5] } };
+    const got = await tool.assembly_motion_study.exec(w.ctx, args);
+    const card = MO.motionStudy(c.asm, w.builds, M, { joint: c.joint.id, key: 'angle', from: 0, to: 90, duration: 3, steps: 30, law: 'ease', stop: false, tracks: [{ inst: c.crank.id, at: [60, 0, 5], name: 'Crank 1' }], clearance: { search: 50 } });
+    ok(got.rows.length === 31 && got.rowsTotal === 31 && near(got.rows[17].speed, card.rows[17].tracks[0].speed, 1e-5) && near(got.summary.peak.travel, card.summary.peaks[0].travel, 1e-5) && got.summary.firstClash === null && card.summary.firstClash === null, 'assembly_motion_study: the rows and peaks are the card\'s');
+    ok(A.toJSON(c.asm) === free && !w.commits.length, 'a study changes nothing in the assembly and makes no undo step');
+    const page2 = await tool.assembly_motion_study.exec(w.ctx, { ...args, offset: 28, limit: 2 });
+    ok(page2.rows.length === 2 && page2.rows[0].k === 28 && page2.nextOffset === 30, 'offset and limit page through the rows');
+    const big = await tool.assembly_motion_study.exec(w.ctx, { ...args, steps: 400 });
+    ok(big.rows.length === T.ROW_LIMIT && big.rowsTotal === 401 && JSON.stringify(big).length < 64 * 1024, 'the longest study stays under one reply\'s size', JSON.stringify(big).length);
+    const b = FX.crankAssembly([-42, -42, 5]), wb = world(b);
+    const hit = await tool.assembly_motion_study.exec(wb.ctx, { joint: b.joint.id, from: 0, to: 90, duration: 2, steps: 45 });
+    ok(hit.summary.firstClash && hit.summary.firstClash.time > 0 && hit.summary.firstClash.parts.includes('Block<1>') && hit.summary.text.includes('First clash at ' + hit.summary.firstClash.time + ' s'), 'a part in the path: the summary names the first clash time', hit.summary.text);
+    const past = await tool.assembly_joint_set.exec(w.ctx, { joint: 'Crank pivot', value: 120 }).then(() => '', (e) => e.message);
+    ok(/past the limit/.test(past) && /-90° to 90°/.test(past) && c.joint.angle === 0, 'a value past the limit is refused in words', past);
+    const none = await tool.assembly_joint_set.exec(w.ctx, { joint: 'Elbow', value: 1 }).then(() => '', (e) => e.message);
+    ok(/There is no joint "Elbow"/.test(none), 'a missing joint is refused in words', none);
+    const prev = await tool.assembly_joint_set.preview(w.ctx, { joint: c.joint.id, value: 30 });
+    ok(prev.value === 30 && c.joint.angle === 0 && !w.commits.length, 'preview changes nothing');
+    const h = new P.History();
+    w.ctx.commit = (l, fn) => { h.push(c.asm, l); return fn(); };
+    const d0 = h.undoStack.length;
+    await tool.assembly_joint_set.exec(w.ctx, { joint: c.joint.id, value: 30 });
+    await tool.assembly_joint_set.exec(w.ctx, { joint: c.joint.id, value: 60 });
+    c.asm.name = 'Renamed';   // a second chunk, changed only by the newest step
+    ok(c.joint.angle === 60, 'assembly_joint_set sets the value');
+    h.push(c.asm, 'x'); c.asm.seq += 5; h.settle(c.asm);
+    h.squash(c.asm, h.undoStack.length - d0, 'Python script');
+    ok(h.undoStack.length === d0 + 1, 'the run\'s steps are one');
+    const seq = c.asm.seq;
+    h.undo(c.asm);
+    ok(c.asm.joints[0].angle === 0 && c.asm.seq === seq - 5, 'one undo takes the whole run back', JSON.stringify([c.asm.joints[0].angle, c.asm.seq]));
+    h.redo(c.asm);
+    ok(c.asm.joints[0].angle === 60 && c.asm.seq === seq, 'redo puts the run back');
   }
 }
 

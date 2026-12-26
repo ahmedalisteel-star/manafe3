@@ -2,14 +2,14 @@
 title: Live seansda odamni kuzatish
 summary: Har bir odamning kursorini va ismini modelda koʻring, birovning koʻrinishini kuzatib boring yoki hammadan oʻzingizni kuzatishni soʻrang.
 keywords: live, kuzatish, odamlar, kursor, koʻrsatgich, ismlar, host, hammadan meni kuzatishni soʻrash, sinf, taqdim etish
-from: 3801231d
+from: b90620ba
 ---
 
-Live TeamWork seansida Manafe3 har bir odamning kursorini modelda ismi va rangi bilan chizadi hamda uning tanlagan narsasi atrofida quti chizadi. Odamlar roʻyxati ulardan birini kuzatish imkonini beradi.
+TeamWork seansida Manafe3 har bir odamning kursorini modelda ismi va rangi bilan chizadi hamda uning tanlagan narsasi atrofida quti chizadi. Odamlar roʻyxati ulardan birini kuzatish imkonini beradi.
 
 ## Nima qilasiz
 
-Koʻrinishingizni boshqa odamning koʻrinishi bilan birlashtiring va host sifatida hammadan oʻzingizning koʻrinishingizni kuzatishni soʻrang. Seansni boshlash yoki unga qoʻshilish Manafe3 Desktop da; qarang: [Live TeamWork bilan bitta konstruksiyani birgalikda koʻrib chiqish](topic:work-live).
+Koʻrinishingizni boshqa odamning koʻrinishi bilan birlashtiring va host sifatida hammadan oʻzingizning koʻrinishingizni kuzatishni soʻrang. Seansni boshlash yoki unga qoʻshilish Manafe3 Desktop da; qarang: [TeamWork bilan bitta konstruksiyani birgalikda koʻrib chiqish](topic:work-live).
 
 ## Qadamlar
 

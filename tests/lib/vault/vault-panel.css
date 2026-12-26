@@ -2,13 +2,8 @@
 /* The Documents panel (0.8 SU.1058; lib/vault/vault-panel.js, the same in every app). Tokens only; sizes in rem, pens for lines.
    Self-contained: it does not rely on any app's button or input classes. Canonical in lib/vault; written to dev/vault/ by tools/vault/sync.mjs. */
 .cc-vaultpanel { position: fixed; inset: 0; margin: auto; z-index: 6; width: min(48rem, calc(100vw - 2rem)); max-width: none; height: fit-content; max-height: min(85vh, 60rem); overflow: auto;
-  background: var(--sheet); color: var(--ink); border: var(--pen-2) solid var(--ink); border-radius: var(--radius); padding: 1rem 1.25rem 1.25rem; box-shadow: 0 1rem 3rem rgb(0 0 0 / .35); }
-.cc-vaultpanel::backdrop { background: rgb(0 0 0 / .45); }
+  padding: 0; }
 .cc-vaultpanel[hidden] { display: none; }
-.cc-vault-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
-.cc-vault-h { margin: 0; font-size: 1.25rem; font-weight: 700; }
-.cc-vault-x { background: none; border: 0; color: inherit; cursor: pointer; padding: .25rem; line-height: 1; }
-.cc-vault-x:focus-visible, .cc-vbtn:focus-visible, .cc-vlink:focus-visible { outline: var(--pen-2) solid var(--action); outline-offset: 1px; }
 .cc-vault-body .cc-note { font-size: .875rem; margin: .4rem 0; }
 .cc-vault-error { color: var(--layer-red); }
 .cc-vault-list, .cc-vault-events, .cc-vault-untracked ul { list-style: none; margin: .4rem 0 0; padding: 0; }
@@ -32,15 +27,40 @@
 .cc-vault-prompt .cc-vinput { min-width: 12rem; }
 .cc-vault-untracked { margin-top: .5rem; font-size: .8125rem; }
 .cc-vault-untracked li { padding: .15rem 0; }
-html.cc-phone .cc-vaultpanel { width: calc(100vw - 1rem); margin: auto .5rem .5rem; max-height: 85vh; padding: .75rem; }
-.cc-vbtn { padding: .2rem .55rem; font: inherit; font-size: .8125rem; line-height: 1.3; color: var(--ink); background: transparent; border: var(--pen-1) solid var(--line); border-radius: var(--radius); cursor: pointer; }
-.cc-vbtn:hover:not(:disabled) { background: var(--sheet-2); border-color: var(--ink); }
-.cc-vbtn.is-primary { background: var(--action); color: var(--on-action); border-color: var(--action); }
-.cc-vbtn:disabled { opacity: .55; cursor: default; }
-.cc-vlink { background: none; border: 0; padding: 0; margin-left: .25rem; font: inherit; font-size: .8125rem; color: var(--action); text-decoration: underline; cursor: pointer; }
-.cc-vinput, .cc-vselect, .cc-vault-settings textarea { font: inherit; font-size: .8125rem; color: var(--ink); background: var(--sheet); border: var(--pen-1) solid var(--line); border-radius: var(--radius); padding: .2rem .4rem; }
+html.cc-phone .cc-vaultpanel { width: calc(100vw - 1rem); margin: auto .5rem .5rem; max-height: 85vh; }
+.cc-vlink { margin-left: .25rem; }
 .cc-vault-settings label { display: block; margin: .35rem 0 0; font-size: .8125rem; }
 .cc-vault-settings label.cc-vault-check { display: flex; gap: .4rem; align-items: center; }
 .cc-vault-settings textarea, .cc-vault-settings input[type=text], .cc-vault-settings input[type=number] { display: block; width: 100%; box-sizing: border-box; margin-top: .15rem; }
 .cc-vaultpanel .cc-note { color: var(--ink-2); }
 .cc-vault-compare .cc-hist-items { list-style: none; margin: .3rem 0; padding: 0; }
+.cc-vault-part { display: contents; }
+.cc-vault-find { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .25rem .5rem; margin-top: .5rem; }
+.cc-vault-find[hidden] { display: none; }
+.cc-vault-find label { flex: 1 1 14rem; min-width: 0; font-size: .8125rem; }
+.cc-vault-find input { display: block; width: 100%; box-sizing: border-box; margin-top: .15rem; }
+.cc-vault-in { overflow-wrap: anywhere; }
+.cc-vault-find label.cc-vault-showarc { display: flex; flex: 1 0 100%; align-items: center; gap: .4rem; }
+.cc-vault-find label.cc-vault-showarc[hidden] { display: none; }
+.cc-vault-find label.cc-vault-showarc input { display: inline; width: auto; margin: 0; }
+.cc-vault-row.is-archived .cc-vault-name, .cc-vault-row.is-archived .cc-vault-chip { color: var(--ink-2); }
+.cc-vault-arc { flex-basis: 100%; overflow-wrap: anywhere; }
+/* back up and restore (MW.776) */
+.cc-vault-backup { margin-top: .5rem; }
+.cc-vault-restore { margin: .5rem 0; padding: .4rem .5rem; border: var(--pen-1) solid var(--line); }
+.cc-vault-restore .cc-vault-h { font-size: .875rem; margin: 0; overflow-wrap: anywhere; }
+.cc-vault-sub { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; font-size: .8125rem; }
+.cc-vault-restore-list { max-height: 14rem; overflow: auto; }
+/* tick several and move them (MW.814) */
+.cc-vault-tick { flex: 0 0 auto; margin: 0; }
+.cc-vault-folderhead { padding: .6rem 0 .2rem; border-top: var(--pen-1) solid var(--line); font-size: .8125rem; font-weight: 700; overflow-wrap: anywhere; }
+.cc-vault-sel { position: sticky; bottom: 0; z-index: 1; margin-top: .5rem; padding: .4rem 0; background: var(--sheet); border-top: var(--pen-2) solid var(--line); font-size: .8125rem; }
+.cc-vault-sel[hidden] { display: none; }
+.cc-vault-selrow, .cc-vault-moveform { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.cc-vault-moveform { margin-top: .4rem; }
+.cc-vault-moveform label { display: flex; align-items: center; gap: .3rem; }
+.cc-vault-moveform label[hidden] { display: none; }
+.cc-vault-copyform p { flex-basis: 100%; margin: 0; overflow-wrap: anywhere; }
+.cc-vault-report { max-height: 14rem; overflow: auto; overflow-wrap: anywhere; }
+.cc-vault-report ul { list-style: none; margin: 0 0 .3rem; padding: 0; }
+.cc-vault-sel progress { width: 100%; }

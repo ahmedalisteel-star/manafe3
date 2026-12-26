@@ -22,6 +22,7 @@
  *   closestParam(c, p, { u0 }) → { u, point, d } · arcLength(c, a, b) · paramAtLength(c, s) · bbox(c) → { min, max }
  *   tessellate(c, { tol = 0.01, maxSegs = 4096 }) → { points, params } (chord deviation ≤ tol, checked at three points a segment)
  *   line(a, b) · polyline(pts) · arc(center, xAxis, yAxis, r, a0, a1) · circle(center, normal, r) · join(curves, tol) → curve
+ *   arcOnCircle({ c, n, r }, a, at, b, closed) → the exact arc of a circular edge · chain(curves, tol) → [{ curve, members }]
  *   endsOf(c) → { start, end } · sameCurve(a, b, tol, samples) → boolean (sampled distance)
  */
 import { findSpan, basisFuns, dersBasisFuns, multiplicity, distinctKnots, knotProblem, binomial } from './basis.js';
@@ -338,14 +339,77 @@ export function transform(c, m) {
 
 export const endsOf = (c) => ({ start: point(c, domain(c)[0]), end: point(c, domain(c)[1]) });
 
+/**
+ * MW.259: the exact arc of a model edge that lies on a circle { c, n, r }: from `a` to `b` through `at` (closed: the whole circle,
+ * started at `a`). The points only fix the plane's start and which way round; the curve's centre and radius are the circle's own.
+ */
+export function arcOnCircle({ c, n, r }, a, at, b, closed = false) {
+  const N = V.norm(n);
+  const flat = (p) => { const v = V.sub(p, c); return V.sub(v, V.mul(N, V.dot(v, N))); };
+  const va = flat(a);
+  if (!(r > 0) || !(V.len(va) > 1e-9 * r)) fail('nurbs.err.arc');
+  const X = V.norm(va);
+  let Y = V.cross(N, X);
+  if (closed) return arc(c, X, Y, r, 0, 2 * Math.PI);
+  const angle = (p) => { const v = flat(p); const t = Math.atan2(V.dot(v, Y), V.dot(v, X)); return t < 0 ? t + 2 * Math.PI : t; };
+  if (angle(at) > angle(b)) Y = V.mul(Y, -1);
+  return arc(c, X, Y, r, 0, angle(b));
+}
+
+/**
+ * MW.259: join whatever meets end to end, in any order and either way round. → [{ curve, members: [index] }], one for each run
+ * (a closed run is closed); a curve that touches nothing comes back as it is.
+ */
+export function chain(curves, tol = 1e-6) {
+  const ends = curves.map(endsOf), used = new Array(curves.length).fill(false), out = [];
+  const closedAt = (a, b) => V.dist(a, b) <= tol;
+  for (let first = 0; first < curves.length; first++) {
+    if (used[first]) continue;
+    used[first] = true;
+    const run = [{ i: first, flip: false }];
+    let head = ends[first].start, tail = ends[first].end;
+    for (const side of ['tail', 'head']) {
+      while (!(closedAt(head, tail) && (run.length > 1 || side === 'tail'))) {
+        const p = side === 'tail' ? tail : head;
+        let hit = null;
+        for (let i = 0; i < curves.length && !hit; i++) {
+          if (used[i] || closedAt(ends[i].start, ends[i].end)) continue;
+          if (V.dist(p, ends[i].start) <= tol) hit = { i, at: 'start' };
+          else if (V.dist(p, ends[i].end) <= tol) hit = { i, at: 'end' };
+        }
+        if (!hit) break;
+        used[hit.i] = true;
+        const far = ends[hit.i][hit.at === 'start' ? 'end' : 'start'];
+        if (side === 'tail') { run.push({ i: hit.i, flip: hit.at === 'end' }); tail = far; } else { run.unshift({ i: hit.i, flip: hit.at === 'start' }); head = far; }
+      }
+    }
+    const list = run.map(({ i, flip }) => (flip ? reverse(curves[i]) : curves[i]));
+    out.push({ curve: list.length > 1 ? join(list, tol) : list[0], members: run.map((x) => x.i) });
+  }
+  return out;
+}
+
 // ------------------------------------------------------------------------------------------------ measures
 
+const KNOT_PTS = new WeakMap();
 export function closestParam(c, p, { u0 = null } = {}) {
   const [a, b] = domain(c);
   let best = u0, bd = u0 == null ? Infinity : V.dist(point(c, u0), p);
   if (u0 == null) {
     const ks = distinctKnots(c.knots), per = 4 * c.deg + 4;
+    // 0.12 phase 3: a curve of many spans (a marched edge has a thousand) keeps its points at the knots; only the spans beside the
+    // three knots nearest p are sampled (the same samples as below, far fewer of them)
+    let spans = null;
+    if (ks.length > 65) {
+      let tab = KNOT_PTS.get(c);
+      if (!tab) { tab = ks.map((k) => point(c, k.u)); KNOT_PTS.set(c, tab); }
+      const near = [];
+      for (let s = 0; s < tab.length; s++) { const d = V.dist(tab[s], p); if (near.length < 3 || d < near[near.length - 1][0]) { near.push([d, s]); near.sort((x, y) => x[0] - y[0]); if (near.length > 3) near.pop(); } }
+      spans = new Set();
+      for (const [, s] of near) for (const j of [s - 2, s - 1, s, s + 1]) if (j >= 0 && j + 1 < ks.length) spans.add(j);
+    }
     for (let s = 0; s + 1 < ks.length; s++) for (let i = 0; i <= per; i++) {
+      if (spans && !spans.has(s)) break;
       const u = ks[s].u + (ks[s + 1].u - ks[s].u) * i / per, d = V.dist(point(c, u), p);
       if (d < bd) { bd = d; best = u; }
     }
@@ -480,6 +544,98 @@ export function circle(center, normal, r) {
   const n = V.norm(normal), x = V.perp(n), y = V.cross(n, x);
   return arc(center, x, y, r, 0, 2 * Math.PI);
 }
+
+/**
+ * MW.1089: the circular arc through three points a, m, b (anywhere in space), in the order given: it starts at a, passes m, ends at b.
+ * `whole` makes the full circle through the three, started at a. Refused (nurbs.err.arc3_line) when two points coincide or the three
+ * lie on one line (the triangle's area against its longest side squared, never a fixed size).
+ * → { curve, center, normal, radius, angle (radians, 0 to 2π), length, whole }
+ */
+export function arc3(a, m, b, whole = false) {
+  const A = [a[0], a[1], a[2] || 0], M = [m[0], m[1], m[2] || 0], B = [b[0], b[1], b[2] || 0];
+  const ab = V.sub(B, A), am = V.sub(M, A), n0 = V.cross(am, ab);
+  const longest = Math.max(V.dist(A, M), V.dist(M, B), V.dist(A, B));
+  const area2 = V.len(n0);   // twice the triangle's area
+  if (!(longest > 0) || !(area2 > 1e-9 * longest * longest) || V.dist(A, M) <= 1e-12 * longest || V.dist(M, B) <= 1e-12 * longest || V.dist(A, B) <= 1e-12 * longest) fail('nurbs.err.arc3_line');
+  // the center, from the two edges out of a (the circumcenter of a triangle)
+  const d1 = am, d2 = ab, n2 = V.dot(n0, n0);
+  const c = V.add(A, V.mul(V.add(V.mul(V.cross(n0, d1), -V.dot(d2, d2)), V.mul(V.cross(n0, d2), V.dot(d1, d1))), -1 / (2 * n2)));
+  const center = c;
+  const r = V.dist(center, A);
+  const X = V.norm(V.sub(A, center));
+  let normal = V.norm(n0);   // a → m → b turns counter-clockwise about this
+  const Y = V.cross(normal, X);
+  // the angles of m and b round the normal, from a: m comes first by construction (positive turn)
+  const ang = (p) => { const q = V.sub(p, center); let t = Math.atan2(V.dot(q, Y), V.dot(q, X)); if (t < 0) t += 2 * Math.PI; return t; };
+  const tm = ang(M);
+  let tb = ang(B);
+  if (tb < tm) { normal = V.mul(normal, -1); }   // not reached for a counter-clockwise a, m, b; kept as a guard
+  const angle = whole ? 2 * Math.PI : tb;
+  const curve = arc(center, X, Y, r, 0, angle);
+  return { curve, center, normal, radius: r, angle, length: r * angle, whole: !!whole };
+}
+
+/**
+ * 0.15 MW.739: a path through points with straight runs and exact tangent arcs of `radius` at the corners (0 = sharp corners). A path
+ * whose last point is the first one again is closed, and that corner is rounded too. Refused, naming the corner (the number of its
+ * point, from 1), when the arcs of a corner do not fit on a neighbouring straight. → { curve, lines, arcs: [radius as measured], length, closed }
+ */
+export function path(points, radius = 0) {
+  const P = [];
+  const no = [];   // the point's number as the person gave it, for the messages
+  (points || []).forEach((q, i) => {
+    const p = [q[0], q[1], q.length > 2 ? q[2] : 0];
+    if (!P.length || V.dist(P[P.length - 1], p) > 1e-9) { P.push(p); no.push(i + 1); }
+  });
+  if (P.length < 2) fail('nurbs.err.cv_count', { min: 2 });
+  if (!(radius >= 0) || !Number.isFinite(radius)) fail('nurbs.err.path_radius', { r: radius });
+  const closed = P.length > 3 && V.dist(P[0], P[P.length - 1]) <= 1e-9;
+  if (closed) { P.pop(); no.pop(); }
+  const n = P.length, segs = closed ? n : n - 1;
+  const dir = [], len = [];
+  for (let k = 0; k < segs; k++) { const d = V.sub(P[(k + 1) % n], P[k]); len.push(V.len(d)); dir.push(V.mul(d, 1 / len[k])); }
+  // what each corner needs from the straights beside it: radius × tan(turn / 2)
+  const turn = new Array(n).fill(0), half = new Array(n).fill(0);
+  for (let i = 0; i < n; i++) {
+    if (!closed && (i === 0 || i === n - 1)) continue;
+    const a = dir[(i + segs - 1) % segs], b = dir[i % segs];
+    const th = Math.atan2(V.len(V.cross(a, b)), V.dot(a, b));
+    if (th <= 1e-9 || !(radius > 0)) continue;
+    if (Math.PI - th <= 1e-7) fail('nurbs.err.path_back', { n: no[i], at: at3(P[i]) });
+    turn[i] = th; half[i] = Math.tan(th / 2);
+  }
+  if (radius > 0) {
+    let worst = null, max = Infinity;
+    for (let k = 0; k < segs; k++) {
+      const i = k, j = (k + 1) % n, sum = half[i] + half[j];
+      if (!(sum > 0)) continue;
+      const fits = len[k] / sum;
+      max = Math.min(max, fits);
+      if (radius > fits * (1 + 1e-12) && !worst) { const c = half[i] >= half[j] ? i : j; worst = { corner: c, other: c === i ? j : i, len: len[k] }; }
+    }
+    if (worst) fail('nurbs.err.path_fit', { r: radius, n: no[worst.corner], at: at3(P[worst.corner]), m: no[worst.other], len: round6(worst.len), max: Math.floor(max * 1000 + 1e-6) / 1000 });
+  }
+  // the arc of each rounded corner
+  const arcs = P.map((p, i) => {
+    if (!turn[i]) return null;
+    const a = dir[(i + segs - 1) % segs], b = dir[i % segs], T = radius * half[i];
+    const start = V.sub(p, V.mul(a, T)), end = V.add(p, V.mul(b, T));
+    const normal = V.norm(V.cross(a, b)), center = V.add(start, V.mul(V.norm(V.cross(normal, a)), radius));
+    return { start, end, curve: arc(center, V.sub(start, center), a, radius, 0, turn[i]) };
+  });
+  const pieces = [];
+  let lines = 0;
+  for (let k = 0; k < segs; k++) {
+    const j = (k + 1) % n, from = arcs[k] ? arcs[k].end : P[k], to = arcs[j] ? arcs[j].start : P[j];
+    if (V.dist(from, to) > 1e-9) { pieces.push(line(from, to)); lines++; }
+    if (arcs[j]) pieces.push(arcs[j].curve);
+  }
+  const curve = join(pieces, 1e-6);
+  const radii = arcs.filter(Boolean).map(({ curve: c }) => { const [u0, u1] = domain(c); return 1 / curvature(c, (u0 + u1) / 2); });
+  return { curve, lines, arcs: radii, length: arcLength(curve), closed };
+}
+const round6 = (x) => Math.round(x * 1e6) / 1e6;
+const at3 = (p) => p.map((v) => Math.round(v * 1000) / 1000).join(', ');
 
 /** Join curves end to start (each next one turned round when its far end is the near one) into one curve, C0 at the joints. */
 export function join(curves, tol = 1e-6) {

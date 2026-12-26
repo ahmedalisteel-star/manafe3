@@ -1,17 +1,20 @@
 ---
 title: Export IFC for coordination
-summary: Write an IFC4 file of the whole model, steel, bolts, footings and rebar, to share with architects, engineers and other software.
+summary: Write an IFC 4.3 or IFC4 file of the whole model, steel, bolts, footings and rebar, to share with architects, engineers and other software.
 section: tasks
 order: 130
-keywords: ifc, ifc4, ifc2x3, bim, export, import, import ifc, holes, bolts, loose bolts, openings, fasteners, coordination, model exchange, step, openbim, clash, viewer
+keywords: ifc round trip, round trip, kept, left out, built-up beam, weld size, ifc, ifc4, ifc 4.3, ifc4x3, ifc version, ifc2x3, bim, export, import, import ifc, holes, bolts, loose bolts, openings, fasteners, coordination, model exchange, step, openbim, clash, viewer
 ---
 
-The IFC export writes the whole model as one IFC4 file that BIM software and IFC viewers can open.
+The IFC export writes the whole model as one IFC file, IFC 4.3 or IFC4, that BIM software and IFC viewers can open.
 
 ## Export
 
 1. Choose {{ui:IFC}} in the {{ui:Output}} group.
-2. The browser downloads `<name>.ifc`. The status bar says what went in, for example "IFC4 exported: 25 parts, 88 fasteners, 7 footings, 132 bars."
+2. Pick the {{ui:IFC version}}: {{ui:IFC 4.3 (ADD2)}} or {{ui:IFC4 (ADD2 TC1)}}. The last one you picked is highlighted.
+3. The browser downloads `<name>.ifc`. For IFC4 the status bar says what went in, for example "IFC4 exported: 25 parts, 88 fasteners, 7 footings, 132 bars."
+
+IFC 4.3 is written as IFC4 first, then moved to 4.3 with every value checked against the 4.3 schema. Nothing is left out without a note: when the move has anything to say, the status bar shows how many notes there are and the first few.
 
 If the model has no parts, footings or bars, the status bar says "Nothing to export yet."
 
@@ -45,7 +48,7 @@ Manafe3's IFC files are read back by an independent IFC reader in its test suite
 
 ## Not yet
 
-- Bringing connections, footings and rebar in from an IFC file. {{ui:Import IFC}} brings in beams, columns, members, plates, grids, levels, holes, copes and bolts, and lists what it left out.
+- Bringing connections and footings back from an IFC file (see What an IFC round trip keeps and what it leaves out, below). {{ui:Import IFC}} brings in beams, columns, members, plates, grids, levels, holes, copes and bolts, and lists what it left out.
 - Analytical or structural-analysis data.
 - Anything other than the IFC4 reference view.
 
@@ -55,7 +58,34 @@ Manafe3's IFC files are read back by an independent IFC reader in its test suite
 
 - **Beams, columns, members (braces) and plates** whose body is one extruded profile Manafe3 knows, matched to the catalog or kept as a custom profile; **grids** and **levels** from the file's grid and storeys.
 - **Holes:** every round opening (IfcOpeningElement voiding a part that came in) square to one of the part's faces: an I-shape's or channel's web or flanges, a tube's walls, a plate, an angle's legs. A hole through both walls of a tube comes in once.
+- **Plates of any outline:** straight edges, arcs, circles and voids, in any placement; see [Plates of any shape](topic:shaped-plates).
+- **Assemblies:** the parts of an IfcElementAssembly stay together, led by the heaviest.
 - **Copes:** a rectangular opening that takes the full width of an I-shape or channel from one end, down from the top or up from the bottom.
 - **Bolts:** every IfcMechanicalFastener or IfcFastener, with its diameter, length, grade and kind (bolt or anchor rod), as a **loose bolt**. Loose bolts show in the view, the bill of materials and the IFC export, and stay where they are when you move members. The {{ui:Properties}} panel, with nothing selected, counts them and has {{ui:Remove loose bolts}} for when you add connections instead.
 
 The report lists everything else by class with the reason it was left out: walls and slabs, footings and bars, slotted holes, holes in round tubes, connections (an IFC file carries their plates and bolts, not the rule that made them).
+
+## What an IFC round trip keeps and what it leaves out
+
+A round trip is {{ui:IFC}} in the {{ui:Output}} group, then {{ui:Import IFC}} on that file. Each line below is checked by the test suite on a real export and import.
+
+**Kept**
+
+- Every part: members and plates (plates of any outline), their profiles, levels and grids.
+- Round holes and rectangular copes at the end of an I-shape.
+- Bolts, as loose bolts with their diameter, length and grade.
+- Assemblies: the parts stay together, with the same assembly marks.
+- A built-up (tapered welded) beam comes back as **one controlled member**: the web depth at the start and at the end, the flange width and thickness and the web thickness are in the file, so {{ui:Properties}} offers the beam's controls again and changing an end depth rebuilds all three plates. See [Tapered welded beam](topic:tapered-beam).
+- The weld size (for example 6 mm) of a plate welded to a member, and its kind and length: the file carries all three as the "Manafe3" property set on each plate (and the sizes on the beam's assembly), where other software can read them. On import Manafe3 reads the size and works the length out again from the plates.
+
+**Left out on purpose**
+
+- Connections as connections. An IFC file holds a connection's plates and bolts, not the rule that made them, so the plates come back as plain plates and the bolts as loose bolts. Change the connection before you export, or add a new one after the import.
+- The welds on connection plates. They belong to the connection, so they are not in the file.
+- Footings. They are listed in the import report and not brought in.
+
+**Files from other programs**
+
+A file made by other software has no Manafe3 properties. Plates that were grouped as an assembly come in as separate plates welded to the heaviest one, and the import report says that the weld sizes and the beam's controls are not restored. Set them again on the web plate.
+
+Older files made by this app import as before. Exporting the same model twice still gives the same ids.

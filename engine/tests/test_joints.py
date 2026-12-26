@@ -14,7 +14,8 @@ Building 1 (24 m span, 4 bays of 6 m, eave 6 m, slope 1:10, main frames at both 
     1 250 → 10 spaces); on each rafter the 9 purlins + ridge purlin = 10 → 5 × 2 × 10 = 100 on rafters; on each column
     the eave strut + 4 girts (1 250 … 5 000) = 5 → 5 × 2 × 5 = 50 on columns; gable girts per end wall: each wind column
     4 rows below the eave + the 6 250 row (roof at the column ≥ 6 600 ≥ 6 250 + 300) = 15, each corner (main) column
-    4 rows = 8 → 23 per wall, 46 → 196 cleats; hosts: columns 50 + 16 = 66, rafters 100, wind columns 30
+    4 rows = 8 → 23 per wall, 46 → 196 cleats; hosts = host_id (fast track F1, test_cleat_hosts.py): columns 50 − 10 eave-strut
+    cleats = 40, rafters 100 + 4 long cleats = 104, wind columns 30 − 4 = 26; 26 have none (the 10 + 16 corner cleats)
     total 35 + 12 + 48 + 196 = 291
 End-rafter first wall: 4 frame lines (28 frame joints), wind columns 5 + 3 = 8 (16 joints), end rafter ridge 1 and one
     splice per end-rafter half (2), brace ends 48 + 2 end-wall diagonals × 2 = 52 → 28 + 16 + 3 + 52 + 196 = 295
@@ -82,10 +83,10 @@ def test_joint_counts_of_building_1_by_hand(b1):
     def host_roles(t):
         return Counter(mem[m["id"]]["role"] for j in js if j["type"] == t for m in j["members"]
                        if mem.get(m["id"], {}).get("role") in ("column", "rafter", "wind_column", "end_rafter"))
-    assert host_roles("cleat") == {"column": 66, "rafter": 100, "wind_column": 30}
+    assert host_roles("cleat") == {"column": 40, "rafter": 104, "wind_column": 26}
     assert host_roles("brace_end") == {"rafter": 32, "column": 16}
     # every cleat holds at least one secondary piece (two at a lap / a butt joint of eave struts)
-    assert all(len(j["members"]) >= 2 for j in js if j["type"] == "cleat")
+    assert all(sum("distance" not in m for m in j["members"]) >= 1 for j in js if j["type"] == "cleat")
     # frame joints: the members at the joint, their sections; the knee joins column top and rafter start
     k = next(j for j in js if j["id"] == "F3-KA")
     assert [m["id"] for m in k["members"]] == ["F3-CA", "F3-RA"] and k["members"][1]["station"] == 0.0
