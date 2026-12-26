@@ -7,6 +7,7 @@
  *  1. finders: each fault made here is found, and a sound neighbour is not (negative controls)
  *  2. applyCompletion: joint, bolt row and brace moved by the hand-worked amounts; welds; one undo step; no second run
  *  3. proposals stay out of the model until a named engineer approves them; then the parts are in, with no clash
+ *  3b. a bracing plate over an anchor rod is found, moved up only as a proposal, and clear after approval; one 90 higher is left alone (negative control)
  *  4. sheets say what was assumed; the same building without completion has none of it (negative control)
  *  5. save and open keep it; a spoiled record is cleaned
  */
@@ -118,6 +119,55 @@ r.change('Approve', (tx) => C.approveProposal(tx, 'P1', { by: 'Eng. Test', date:
   ok(plates === 4 && st.length === 4 && st.every((q) => q.plies.length === 2) && F.freeEnds(r.state, b).length === 0, '3: approved: one end plate, one gusset, two bolts, each in two holes', [plates, st.map((q) => q.plies.length)]);
   ok(b.problems.length === 0 && clashCheck(r.state, b, { tol: 1 }).clashes.length === 0 && F.hardwareClashes(r.state, b, st).length === 0, '3: and nothing clashes', [b.problems, clashCheck(r.state, b, { tol: 1 }).clashes]);
   ok(refuses(() => r.change('a', (tx) => C.approveProposal(tx, 'P1', { by: 'Eng. Test' }))), '3: not twice'); }
+
+// ---- 3b. a bracing plate over an anchor rod ----
+/** Two columns 3000 apart, a rod between them at 45 degrees on gussets; its lower end starts `rise` above the base plate. */
+function bay(rise) {
+  const q = new Model(), I = {};
+  q.change('make', (tx) => {
+    const col = (x) => tx.addMember({ type: 'column', profile: 'BU', material: G, start: [x, 140, 0], end: [x, 140, 5000], rotation: 90, position: 'middle', name: 'Column', bu: { fileSizes: true, segments: [{ length: 5000, hwStart: 260, hwEnd: 260, tw: 6, top: { b: 200, t: 10 }, bot: { b: 200, t: 10 }, grade: G }] } });
+    I.c1 = col(0); I.c2 = col(3000);
+    const put = (name, host, loops3, normal, holes, thickness = 10) => { const p = plateFromWorld({ loops3: [loops3], normal, thickness, holes }); const k = tx.addMember({ type: 'plate', profile: `PL${thickness}x${p.w}`, material: G, start: p.start, end: p.end, rotation: p.rotation, position: 'middle', name, m3ifc: true, ...(host === I.bar ? {} : { m3weldTo: host }), ...(p.outline ? { outline: p.outline } : {}), m3fwelds: [{ s: 6, b: true, n: 'x' }] }); for (const h of p.holes) tx.addHole(k, h); if (host === I.bar) tx.setAttach([k], host, 0); return k; };
+    const c = Math.SQRT1_2, z0 = rise + 45, at = (t, w, y) => [3 + (t - w) * c, y, z0 + (t + w) * c], T = 2994 * Math.SQRT2;   // along the bar from the first web, across it, and the face
+    const strip = (a, b, y) => [at(a, -32, y), at(b, -32, y), at(b, 32, y), at(a, 32, y)];
+    // gussets cut upright to the webs, tongues beside them
+    I.g1 = put('GUSSET PLATE', I.c1, [at(-32, -32, 0), at(150, -32, 0), at(150, 32, 0), at(32, 32, 0)], [0, 1, 0], [{ at: at(60, 0, 0), d: 18 }, { at: at(110, 0, 0), d: 18 }]);
+    I.g2 = put('GUSSET PLATE', I.c2, [at(T - 150, -32, 0), at(T - 32, -32, 0), at(T + 32, 32, 0), at(T - 150, 32, 0)], [0, 1, 0], [{ at: at(T - 60, 0, 0), d: 18 }, { at: at(T - 110, 0, 0), d: 18 }]);
+    I.bar = tx.addMember({ type: 'brace', profile: 'RD20', material: 'ASTM A36M', start: at(170, 0, 10), end: at(T - 170, 0, 10), rotation: 0, position: 'middle', name: 'Bracing' });
+    put('TONGUE PLATE', I.bar, strip(36, 169.9, 10), [0, 1, 0], [{ at: at(60, 0, 10), d: 18 }, { at: at(110, 0, 10), d: 18 }]);
+    put('TONGUE PLATE', I.bar, strip(T - 169.9, T - 36, 10), [0, 1, 0], [{ at: at(T - 60, 0, 10), d: 18 }, { at: at(T - 110, 0, 10), d: 18 }]);
+    for (const t of [60, 110, T - 60, T - 110]) tx.addBolt({ d: 16, length: 50, kind: 'BOLT', head: at(t, 0, -5), axis: [0, 1, 0], joint: 'WB', ...A325 });
+    const rods = [[50, 0], [-50, 0]];
+    I.base = put('BASE PLATE', I.c1, [[-150, -200, -12.5], [150, -200, -12.5], [150, 200, -12.5], [-150, 200, -12.5]], [0, 0, 1], rods.map(([x, y]) => ({ at: [x, y, -12.5], d: 30 })), 25);
+    for (const [x, y] of rods) tx.addBolt({ d: 24, length: 600, kind: 'ANCHORBOLT', head: [x, y, 40], axis: [0, 0, -1], joint: 'B1', grade: 'F1554 Gr36' });
+  });
+  return { q, I };
+}
+const seen = (q) => { const b = build(q.state), st = F.stacks(q.state, b); return { b, st, rods: F.rodClashes(q.state, b, st), clashes: clashCheck(q.state, b, { tol: 1 }).clashes, hw: F.hardwareClashes(q.state, b, st) }; };
+{ const { q, I } = bay(0), L = seen(q);
+  ok(L.b.problems.length === 0 && L.clashes.length === 0 && L.hw.length === 0 && L.st.every((x) => x.plies.length === (x.bolt.kind === 'BOLT' ? 2 : 1)), '3b: nothing else is wrong with the model', [L.b.problems, L.clashes.length, L.hw.length, L.st.map((x) => x.plies.length)]);
+  ok(L.rods.length === 1 && L.rods[0].bolt.head[0] === 50 && [I.g1, I.bar].includes(L.b.byId.get(L.rods[0].part.attachTo)?.member === I.bar ? I.bar : L.rods[0].part.member), '3b: the rod under the plate is found, the one on the other side is not', L.rods.map((x) => [x.bolt.head, x.part.name, x.free]));
+  const askL = C.completeFacts(q.state, L.b), row = askL.body.rod_lifts[0];
+  ok(askL.body.rod_lifts.length === 1 && row.key === I.bar + ':start' && row.lift > 0 && row.lift <= 150 && row.d === 20 && row.leg === 6 && row.bf === 200 && row.tf === 10, '3b: the rise is found on the model', row);
+  const parts0 = L.b.parts.length, had = JSON.stringify(q.state.members);
+  q.change('Complete', (tx) => C.applyCompletion(tx, askL, { rod_lifts: [{ key: row.key, status: 'PROPOSAL', T: 70.7, H: 50, V: 50, M: 1, rows: [['column', 'AISC 360-16 F6.1', 0.03, '']] }] }));
+  const p = q.state.m3complete.proposals.find((x) => x.kind === 'rod_lift');
+  ok(p && !p.approved && JSON.stringify(q.state.members) === had && seen(q).rods.length === 1, '3b: a proposal moves nothing');
+  ok(C.fixLines(q.state, [I.c1]).some((l) => /^STOP: .*anchor rods/.test(l)) && C.fixLines(q.state, [I.bar]).some((l) => /^WAIT: do not cut/.test(l)) && C.fixLines(q.state, [I.c2]).some((l) => /^WAIT: do not weld the upper/.test(l)), '3b: the shop is told to stop at the column and to wait with the bar', C.fixLines(q.state, [I.c1, I.c2, I.bar]));
+  const sh = set(q).sheets.find((x) => x.id === 'proposal:' + p.id);
+  ok(sh && /DO NOT FABRICATE/.test(words(sh)) && /foot of bar/.test(words(sh)), '3b: its sheet has the drawing');
+  const kept = C.cleanComplete(JSON.parse(JSON.stringify(q.state.m3complete)));
+  ok(['title', 'members', 'what', 'checks', 'stop', 'lifts'].every((k) => JSON.stringify(kept.proposals[0][k]) === JSON.stringify(p[k])) && p.lifts.length === 1, '3b: kept through save and open', kept.proposals);
+  q.change('Approve', (tx) => C.approveProposal(tx, p.id, { by: 'Eng. Test' }));
+  const N = seen(q), g = N.b.parts.find((x) => x.member === I.g1);
+  ok(N.rods.length === 0 && N.clashes.length === 0 && N.hw.length === 0 && N.b.problems.length === 0 && N.b.parts.length === parts0, '3b: approved: the rod is free and nothing new clashes', [N.rods.length, N.clashes.length, N.hw.length, N.b.problems]);
+  ok(N.st.every((x) => x.plies.length === (x.bolt.kind === 'BOLT' ? 2 : 1)) && g.holes.length === 2, '3b: every bolt still in its two holes', N.st.map((x) => x.plies.length));
+  const bar0 = JSON.parse(had).find((x) => x.id === I.bar), bar1 = q.state.members.find((x) => x.id === I.bar);
+  // longhand: only the lower end goes up, so the bar (45 degrees) turns by about lift / its length x cos 45
+  ok(near(bar1.start[2] - bar0.start[2], row.lift, 3) && near(bar1.end[2] - bar0.end[2], 0, 13) && !C.fixLines(q.state, [I.c1]).some((l) => /^STOP/.test(l)), '3b: the lower end is up by the rise, and the STOP is gone', [row.lift, bar0.start, bar1.start, bar0.end, bar1.end]);
+}
+{ const { q } = bay(90), L = seen(q);
+  ok(L.rods.length === 0 && L.clashes.length === 0 && C.completeFacts(q.state, L.b).body.rod_lifts.length === 0, '3b: the same bay 90 higher needs nothing (negative control)', L.rods.map((x) => [x.part.name, x.free])); }
 
 // ---- 4. sheets ----
 const done = set(m), assumed = done.sheets.find((s) => s.id === 'assumed'), t4 = words(assumed);

@@ -20,9 +20,9 @@ Everything NOT FOR ISSUE: analysis only, no member design.
 
 ## Next task
 
-**Imported IFC buildings can be completed for the shop (2026-12-26; on `claude/project-thread-v8etpk`, merge waits for the user's word).** PEB › "Complete for fabrication…":
+**Imported IFC buildings can be completed for the shop (2026-12-26; first part merged into `fast-track` as 70baa5d2 on the user's word; the anchor rod part is on `claude/project-thread-v8etpk` and waits for it).** PEB › "Complete for fabrication…":
 detailing gaps closed with referenced assumptions, structural ones as proposals a named design engineer approves, the rest as questions. 22 x 48 sample: 50 bolt clashes,
-10 short ends and 108 missing welds → 0. Record and limits: `docs/reports/ifc-complete.md`. Tests: `test-manafe3-complete.mjs`, `engine/tests/test_complete.py`.
+10 short ends and 108 missing welds → 0. Bracing plates standing on anchor rods (6 bases in the sample, seen by the user) → proposal P2. Record and limits: `docs/reports/ifc-complete.md`. Tests: `test-manafe3-complete.mjs`, `engine/tests/test_complete.py`.
 Open: the engineer's word on P1 (brace ends) and P2 (flange braces); the four questions on the sheet; a file from Tekla or Revit to try.
 
 **IFC files made for fabrication are read in full (2026-12-25; MERGED into fast-track on the user's word).** Holes in tapered members, slots,

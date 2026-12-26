@@ -78,6 +78,22 @@ def test_rod_end_is_checked_for_the_rods_own_tension():
     assert client.post("/ifc/complete", json={"rod_ends": [{"key": "k", **row, "bolt_grade": "?"}]}).status_code == 200
 
 
+def test_rod_lift_bends_the_column_sideways():
+    row = {"d": 20, "grade": "ASTM A36M", "lift": 85, "angle": 45, "foot": 89.8, "leg": 6, "bf": 200, "tf": 10, "host_grade": "A572 Gr50"}
+    r = one("rod_lifts", **row)
+    T = 0.9 * 250 * math.pi * 100 / 1000
+    H = T / math.sqrt(2)
+    assert r["status"] == "PROPOSAL" and r["T"] == pytest.approx(T, rel=0.01) and r["H"] == pytest.approx(H, rel=0.01)
+    assert r["M"] == pytest.approx(H * 0.085, rel=0.01)
+    # two flanges 10 x 200 on edge: Z = 2 x 10 x 200^2 / 4 = 200 000 mm3; 0.9 x 345 x Z = 62.1 kNm
+    assert r["rows"][0][2] == pytest.approx(H * 0.085 / 62.1, abs=0.002)
+    # two fillets of 6: 0.75 x 0.6 x 482 x 4.243 x 89.8 x 2 = 165.3 kN
+    assert r["rows"][1][2] == pytest.approx(T / 165.3, abs=0.005)
+    # twice the rise, twice the moment; an unknown grade is not a pass
+    assert one("rod_lifts", **{**row, "lift": 170})["M"] == pytest.approx(2 * r["M"], rel=0.01)
+    assert "rows" not in one("rod_lifts", **{**row, "host_grade": "?"})
+
+
 def test_knee_flange_thickness():
     r = one("bolted_flanges", d=24, bolt_grade="A325 (Group A)", gauge=100, pitch=110, tw=6, leg=5, t=10, grade="A572 Gr50")
     T = 0.75 * 620 * math.pi * 144 / 1000

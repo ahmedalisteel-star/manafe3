@@ -6,6 +6,9 @@
  *   stacks(state, built) → [{ bolt, plies: [{ part, hole, a, b }], from, to }]   the holes each loose bolt goes through, along its axis (mm from its head)
  *   hardwareClashes(state, built, list?) → [{ bolt, part, side: 'head' | 'nut', weld }]
  *       a head, or the washer, nut and bolt end, that stands in steel the bolt does not hold; weld: it is only the fillet beside it that is in the way
+ *   rodClashes(state, built, list?) → [{ bolt, part, free }]
+ *       an anchor rod whose nut cannot be put on from above: steel within the nut's corners and 3 mm, from the base plate up to a nut's height over the rod;
+ *       free = the radius that is clear, mm (user 2026-12-26: a bracing plate stood on a rod, and only bolts were looked at)
  *   shortEnds(state, built) → [{ member, hole, x, end, e, need }]      a hole nearer to a member's end than 1.5 d
  *   freeEnds(state, built)  → [{ member, end, other }]                a brace with a connection at one end only
  */
@@ -65,6 +68,24 @@ export function hardwareClashes(state, built, list = stacks(state, built)) {
       }
       if (hit) out.push({ bolt, part: hit, side, weld });
     }
+  }
+  return out;
+}
+
+export function rodClashes(state, built, list = stacks(state, built)) {
+  const index = solidIndex(solids(state, built, null)), out = [];
+  for (const { bolt, plies, from } of list) {
+    if (bolt.kind !== 'ANCHORBOLT' || !plies.length) continue;
+    const X = mul(bolt.axis, -1), U = norm(cross(X, Math.abs(X[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0])), V = cross(X, U), H = hardwareOf(bolt), own = new Set(plies.map((p) => p.part.id)), r0 = Math.ceil(H.r) + 3;
+    const at = (t, r) => { for (let i = 0; i < 24; i++) { const a = i * Math.PI / 12, P = add(add(bolt.head, mul(X, t)), add(mul(U, r * Math.cos(a)), mul(V, r * Math.sin(a)))), hit = index.near(P).find((S) => S.kind === 'steel' && !own.has(S.id) && depthIn(S, P) > 0.3); if (hit) return hit; } return null; };
+    let part = null, free = r0;
+    for (let t = 1 - from; t <= H.nut + 2; t += 3) for (let r = 0; r < free; r = r < free - 1 ? Math.min(r + 3, free - 1) : free) {   // every 3 mm, then back to the first one: a wider ring crosses every wall a narrower one does
+      let hit = at(t, r);
+      if (!hit) continue;
+      while (r > 0) { const q = at(t, r - 1); if (!q) break; hit = q; r--; }
+      free = r; part = hit.part;
+    }
+    if (part) out.push({ bolt, part, free });
   }
   return out;
 }

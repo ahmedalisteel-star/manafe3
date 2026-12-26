@@ -23,26 +23,37 @@ Two kinds of answer, never mixed:
 | Two nuts on an anchor rod with room for one | one is the levelling nut |
 | General notes | code, inspection, tightening, surface, paint, tolerances, each ASSUMED |
 | Proposal: a round bar's end without a connection | gusset on the flange it ends at, the other end's plate and bolts copied; sized for the bar's own tension |
+| Proposal: a bracing plate over an anchor rod | the bar's lower end goes up the column by the least of 5, 10 … 150 mm that lets the nut go on; the upper end stays (or shifts up to 10); bar, plates, holes and bolts take the new slope. Until it is approved the column's sheets say STOP and the bar's WAIT |
 | Proposal: no brace to the inner flanges | L50x5 at 45 degrees, spacing from AISC F4 / F5 with Cb = 1; places without room are listed |
 
 A move is tried on a copy first. It is not made if it brings a new clash, takes a plate off its member or takes a bolt out of a hole; then it becomes a question.
 
 ## The 22 x 48 m sample (totals only; the file is the user's)
-| | Before | After | Both proposals approved (trial) |
+| | Before | After | All proposals approved (trial) |
 |---|---|---|---|
 | Bolt heads and nuts standing in other steel | 50 | 0 | 0 |
 | Holes too near an end | 10 | 0 | 0 |
 | Welds not given | 108 | 0 | 0 |
 | Brace ends without a connection | 2 | 2 (P1) | 0 |
 | Bolts through exactly two holes | 1 822 of 1 822 | 1 822 of 1 822 | 2 230 of 2 230 |
+| Bases where a bracing plate is over an anchor rod | 6 | 6 (P2) | 0 |
 | Clashes | 0 | 0 | 0 |
-| Steel, kg | 52 517.1 | 52 517.1 | 53 205.1 |
-| Sheets | 204 | 205 | 231 |
+| Steel, kg | 52 517.1 | 52 517.1 | 53 204.8 |
+| Sheets | 204 | 206 | 234 |
 
-14 of the 216 flange brace places have no room; they are named on sheet P2.
+14 of the 216 flange brace places have no room; they are named on sheet P3.
 Also corrected: a part list longer than its room ran off the bottom of the sheet; its lines now close up.
 
+## Anchor rods (added the same day)
+The user saw it on the sheet of C2: the bracing plate p29 stands on the base plate where the anchor rod comes up. The plate is so in the IFC file, not only in the
+drawing. The check for nuts had looked at bolts only and passed over anchor rods, so "0" did not cover them. Now `rodClashes` looks at every rod from the
+base plate to the top of its nut. Result: 6 bases. Four bars go up 35 mm; the two bars like the user's go up 85 mm, their upper ends 5 mm.
+All 1 822 other bolts were checked for access once, outside the program: each can go in from at least one side.
+At two gable posts the nut fits but a common washer does not (rods 25 to 26 mm from the web): a question, not a proposal.
+Not looked at: room for the wrench, and the rods' holes in the concrete.
+
 ## Limits
+- Looking for the rise takes about 12 s on this file (2 clash runs a try); the page does not answer in that time.
 - A file with no holes, bolts or connections at all still needs a connection design. Only its welds and notes are completed.
 - Fatigue of crane brackets, prying, column stiffeners, and the beam under a new gusset are NOT EVALUATED.
 - No number here has a second program or an engineer behind it: `VERIFIED` in `engine/connections/complete.py` is False throughout. The tests check them by longhand.

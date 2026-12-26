@@ -14,6 +14,7 @@
  *           slide       a brace whose bolts stand in another plate: the brace, its end plates and their bolts move together along the bolts
  *           rods        anchor rods with two nuts and room for one: one is the levelling nut under the plate
  *       proposals  what changes how the building carries its load. Drawn on their own sheet, NOT in the model, until approveProposal().
+ *           rod_lift    a brace's lower plates stand on the anchor rods: that end goes up the column, the other end stays
  *           rod_end     a brace end with no connection                 flange_braces  no brace holds the inner flanges
  *       questions  what only the designer has, each with a number to compare with
  *   approveProposal(tx, id, { by, date }) → puts a proposal's parts in the model. by = the design engineer's name: without one it refuses.
@@ -25,9 +26,9 @@
 import { add, mul, sub, dot, norm, cross, len, frame } from '../geom.js';
 import { build } from '../build.js';
 import { clashCheck, solids, solidIndex, depthIn } from '../clash.js';
-import { plateFromWorld } from '../plate.js';
+import { plateFromWorld, worldLoops } from '../plate.js';
 import { getProfile, plateName } from '../profiles.js';
-import { stacks, hardwareClashes, shortEnds, freeEnds, hardwareOf } from './complete-find.js';
+import { stacks, hardwareClashes, rodClashes, shortEnds, freeEnds, hardwareOf } from './complete-find.js';
 import { cleanFileWelds, BY_MANAFE3 as BY } from './ifc-fab.js';
 
 const r1 = (v) => Math.round(v * 10) / 10, r3 = (v) => Math.round(v * 1000) / 1000 + 0;
@@ -114,6 +115,92 @@ export function rodEnds(state, built) {
   });
 }
 
+// ---- a brace end that stands on the anchor rods: up the column, the other end stays ----
+const LIFT = 150;   // mm at most
+/** v turned as the direction a turns to b (unit vectors, less than a right angle apart). */
+function turn(v, a, b) { const k = cross(a, b), c = dot(a, b); return add(add(mul(v, c), cross(k, v)), mul(k, dot(k, v) / (1 + c))); }
+/** The brace with its end plates, the plates they are bolted to and the bolts, by end; null when it is not made that way. */
+export function ends2(state, built, id, end) {
+  const M = members(state), m = M.get(id), st = stacks(state, built), own = built.parts.filter((p) => p.attachTo === id && p.type === 'plate'), out = { m };
+  if (!m || m.type !== 'brace' || m.bu || own.length !== 2) return null;
+  const mid = (p) => mul(add(p.start, p.end), 0.5);
+  for (const e of [end, end === 'start' ? 'end' : 'start']) {
+    const tongue = own.reduce((p, q) => (len(sub(mid(p), m[e])) < len(sub(mid(q), m[e])) ? p : q)), js = st.filter((q) => q.plies.some((p) => p.part.id === tongue.id)), g = [...new Set(js.flatMap((q) => q.plies.map((p) => p.part)).filter((p) => p.id !== tongue.id))];
+    if (g.length !== 1 || g[0].type !== 'plate' || g[0].builtUp || !g[0].attachTo) return null;
+    const a = norm(sub(m.end, m.start)), P = [g[0].start, g[0].end].reduce((p, q) => (len(sub(p, m[e])) > len(sub(q, m[e])) ? p : q));
+    out[e === end ? 'low' : 'top'] = { e, tongue, gusset: g[0], bolts: js.map((q) => q.bolt), pivot: add(m.start, mul(a, dot(sub(P, m.start), a))) };
+  }
+  return out.low.tongue === out.top.tongue ? null : out;
+}
+/** Moves the lower end up by d (mm along `up`) and the upper one by k, a few mm where a nut there needs it; the bar and all its plates take the new slope. The lower gusset is cut anew to the web. */
+function raise(tx, built, { member, end, d, up, k = 0 }) {
+  const E = ends2(tx.s, built, member, end), away = norm(sub(E.top.pivot, E.low.pivot)), next = norm(sub(add(E.top.pivot, mul(up, k)), add(E.low.pivot, mul(up, d))));
+  const patch = {};
+  for (const [q, by] of [[E.low, d], [E.top, k]]) {
+    const at = (P) => add(add(q.pivot, mul(up, by)), turn(sub(P, q.pivot), away, next));
+    patch[q.e] = at(E.m[q.e]).map(r3);
+    for (const p of [q.tongue, q.gusset]) {
+      const s = at(p.start), e = at(p.end), u = turn(p.frame.u, away, next), f0 = frame(s, e, 0);
+      tx.updateMember(p.member, { start: s.map(r3), end: e.map(r3), rotation: r3(((Math.atan2(dot(u, f0.v), dot(u, f0.u)) * 180 / Math.PI) % 360 + 360) % 360) });
+    }
+    for (const b of q.bolts) setBolt(tx, b.id, { head: at(b.head).map(r3), axis: turn(b.axis, away, next) });
+  }
+  tx.updateMember(member, patch);
+  // the gusset's foot was cut to the base plate: now a strip as wide as before, from the web to its far end
+  const nb = build(tx.s), g = nb.byId.get(E.low.gusset.id), web = nb.byId.get(g.attachTo), f = g.frame;
+  if (web?.profile.kind !== 'SPL') return E;
+  const w = norm(cross(f.v, next)), pts = worldLoops(g)[0], far = Math.max(...pts.map((P) => dot(P, next))), n = web.frame.u, sd = Math.sign(dot(sub(pts.reduce((p, q) => (dot(p, next) > dot(q, next) ? p : q)), web.frame.o), n)), face = add(web.frame.o, mul(n, sd * web.profile.t / 2));
+  const hs = pts.map((P) => dot(P, w)), ref = pts[0], edge = (h) => { const L = add(ref, mul(w, h - dot(ref, w))), F0 = add(L, mul(next, far - dot(L, next))); return [add(F0, mul(next, dot(sub(face, F0), n) / dot(next, n))), F0]; };
+  const [a0, a1] = edge(Math.min(...hs)), [b0, b1] = edge(Math.max(...hs)), M = tx.s.members.find((q) => q.id === g.member), like = g.holes.map((h) => ({ at: add(add(f.o, mul(f.x, h.x)), mul(f.u, h.y)), d: h.d }));
+  const p = plateFromWorld({ loops3: [[a0, a1, b1, b0]], normal: f.v, thickness: g.profile.t, holes: like });
+  if (p.error) throw new Error('plate: ' + p.error);   // i18n-ignore
+  for (const h of [...M.holes]) tx.removeHole(M.id, h.id);
+  tx.updateMember(M.id, { start: p.start, end: p.end, rotation: p.rotation, profile: plateName(p.t, p.w), outline: p.outline || null });
+  for (const h of p.holes) tx.addHole(M.id, { face: 'plate', x: h.x, y: h.y, d: h.d });
+  if (M.m3fwelds) { M.m3fwelds = cleanFileWelds(M.m3fwelds.map(({ l: _, ...q }) => q)); tx.updateMember(M.id, {}); }
+  return { ...E, foot: len(sub(b0, a0)) };
+}
+/** What must not get worse when a brace end goes up; better: the same or less of each, and fewer blocked rods. */
+const state3 = (s, b) => { let n; const st = stacks(s, b); return { loose: badLoose(b), whole: whole(st), hw: hardwareClashes(s, b, st).length, rods: rodClashes(s, b, st).length, get clashes() { return (n ??= clashCheck(s, b, { tol: 1 }).clashes.length); } }; };   // the slow one only when asked for
+const better = (now, was) => now.loose <= was.loose && (now.whole || !was.whole) && now.hw <= was.hw && now.rods < was.rods && now.clashes <= was.clashes;
+/** Braces whose lower end stands on anchor rods: [{ member, end, d, up, rods, row }], d = the least rise that clears them; { why } when none does. */
+export function rodLifts(state, built) {
+  const M = members(state), blocked = rodClashes(state, built), by = new Map(), rest = [], out = [];
+  for (const c of blocked) {
+    const at = c.part.attachTo, st = stacks(state, built), braceOf = (p) => { const m = M.get(built.byId.get(p.attachTo)?.member); return m?.type === 'brace' && !m.bu ? m : null; };
+    const m = c.part.type === 'plate' && at ? braceOf(c.part) || st.filter((q) => q.plies.some((p) => p.part.id === c.part.id)).flatMap((q) => q.plies.map((p) => braceOf(p.part))).find(Boolean) : null;
+    if (!m) { rest.push(c); continue; }
+    if (!by.has(m.id)) by.set(m.id, { member: m, rods: [] });
+    by.get(m.id).rods.push(c);
+  }
+  let was = null, s = JSON.parse(JSON.stringify(state));   // one after the other: two braces of a bay cross
+  for (const { member: m, rods } of by.values()) {
+    const up = mul(rods[0].bolt.axis, -1), low = len(sub(m.start, rods[0].bolt.head)) < len(sub(m.end, rods[0].bolt.head)) ? 'start' : 'end', b = build(s), ids = new Set(rods.map((r) => r.bolt.id)), E = ends2(s, b, m.id, low);
+    if (!E) { rest.push(...rods); continue; }
+    const mine = new Set([m.id, E.low.tongue.member, E.low.gusset.member]), near = s.bolts.filter((q) => q.kind === 'ANCHORBOLT' && rods.some((r) => len(sub(r.bolt.head, q.head)) < 300)), was0 = was || (was = state3(s, b));
+    const local = new Set([...mine, E.top.tongue.member, E.top.gusset.member, ...stacks(s, b).filter((q) => near.includes(q.bolt)).flatMap((q) => q.plies.map((p) => p.part.member)), b.byId.get(E.low.gusset.attachTo)?.member]), part = (t) => ({ ...t, members: t.members.filter((q) => local.has(q.id)), bolts: t.bolts.filter((q) => own.has(q.id)) }), own = new Set([...near, ...E.low.bolts, ...E.top.bolts].map((q) => q.id)), small = JSON.stringify(part(s));
+    let done = false;
+    for (let d = STEP; d <= LIFT && !done; d += STEP) {
+      const p = JSON.parse(small);   // first the rods alone, on the few pieces there
+      try { raise(plain(p), b, { member: m.id, end: low, d, up }); } catch { continue; }
+      if (rodClashes(p, build(p)).some((c) => ids.has(c.bolt.id) || mine.has(c.part.member))) continue;
+      let t, r, now, k = 0;
+      const make = () => { t = JSON.parse(JSON.stringify(s)); r = raise(plain(t), b, { member: m.id, end: low, d, up, k }); };
+      try { make(); } catch { continue; }
+      const fits = [0, -5, 5, -10, 10].some((q) => { k = q; if (q) { try { make(); } catch { return false; } } now = state3(t, build(t)); return better(now, was0); });
+      if (!fits) continue;
+      was = now;
+      const pr = getProfile(m.profile, state.profiles), host = M.get(b.byId.get(E.low.gusset.attachTo)?.member), seg = host?.bu?.segments?.[0], a = norm(sub(E.top.pivot, E.low.pivot));
+      out.push({ member: m, end: low, d, k, up, rods, host: host?.id, other: b.byId.get(E.top.gusset.attachTo)?.member, row: { key: `${m.id}:${low}`, d: pr.d || 0, grade: m.material, lift: d, angle: r1(Math.asin(Math.abs(dot(a, up))) * 180 / Math.PI), foot: r1(r.foot || 0), leg: Math.min(...(M.get(E.low.gusset.member).m3fwelds || [{ s: 0 }]).map((q) => q.s)), bf: seg ? Math.min(seg.top.b, seg.bot.b) : 0, tf: seg ? Math.min(seg.top.t, seg.bot.t) : 0, host_grade: seg?.grade || host?.material } });
+      s = t; done = true;
+    }
+    if (!done) out.push({ member: m, rods, why: `no place found within ${LIFT} mm` });   // i18n-ignore
+  }
+  return { lifts: out, rest };
+}
+/** The state with one lift made, for the sheet's drawing. */
+export function raised(state, lift) { const s = JSON.parse(JSON.stringify(state)); raise(plain(s), build(s), lift); return s; }
+
 // ---- inner flanges with no brace ----
 /** Where a purlin or girt crosses each column and rafter: { hosts: [{ id, web, rows: [{ x, sec, … }] }] }. */
 export function braceStations(state, built) {
@@ -164,8 +251,8 @@ function flangeFacts(state, built, list) {
 
 /** The facts, and what this module keeps beside them (ask.see) to use the answer. */
 export function completeFacts(state, built) {
-  const list = stacks(state, built), w = weldFacts(state, built), ends = rodEnds(state, built), br = braceFacts(state, built), fl = flangeFacts(state, built, list);
-  return { body: { ...w, rod_ends: ends.filter((e) => e.row).map((e) => e.row), flange_braces: br.rows, bolted_flanges: fl.map(({ members: _, ...r }) => r) }, see: { ends, braces: br, flanges: fl } };
+  const list = stacks(state, built), w = weldFacts(state, built), ends = rodEnds(state, built), up = rodLifts(state, built), br = braceFacts(state, built), fl = flangeFacts(state, built, list);
+  return { body: { ...w, rod_ends: ends.filter((e) => e.row).map((e) => e.row), rod_lifts: up.lifts.filter((e) => e.row).map((e) => e.row), flange_braces: br.rows, bolted_flanges: fl.map(({ members: _, ...r }) => r) }, see: { ends, up, braces: br, flanges: fl } };
 }
 
 // ---- moving things ----
@@ -323,6 +410,14 @@ function makeProposals(state, answer, see) {
       checks: a.rows.map(([w, ref, U, note]) => [w, ref, U, note]), basis: `The bar's own full tension, ${a.T} kN: along the beam ${a.H} kN, upwards ${a.V} kN.`,
       open: `The beam and its end connection must carry ${a.H} kN along the beam and ${a.V} kN up, with the floor load.` });
   }
+  const la = new Map((answer?.rod_lifts || []).map((r) => [r.key, r])), lifts = (see.up?.lifts || []).filter((e) => e.row && la.get(e.row.key)?.status === 'PROPOSAL');
+  if (lifts.length) {
+    const worst = lifts.map((e) => la.get(e.row.key)).reduce((a, b) => (a.M >= b.M ? a : b)), by = bySize(lifts, (e) => e.d);
+    out.push({ id: 'P' + (out.length + 1), kind: 'rod_lift', title: 'Bracing plates that stand on the anchor rods', n: lifts.length, members: [...new Set(lifts.flatMap((e) => [e.member.id, e.host, e.other]).filter(Boolean))],
+      lifts: lifts.map((e) => ({ m: e.member.id, end: e.end, d: e.d, k: e.k, up: e.up, top: e.other })), stop: [...new Set(lifts.map((e) => e.host).filter(Boolean))],
+      what: [`In the file the lower plate of ${lifts.length} bracing bars is over an anchor rod: the nut cannot be put on${lifts.some((e) => e.rods.some((r) => r.free < r.bolt.d / 2)) ? ', and at some columns the plate stands on the rod itself' : ''}.`, `The lower end goes up the column: ${[...by].map(([d, l]) => `${l.length} bars by ${d} mm`).join(', ')}. The upper end ${lifts.some((e) => e.k) ? `stays, or goes ${Math.max(...lifts.map((e) => Math.abs(e.k)))} mm along the column where a nut needs it` : 'stays'}. The bar and its plates take the new slope.`, 'The lower gusset is cut straight to the column web. Bolts and thicknesses stay as in the file.'],
+      checks: worst.rows, basis: `The bar's own full tension, ${worst.T} kN: ${worst.H} kN across the column.`, open: `The bracing force now meets the column ${Math.max(...lifts.map((e) => e.d))} mm higher above its base. The base plate and anchor rods under this force.` });
+  }
   const rows = (answer?.flange_braces || []).filter((r) => r.status === 'PROPOSAL'), kinds = new Map(see.braces.hosts.map((h) => [h.id, h.kind]));
   if (rows.length) {
     const say = (k, name) => { const l = rows.filter((r) => kinds.get(r.key) === k); if (!l.length) return null; const q = l.reduce((a, b) => (a.kept_now <= b.kept_now ? a : b)), w = l.reduce((a, b) => (a.kept <= b.kept ? a : b)); return `${name}: with no brace the inner flange keeps ${Math.round(q.kept_now * 100)} % of its full bending strength (whole length taken as unbraced); with a brace at every ${w.every > 1 ? w.every + '. ' : ''}${k === 'column' ? 'girt' : 'purlin'} (${Math.round(w.spacing)} mm) ${Math.round(w.kept * 100)} %.`; };
@@ -339,6 +434,8 @@ function askDesigner(state, see, answer, questions, rods) {
     const who = [...new Set(l.map((q) => name(q.member)))].slice(0, 12).join(', ');
     out.push(k === 'weld' ? { title: 'Weld sizes not found', text: `${who}: ${l[0].value}. Give the size.` } : k === 'short_end' ? { title: 'Hole too near a member\'s end', text: `${who}: ${l[0].value} mm. No joint there to move.` } : { title: 'Bolts that touch other steel', text: `${[...new Set(l.map((q) => q.value))].join(', ')}: no place found by moving the brace.` });
   }
+  for (const e of (see.up?.lifts || []).filter((q) => q.why)) out.push({ title: 'Bracing plate on an anchor rod', text: `${name(e.member.id)}: ${e.why}.` });
+  if (see.up?.rest.length) { const l = see.up.rest, j = [...new Set(l.map((c) => c.bolt.joint))], p = l[0]; out.push({ title: 'Anchor rods close to the steel beside them', text: `${j.slice(0, 12).join(', ')}: ${p.free} mm clear round the rod's centre at ${name(p.part.member)}; the nut's corners need ${r1(hardwareOf(p.bolt).r)}. A round washer of the usual size does not fit. Confirm the place of the rods or of the column on its base plate.` }); }
   for (const e of see.ends.filter((q) => q.why)) out.push({ title: 'Brace end with no connection', text: `${name(e.member.id)}, its ${e.end}: ${e.why}.` });
   const fl = (answer?.bolted_flanges || []).filter((r) => r.status === 'PROPOSAL' && r.t < r.t_full);
   if (fl.length) { const r = fl.reduce((a, b) => (a.share <= b.share ? a : b)), f = see.flanges.find((q) => q.key === r.key); out.push({ title: 'Column flange at the knee', text: `The M${f.d} bolts pull a flange ${r.t} mm thick. To use the full ${r.bolt_T} kN of a bolt it needs ${r.t_full} mm; ${r.t} mm gives ${Math.round(r.share * 100)} % by the plain formula without stiffeners and prying. Confirm the knee moment, or give a thicker flange plate there.`, ref: r.ref }); }
@@ -405,6 +502,18 @@ export function approveProposal(tx, id, { by, date = '' } = {}) {
   const b = build(tx.s), left = [], touched = new Set();
   let n = 0;
   if (p.kind === 'rod_end') for (const e of rodEnds(tx.s, b).filter((q) => q.row && p.members.includes(q.member.id))) { for (const m of addRodEnd(tx, e).members) touched.add(m); n++; }
+  let was = null;
+  if (p.kind === 'rod_lift') for (const l of p.lifts || []) {
+    const m = tx.s.members.find((q) => q.id === l.m), now = build(tx.s);
+    was = was || state3(tx.s, now);
+    const s = JSON.parse(JSON.stringify(tx.s)), at = { member: l.m, end: l.end, d: l.d, k: l.k || 0, up: l.up };
+    if (!m || !ends2(s, now, l.m, l.end)) { left.push(m?.m3tag || l.m); continue; }
+    raise(plain(s), now, at);
+    const then = state3(s, build(s));
+    if (!better(then, was)) { left.push(m.m3tag || l.m); continue; }
+    const E = raise(tx, now, at); n++; was = then;
+    for (const k of [l.m, E.low.tongue.member, E.low.gusset.member, E.top.tongue.member, E.top.gusset.member, now.byId.get(E.low.gusset.attachTo)?.member, now.byId.get(E.top.gusset.attachTo)?.member]) if (k) touched.add(k);
+  }
   if (p.kind === 'flange_braces') {
     const index = solidIndex(solids(tx.s, b, null)), made = [];
     for (const h of braceStations(tx.s, b)) {
@@ -430,8 +539,11 @@ export function approveProposal(tx, id, { by, date = '' } = {}) {
 export function fixLines(state, ids) {
   const c = state.m3complete, on = new Set(ids);
   if (!c) return [];
-  return [...c.items.filter((i) => !/^weld/.test(i.kind)), ...c.proposals.filter((p) => p.approved)].filter((i) => i.members.some((m) => on.has(m)))
-    .map((i) => (i.approved ? `${i.id} ${i.title}: added, approved by ${i.approved.by}` : `${i.id} ${BY}: ${i.title}: ${i.now}`));   // i18n-ignore
+  const stop = c.proposals.filter((p) => !p.approved && p.stop?.some((m) => on.has(m))).map((p) => `STOP: do not weld the lowest bracing plate. It stands on the anchor rods. Wait for the design engineer's answer to ${p.id}`);   // i18n-ignore
+  const wait = c.proposals.filter((p) => !p.approved && p.kind === 'rod_lift').flatMap((p) => p.lifts.flatMap((l) => (on.has(l.m) ? [`WAIT: do not cut this bar or weld its end plates. Its length changes with the design engineer's answer to ${p.id}`]   // i18n-ignore
+    : on.has(l.top) ? [`WAIT: do not weld the upper plate of the bracing ${state.members.find((q) => q.id === l.m)?.m3tag || ''}. Its slope changes with the design engineer's answer to ${p.id}`] : [])));   // i18n-ignore
+  return [...stop, ...new Set(wait), ...c.items.filter((i) => !/^weld/.test(i.kind)), ...c.proposals.filter((p) => p.approved)].filter((i) => typeof i === 'string' || i.members.some((m) => on.has(m)))
+    .map((i) => (typeof i === 'string' ? i : i.approved ? `${i.id} ${i.title}: added, approved by ${i.approved.by}` : `${i.id} ${BY}: ${i.title}: ${i.now}`));   // i18n-ignore
 }
 
 const txt = (v, n) => String(v ?? '').replace(/[\u0000-\u001f<>]/g, ' ').slice(0, n);
@@ -440,8 +552,9 @@ export function cleanComplete(raw) {
   const list = (l, n) => (Array.isArray(l) ? l : []).slice(0, n).filter((q) => q && typeof q === 'object'), ids = (l) => (Array.isArray(l) ? l : []).filter((q) => /^m\d{1,9}$/.test(q)).slice(0, 20000);
   return { v: 1, notes: raw.notes === true,
     items: list(raw.items, 200).filter((i) => words[i.kind]).map((i) => ({ id: txt(i.id, 6), kind: i.kind, title: txt(i.title, 100), was: txt(i.was, 160), now: txt(i.now, 200), ref: txt(i.ref, 160), note: txt(i.note, 200), n: Number(i.n) || 1, members: ids(i.members) })),
-    proposals: list(raw.proposals, 40).filter((p) => ['rod_end', 'flange_braces'].includes(p.kind)).map((p) => ({ id: txt(p.id, 6), kind: p.kind, title: txt(p.title, 100), ...(p.n ? { n: Number(p.n) || 1 } : {}), members: ids(p.members), what: list(p.what?.map?.((q) => ({ q })), 12).map((q) => txt(q.q, 300)),
+    proposals: list(raw.proposals, 40).filter((p) => ['rod_end', 'rod_lift', 'flange_braces'].includes(p.kind)).map((p) => ({ id: txt(p.id, 6), kind: p.kind, title: txt(p.title, 100), ...(p.n ? { n: Number(p.n) || 1 } : {}), members: ids(p.members), what: list(p.what?.map?.((q) => ({ q })), 12).map((q) => txt(q.q, 300)),
       checks: (Array.isArray(p.checks) ? p.checks : []).slice(0, 20).filter(Array.isArray).map((r) => [txt(r[0], 80), txt(r[1], 60), r[2] == null ? null : Number(r[2]), txt(r[3], 80)]), basis: txt(p.basis, 240), open: txt(p.open, 300),
+      ...(p.kind === 'rod_lift' ? { stop: ids(p.stop), lifts: list(p.lifts, 200).filter((l) => /^m\d{1,9}$/.test(l.m) && l.d > 0 && l.d <= LIFT && Array.isArray(l.up) && l.up.length === 3 && l.up.every(Number.isFinite)).map((l) => ({ m: l.m, end: l.end === 'end' ? 'end' : 'start', d: Number(l.d), k: Math.abs(l.k) <= 10 ? Number(l.k) : 0, up: l.up.map(Number), ...(/^m\d{1,9}$/.test(l.top) ? { top: l.top } : {}) })) } : {}),
       ...(p.every ? { every: Object.fromEntries(Object.entries(p.every).filter(([k, v]) => /^m\d{1,9}$/.test(k) && v >= 1 && v <= 9).map(([k, v]) => [k, Math.round(v)])) } : {}),
       ...(p.approved && txt(p.approved.by, 60).trim().length >= 3 ? { approved: { by: txt(p.approved.by, 60), date: txt(p.approved.date, 20) }, placed: Number(p.placed) || 0, left: (Array.isArray(p.left) ? p.left : []).slice(0, 60).map((q) => txt(q, 60)) } : {}) })),
     questions: list(raw.questions, 40).map((q) => ({ title: txt(q.title, 100), text: txt(q.text, 500), ...(q.ref ? { ref: txt(q.ref, 160) } : {}) })) };

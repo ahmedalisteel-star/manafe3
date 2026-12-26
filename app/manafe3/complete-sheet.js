@@ -7,8 +7,12 @@
  *   proposalSheet(S, p, { W, H, state, built, markOf })  one proposal: what, the drawing, the checks, what stays open, the engineer's line
  *   markOf(member id) → the mark of the piece it ships in
  */
-import { sub, dot, norm } from '../geom.js';
-import { rodEnds, braceStations } from './complete.js';
+import { add, sub, mul, dot, norm } from '../geom.js';
+import { rodEnds, braceStations, raised, ends2 } from './complete.js';
+import { hull } from '../drawings.js';
+import { hardwareOf, rodClashes } from './complete-find.js';
+import { build } from '../build.js';
+import { worldLoops } from '../plate.js';
 
 const n1 = (v) => String(Math.round(v * 10) / 10);
 export function wrap(text, width, h) {   // width in mm of the sheet, h the letter height: 0.52 h a letter is wide enough for the sheet's font
@@ -99,6 +103,27 @@ function drawBrace(S, r, web, p, room) {
   S.T(`The slope to 45 degrees fixes the hole in the ${r.word}: ${n1(Q[0])} from the web's middle at this depth. Scale 1:${n1(s)}`, x, y - 16, 2.4);
 }
 
+/** The foot of a brace on its column, seen along the building's frame: the plate as in the file (dashed) and as proposed. */
+function drawLift(S, e, room) {
+  const { host, base, was, now, tongue, rod, lift, name } = e, H = hardwareOf(rod), f = host.frame, up = lift.up, o = add(f.o, mul(up, dot(sub(rod.head, f.o), up))), side = Math.sign(dot(sub(was.start, o), f.u) + dot(sub(was.end, o), f.u)) || 1;
+  const top = Math.max(...worldLoops(base).flat().map((P) => dot(sub(P, f.o), up))) + base.profile.t / 2, to = (P) => { const d = sub(P, f.o); return [side * dot(d, f.u), dot(d, up) - top]; }, t = host.profile.t / 2;
+  const out = (p) => hull(worldLoops(p)[0].flatMap((q) => [0.5, -0.5].map((g) => to(add(q, mul(p.frame.v, g * p.profile.t)))))), a = out(was), b = out(now), a2 = tongue.map(out), ys = [...a, ...b, ...a2.flat()].map((p) => p[1]), h = Math.max(...ys) + 40, x1 = Math.max(...[...a, ...b, ...a2.flat()].map((p) => p[0])) + 60, r = to(rod.head);
+  const s = Math.max((x1 + 60) / (room.x1 - room.x0 - 70), (h + 45) / (room.y1 - room.y0 - 40)), X = (v) => room.x0 + 45 + (v + 60) / s, Y = (v) => room.y0 + 18 + (v + 45) / s, P = (l, q) => S.P(l.map(([p, z]) => [X(p), Y(z)]), q);
+  P([[-t, h], [-t, 0]], { w: 0.35 }); P([[t, h], [t, 0]], { w: 0.35 });
+  P([[-50, 0], [x1, 0], [x1, -base.profile.t], [-50, -base.profile.t]], { w: 0.35, closed: true });
+  P([[r[0] - rod.d / 2, -base.profile.t - 12], [r[0] - rod.d / 2, r[1]], [r[0] + rod.d / 2, r[1]], [r[0] + rod.d / 2, -base.profile.t - 12]], { w: 0.35 });
+  P([[r[0] - H.r, 4], [r[0] + H.r, 4], [r[0] + H.r, 4 + H.nut], [r[0] - H.r, 4 + H.nut]], { w: 0.35, closed: true });
+  for (const q of [a, a2[0]]) P(q, { w: 0.25, closed: true, dash: [2, 1.2] });
+  P(a2[1], { w: 0.3, closed: true }); P(b, { w: 0.6, closed: true });
+  if (Math.abs(dot(now.frame.v, f.v)) > 0.9) for (const q of now.holes || []) S.C(((c) => [X(c[0]), Y(c[1])])(to(add(add(now.frame.o, mul(now.frame.x, q.x)), mul(now.frame.u, q.y)))), q.d / 2 / s, { w: 0.35 });
+  const near = (l) => Math.min(...l.filter((p) => p[0] < t + 6).map((p) => p[1])), y0 = near(a), y1 = near(b);
+  if (Number.isFinite(y0) && Number.isFinite(y1)) S.dimV(Y(0), Y(y1), X(-60) - 4, X(-t) - 1, y1, 'P');
+  S.dimH(X(0), X(r[0]), Y(-base.profile.t) - 9, Y(-base.profile.t) - 3, r[0], 'P');
+  S.T(name, room.x0 + 45, room.y1 - 1, 2.8, { bold: true });
+  S.T(`Dashed: the two plates in the file, on the rod. Solid: the same plates ${lift.d} mm higher; heavy is the one welded to the column. The number at the left is from the base plate to the plate at the web.`, room.x0 + 45, room.y1 - 6, 2.4);
+  S.T(`Rod M${rod.d}, ${n1(r[1])} above the base plate. Scale 1:${n1(s)}`, room.x0 + 45, room.y1 - 10.5, 2.4);
+}
+
 export function proposalSheet(S, p, { W, H, state, built, markOf }) {
   const x0 = 22, x1 = W * 0.6, width = W - 26 - x1;
   let y = H - 36;
@@ -119,6 +144,19 @@ export function proposalSheet(S, p, { W, H, state, built, markOf }) {
   if (p.kind === 'rod_end' && !p.approved) {
     const ends = rodEnds(state, built).filter((e) => e.row && p.members.includes(e.member.id)), h = (room.y1 - room.y0) / Math.min(2, ends.length || 1);
     ends.slice(0, 2).forEach((e, i) => drawRodEnd(S, { ...e, name: `${markOf(e.member.id)} (${e.member.m3tag || e.member.name})`, hostName: markOf(e.host) }, { ...room, y1: room.y1 - i * h, y0: room.y1 - (i + 1) * h + 6 }));
+  }
+  if (p.kind === 'rod_lift' && !p.approved) {   // one drawing for each height
+    const one = [...new Map((p.lifts || []).map((l) => [l.d, l])).values()].slice(0, 2), h = (room.y1 - room.y0) / (one.length || 1), blocked = rodClashes(state, built);
+    one.forEach((l, i) => {
+      const E = ends2(state, built, l.m, l.end)?.low;
+      if (!E) return;
+      const was = E.gusset, host = built.byId.get(was.attachTo), rod = blocked.find((c) => [was.member, E.tongue.member].includes(c.part.member))?.bolt;
+      if (!rod || !host) return;
+      const base = built.parts.filter((q) => q.type === 'plate' && !q.builtUp && Math.abs(dot(q.frame.v, l.up)) > 0.99 && Math.hypot(...sub(q.start, rod.head)) < 600).reduce((a, q) => (!a || q.profile.t > a.profile.t ? q : a), null), after = build(raised(state, { member: l.m, end: l.end, d: l.d, k: l.k || 0, up: l.up }));
+      if (base) drawLift(S, { host, base, was, now: after.byId.get(was.id), tongue: [E.tongue, after.byId.get(E.tongue.id)], rod, lift: l, name: `${markOf(host.member)}: foot of bar ${markOf(l.m)} (${p.lifts.filter((q) => q.d === l.d).length} places like this)` }, { ...room, y1: room.y1 - i * h, y0: room.y1 - (i + 1) * h + 6 });
+    });
+    const at = p.lifts.map((l) => `${markOf(l.m)} +${l.d}`);
+    S.T('Bars and rise in mm: ' + at.join(', '), x0, 66, 2.8, { bold: true });
   }
   if (p.kind === 'flange_braces') {
     const hosts = braceStations(state, built).filter((h) => p.members.includes(h.id)), M = new Map(state.members.map((m) => [m.id, m])), pick = [hosts.find((h) => M.get(h.id).type !== 'column'), hosts.find((h) => M.get(h.id).type === 'column')].filter(Boolean), h = (room.y1 - room.y0) / (pick.length || 1);

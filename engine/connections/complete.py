@@ -38,6 +38,7 @@ VERIFIED = {"weld_as_strong_as_plate": False, "flange_brace_lengths_F4_F5": Fals
 # AISC Table J3.2 stresses act on the nominal bolt area
 BRACE = {"b": 50.0, "t": 5.0, "grade": "A36", "bolt": 12.0}
 KEEP = 0.90          # a brace spacing is proposed when it keeps at least this share of the full strength
+FEXX = 482.0         # MPa, E70XX
 
 
 def strengths(grade: str, t: float) -> tuple[float, float] | None:
@@ -119,6 +120,24 @@ def rod_end(row: dict) -> dict:
             "ok": all(r[2] <= 1 for r in rows), "open": "the member the gusset stands on, and its end connection, under these forces: NOT EVALUATED"}
 
 
+def rod_lift(row: dict) -> dict:
+    """The lower end of a bracing bar moved up its column by `lift`. row: d, grade, angle (bar to the horizontal, degrees), lift, foot (gusset
+    on the web, mm), leg, bf, tf, host_grade (the column's thinner flange). The column bends about its weak axis over the lift, taken as a
+    free end: safe side."""
+    rod, host = strengths(row["grade"], row["d"]), strengths(row["host_grade"], row["tf"] or 10)
+    if rod is None or host is None or not row["d"]:
+        return {"key": row["key"], "status": NOT_EVALUATED, "why": "a grade or the bar's size is not known"}
+    T = 0.9 * rod[0] * math.pi * row["d"] ** 2 / 4 / 1000
+    a = math.radians(row["angle"])
+    H, V = T * math.cos(a), T * math.sin(a)
+    M = H * row["lift"] / 1000
+    Zy = 2 * row["tf"] * row["bf"] ** 2 / 4
+    weld = 2 * 0.75 * 0.6 * FEXX * row["leg"] / math.sqrt(2) * row["foot"] / 1000
+    rows = [["column, bent sideways by the bar over that height", "AISC 360-16 F6.1", _u(M, 0.9 * host[0] * Zy / 1e6), "the flanges only"],
+            [f"gusset weld {row['leg']:g} both sides, {row['foot']:g} long", "AISC 360-16 J2.4", _u(T, weld), "no directional increase"]]
+    return {"key": row["key"], "status": "PROPOSAL", "T": round(T, 1), "H": round(H, 1), "V": round(V, 1), "M": round(M, 2), "rows": rows}
+
+
 def _kept(Lb: float, rt: float, Fy: float) -> float:
     """Share of the full bending strength left at an unbraced length Lb, Cb 1: Lp = 1.1 rt sqrt(E/Fy) (F4-7), Lr = pi rt sqrt(E / 0.7 Fy)
     (F5-5), a straight line between them to 0.7, elastic beyond."""
@@ -176,7 +195,7 @@ def _plain(answer: dict) -> dict:
 
 
 def complete(facts: dict) -> dict:
-    do = {"web_flange": web_flange, "plate_welds": plate_weld, "rod_ends": rod_end, "flange_braces": flange_braces, "bolted_flanges": bolted_flange}
+    do = {"web_flange": web_flange, "plate_welds": plate_weld, "rod_ends": rod_end, "rod_lifts": rod_lift, "flange_braces": flange_braces, "bolted_flanges": bolted_flange}
     bad = set(facts) - set(do)
     if bad:
         raise ValueError(f"unknown facts: {', '.join(sorted(bad))}")
