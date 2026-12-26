@@ -5,7 +5,7 @@
  *
  *   weldRows(props) → [{ s, l?, b?, a?, f?, n }]
  *       The weld properties of a plate (a Map name → value of a property set whose name says weld): s = leg size mm, l = length mm,
- *       b = both sides, a = all round, f = field weld, n = the file's own words. Property "Welds" lists each run
+ *       b = both sides, a = all round, f = field weld, e = electrode, n = the file's own words. Property "Welds" lists each run
  *       ("8 mm fillet both sides, 840 mm: rafter flanges to end plate -> rf1; 6 mm …"): one row each. Without it, one row from
  *       WeldSize / WeldLength / BothSides / AllAround. Another type than a fillet gives no row: nothing is guessed.
  *   cleanFileWelds(raw) → rows of that shape only, or null
@@ -27,11 +27,12 @@ export function weldRows(props) {
     if (m) out.push({ s: Number(m[1]), l: Number(m[4]), ...(m[2] ? { b: true } : {}), ...(m[3] ? { a: true } : {}), ...(site ? { f: true } : {}), n: m[5].replace(/\s*->.*$/, '') });
   }
   if (!out.length && /fillet/i.test(String(props.get('WeldType') || '')) && Number(props.get('WeldSize')) > 0) out.push({ s: Number(props.get('WeldSize')), l: Number(props.get('WeldLength')) || undefined, ...(yes(props.get('BothSides')) ? { b: true } : {}), ...(yes(props.get('AllAround')) ? { a: true } : {}), ...(site ? { f: true } : {}), n: String(props.get('Welds') || '') });
-  return cleanFileWelds(out) || [];
+  const e = String(props.get('Electrode') || '').trim();
+  return cleanFileWelds(out.map((r) => (e ? { ...r, e } : r))) || [];
 }
 export function cleanFileWelds(raw) {
   const out = (Array.isArray(raw) ? raw : []).slice(0, 12).filter((r) => r && Number(r.s) > 0 && Number(r.s) <= 50).map((r) => ({
-    s: Number(r.s), ...(Number(r.l) > 0 && Number(r.l) < 1e6 ? { l: Number(r.l) } : {}), ...(r.b === true ? { b: true } : {}), ...(r.a === true ? { a: true } : {}), ...(r.f === true ? { f: true } : {}),
+    s: Number(r.s), ...(Number(r.l) > 0 && Number(r.l) < 1e6 ? { l: Number(r.l) } : {}), ...(r.b === true ? { b: true } : {}), ...(r.a === true ? { a: true } : {}), ...(r.f === true ? { f: true } : {}), ...(/^[\w -]{1,16}$/.test(r.e || '') ? { e: r.e } : {}),
     n: String(r.n || '').replace(/[\u0000-\u001f<>]/g, ' ').slice(0, 160) }));
   return out.length ? out : null;
 }

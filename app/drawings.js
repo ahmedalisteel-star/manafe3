@@ -50,6 +50,7 @@ import { weldNotes, otherWelds } from './manafe3/welds.js';   // Manafe3 (F2 wel
 import { f1SheetNotes, f1AsmNotes } from './manafe3/f1-outputs.js';   // Manafe3 (F1 step 6): the first GA sheet's notes; (F1 follow-up) an assembly sheet's flags
 import { boltSheet, anchorPlan, slotLine, slotWay } from './manafe3/bolt-sheet.js';   // Manafe3 (IFC fabrication data)
 import { fitSheet, plateSheets, sizeOf, corners as cutCorners, drawAngles } from './manafe3/fab-sheet.js';   // Manafe3 (imported buildings): the shop floor's sheets
+import { notesSheet } from './manafe3/notes-sheet.js';   // Manafe3 (IFC fabrication data): the general notes
 import { isoView, isoLines } from './manafe3/iso.js';   // Manafe3 (imported buildings): the 3D views
 import { fieldTypes } from './field-details.js';
 import { viewOf } from './solidview.js';
@@ -405,7 +406,7 @@ function boxCorners(part, t0 = 0, t1 = part.length) {
 export function holeGeom(part, h) {
   const p = part.profile, f = part.frame;
   let u = 0, v = 0, axis;
-  if (h.face === 'web') { v = h.y; if (p.kind === 'C') u = -p.bf / 2 + p.tw / 2; if (p.kind === 'L') u = -p.b / 2 + p.t / 2; axis = f.u; }   // a channel's web is at −u; an angle's leg along v too
+  if (h.face === 'web') { v = h.y; if (p.kind === 'CFC') u = -p.B / 2 + p.t / 2; if (p.kind === 'C') u = -p.bf / 2 + p.tw / 2; if (p.kind === 'L') u = -p.b / 2 + p.t / 2; axis = f.u; }   // a channel's web is at −u (Manafe3: a lipped one's too); an angle's leg along v too
   else if (h.face === 'plate') { u = h.y; axis = f.v; }
   else { u = h.y; const t = faceThickness(p, h.face); v = (h.face === 'top' ? 1 : -1) * (p.depth / 2 - t / 2); axis = f.v; }
   return { c: toWorld(f, h.x, u, v, part.voff), axis, t: faceThickness(p, h.face === 'plate' ? 'web' : h.face), d: h.d };
@@ -948,7 +949,14 @@ export function assemblySheet(built, marks, row, i, word = null, iso = false) { 
     S.chainH(uniq([ux0, ux1, ...seen.map((h) => mir * h.c[1])]), U, V(vy0) - 7, V(vy0) - 1, -6.5, 'end');
     S.chainV(uniq([vy0, vy1, ...seen.map((h) => h.c[2])]), V, U(ux0) - 7, U(ux0) - 1, -6.5, 'end');
     const name = end === 'section' ? t('sheet.view.section') : end === 'start' ? t('sheet.view.end-start') : t('sheet.view.end-end', { x: fmt(L) });
-    S.T(name + '  ' + ratio(ne), cx, V(vy1) + (spl ? 9 : 4), 2.3, { bold: true, align: 'center' });
+    const cf = word !== null && end === 'section' && (p.kind === 'CFC' || p.kind === 'CFZ');
+    if (cf) {   // Manafe3 (imported buildings): the size of a cold-formed section on the drawing, not only in its name
+      const u0 = p.kind === 'CFC' ? -p.B / 2 : -p.t / 2, tip = u0 + p.B, xr = Math.max(U(mir * tip), U(mir * u0));
+      S.dimH(U(mir * u0), U(mir * tip), V(vy1) + 6, V(vy1) + 1, p.B, 'section');
+      S.dimV(V(p.H / 2 - p.D), V(p.H / 2), U(ux1) + 7, xr + 1, p.D, 'section');
+      S.T('t = ' + +p.t.toFixed(2), U(mir * u0) + 3, V(0), 2.6, { bold: true });
+    }
+    S.T(name + '  ' + ratio(ne), cx, V(vy1) + (spl ? 9 : cf ? 12 : 4), 2.3, { bold: true, align: 'center' });
   });
 
   // ---- part list, loose bolts, welds ----
@@ -1553,6 +1561,7 @@ function makeSet(state, built, marks, date, ptb = null, setPaper = DEFAULT_PAPER
   // Manafe3 (field fix 19): each sheet on its own paper — chosen for it, else GA sheets on the GA paper (A1), else the set's
   const on = (id, ga, make) => { CUR = id; usePaper(OPT.sheets[id]?.paper || (typeof ga === 'string' ? ga : ga && OPT.gaPaper) || setPaper); const s = make(); if (s) { s.paper = SHEET.key; raw.push(s); } };
   if (file) on('view3d', true, () => isoSheet(state, built));
+  if (file && hasFab(state)) on('notes', 'A1', () => { const S = sheetBuilder(); frameOfSheet(S); notesSheet(S, { W: SHEET.w, H: SHEET.h, state, built, holes: built.parts.flatMap((p) => (p.holes || []).map((h) => holeGeom(p, h))) }); return { id: 'notes', kind: 'plan', title: 'General notes', scale: '-', S, sortKey: 0 }; });   // Manafe3 (IFC fabrication data); i18n-ignore
   [...state.levels].sort((a, b) => a.z - b.z).forEach((lv, i) => on('plan:' + lv.name, true, () => planSheet(state, built, marks, lv, i)));
   for (const g of state.grids.y) on('elevation:y:' + g.label, true, () => elevationSheet(state, built, marks, g, 'y'));
   for (const g of state.grids.x) on('elevation:x:' + g.label, true, () => elevationSheet(state, built, marks, g, 'x'));

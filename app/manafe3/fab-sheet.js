@@ -185,8 +185,8 @@ export function fitSheet(S, G, { W, H, markOf, name, mark, count, weldOf = null,
   S.T('Position of each piece (mm)', tx, 287, 3, { bold: true });   // i18n-ignore: Manafe3 words
   for (const l of [head, head2]) { y -= 4; l.forEach((q, i) => S.T(q, tx + cols[i], y, 2.3, { bold: true })); }
   S.P([[tx, y - 1.5], [tx + (weldOf ? 292 : 205), y - 1.5]], THIN);
-  const list = rows.filter((r) => r.box && r.kind !== 'flange').sort((a, b) => a.x - b.x), pitch = Math.min(5, 170 / Math.max(1, list.length));
-  y -= 1;
+  const list = rows.filter((r) => r.box && r.kind !== 'flange').sort((a, b) => a.x - b.x), pitch = Math.max(2.8, Math.min(5, 94 / Math.max(1, list.length)));   // the order of assembly starts under it
+  y -= Math.max(1, 4.4 - pitch);
   for (const r of list) {
     y -= pitch;
     const xs = span(r.box.pts.map((q) => q[0])), vs = span(r.box.pts.map((q) => q[2])), us = r.box.center[1];
@@ -198,7 +198,7 @@ export function fitSheet(S, G, { W, H, markOf, name, mark, count, weldOf = null,
   // ---- step by step ----
   const steps = [['Join the web plates', 'web'], ['Fit the flanges to the web', 'flange'], ['Fit the end plates', 'end'], [rows.some((r) => r.kind === 'fitting' && r.part.profile.kind === 'I') ? 'Fit the bracket and cleats' : 'Fit the cleats', 'fitting']].filter(([, q]) => rows.some((r) => r.kind === q));   // i18n-ignore: Manafe3 words
   if (!G.webs.length) steps[0][0] = 'Lay out the web';   // i18n-ignore: Manafe3 words
-  const x1 = W - 178, wide = (x1 - 22) / steps.length, done = [];
+  const x1 = y - 9 > 168 ? W - 178 : tx - 6, wide = (x1 - 22) / steps.length, done = [];
   S.T('Order of assembly (suggested; heavy lines = the new pieces)', 22, 165, 3, { bold: true });   // i18n-ignore: Manafe3 words
   steps.forEach(([title, kind], i) => {
     done.push(kind);

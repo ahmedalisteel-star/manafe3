@@ -38,3 +38,16 @@ holes drawn larger. The fit-up sheet has the weld under each plate's name and in
 - No strength check of any joint: the sizes are the file's. All sheets stay NOT FOR ISSUE.
 - What the checks cannot tell: whether the file's hole patterns, bolt lengths and weld sizes are the designer's.
 - Weld properties are read in the wording MySteel writes ("8 mm fillet both sides, 840 mm: ..."), or as WeldSize / WeldLength / BothSides / AllAround. Another program's wording needs a sample.
+
+## Review of the sheets (2026-12-26)
+Looked at as a workshop would; four faults of ours, all corrected:
+
+| Fault | Before | After |
+|---|---|---|
+| Position table on the fit-up sheet | 6 columns with many pieces: the table ran into the pictures of the order of assembly | rows close up; the pictures keep clear of a table that is still too long |
+| Holes in a lipped C's web | drawn, and taken by the clash check, in the middle of the flange (31.5 mm off the web for C200x65) | on the web |
+| C and Z sections | only depth and overall width; the thickness in the name only | flange, lip and thickness on the section |
+| General notes | none | one sheet: grades, bolts with their holes, weld sizes, electrode, what is ASSUMED, and a blank line for each thing the file does not say |
+
+The set of the test building goes from 203 to 204 sheets; its weight stays 52 517.1 kg.
+The faults of the building itself (loose brace ends, holes at a girt's end, nuts against plates, missing flange braces ...) are the designer's: they went to the user, nothing was changed for them.

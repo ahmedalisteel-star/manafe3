@@ -57,6 +57,8 @@ section('1. NOT ATTACHED / NOT DESIGNED on assembly sheets');
 // p1 / p3 -> p4 / p6; 6 to 7 more sheets): re-measured. Was [66, 5f4f87f0712eb643] / 03a9cee2bac6; [64, 0a2fbb397f00baf8] /
 // a45e442ad6ea; [66, 975c3824f3c58dd4] / a2d567cad2eb (the fixtures of the bolts step: those values hold on them).
 const OLD = {
+  // 2026-12-26: the holes in a lipped C's web are drawn on the web, not in the middle of the flange: the six eave-strut sheets of each building only, every
+  // figure on them unchanged, all other sheets identical (compared sheet by sheet with e58fd923). rest was 0f7b6d68727aa600, 894d46e288c23ed8, 13c86054079245b4
   // item 14 (2026-12-23): the second purlin bolt, the end rafters' braces and splice in the fixtures, and "expandable" default NO in the stored form (the model ref
   // in every title block). On the fixtures before it, with the form's end walls set to 'frame', today's code still gives rest / P1: 9750ece518c627d9 /
   // 4d70ecaa5fc5, 6c8b529eab6e32c8 / bd5924ca7766, 73b9bdd344b5facd / aee34091be3a (checked)
@@ -70,9 +72,9 @@ const OLD = {
   // DetailCraft 0.16.0 merge (2026-12-23): upstream's assembly-sheet changes (plate marks and weld symbols kept readable, notes
   // clear of the title block, paint surface in the part list) re-measured rest / P1: ea823e435707da0e / a080ab38310b,
   // 99be2bcb0770bb96 / 4315b67107fb, 8294e3948f9d5b80 / 349ae91cba4b before (pre-merge code d736ca2a gives those, checked)
-  'building1.json': { rest: [76, '0f7b6d68727aa600'], P1: '8072d271db9f', P2: 'a9a6d54e376c', marks: ['p5', 'p7'] },
-  'building1-apex-result.json': { rest: [75, '894d46e288c23ed8'], P1: '855aaf46d744', P2: '6555598eb1f2', marks: ['p4', 'p6'] },
-  'building1-post-beam.json': { rest: [78, '13c86054079245b4'], P1: '9802aa36a3ae', P2: 'eb43399d7779', marks: ['p4', 'p6'] },
+  'building1.json': { rest: [76, '4b5ae89b16afb82b'], P1: '8072d271db9f', P2: 'a9a6d54e376c', marks: ['p5', 'p7'] },
+  'building1-apex-result.json': { rest: [75, '601b61910b107baa'], P1: '855aaf46d744', P2: '6555598eb1f2', marks: ['p4', 'p6'] },
+  'building1-post-beam.json': { rest: [78, '683c5e18bc23de69'], P1: '9802aa36a3ae', P2: 'eb43399d7779', marks: ['p4', 'p6'] },
 };
 const NA = 'NOT ATTACHED - needs detail (item 28)';
 for (const [name, o] of Object.entries(OLD)) {

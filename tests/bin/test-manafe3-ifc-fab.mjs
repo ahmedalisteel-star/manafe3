@@ -10,6 +10,7 @@
  *  4. weld sizes: read from the property set, ASSUMED said on the sheet, nothing made up where the file says nothing
  *  5. bolts: joints, nuts and washers, the bolt list and the anchor rod patterns; no such sheets without bolts (negative control)
  *  6. save and open keep all of it
+ *  7. general notes, sizes on cold-formed sections, holes on a lipped C's web, a long position table
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -207,6 +208,31 @@ const BF = file();
   // ---- 6. save and open ----
   const S = r.state, again = new Model(); again.load(JSON.parse(JSON.stringify(S)));
   ok(JSON.stringify(again.state.bolts) === JSON.stringify(S.bolts) && JSON.stringify(again.state.members) === JSON.stringify(S.members), '6: saved and opened: the same');
+}
+
+// ---- 7. general notes, cold-formed sections, long position tables (review of 2026-12-26) ----
+{
+  const F = file(), col = column(F), Zs = (t) => [[t / 2, -100], [-64.1, -100], [-64.1, -80], [-64.1 + t, -80], [-64.1 + t, -100 + t], [-t / 2, -100 + t], [-t / 2, 100], [64.1, 100], [64.1, 80], [64.1 - t, 80], [64.1 - t, 100 - t], [t / 2, 100 - t]];
+  for (let i = 0; i < 28; i++) {   // 28 plates on the web, 150 apart
+    F.el('IFCPLATE', 'cleat', [F.ext(F.rect(100, 60 + i), [20, 2.5, 700 + 150 * i], [0, 1, 0], [0, 0, 1], 12)]); const p = F.last; weldTo(F, p, col);
+    props(F, p, 'X_Weld', { Shop: true, Electrode: 'E70XX', Welds: '6 mm fillet both sides, 100 mm: cleat' + (i ? '' : ' (ASSUMED)') + ' -> c1' });
+  }
+  F.el('IFCMEMBER', 'girt', [F.ext(F.poly(Zs(1.8), 'Z 200x65x20x1.8'), [0, -250, 1980], [1, 0, 0], [0, 1, 0], 3000)]);
+  // a lipped C, 200 x 65 x 20 x 2, web at x 3000, open to +x; a hole through its web
+  F.el('IFCMEMBER', 'strut', [F.ext(F.poly([[0, -100], [65, -100], [65, -80], [63, -80], [63, -98], [2, -98], [2, 98], [63, 98], [63, 80], [65, 80], [65, 100], [0, 100]], 'C 200x65x20x2'), [3000, 0, 5000], [0, -1, 0], [1, 0, 0], 2000)]);
+  hole(F, F.last, [2990, -500, 5000], 'x', 18, 30);
+  for (const y of [-50, 50]) bolt(F, [-160, y, 2000], [1, 0, 0], 12, 35, 'CL1');
+  const r = await read(F), D = draw(r), notes = D.txt('notes'), mark = (n) => D.M.asmMark.get(r.by(n).bu ? r.by(n).id + '.s1.web' : r.by(n).id);
+  ok(has(notes, /^Electrode: E70XX/) && has(notes, /^1 pieces have a weld the file only ASSUMES/) && has(notes, /^dia 14$/) && has(notes, /^Weld between web and flanges/) && notes.includes('28'), '7: the notes say what the file says, and what it does not', notes);
+  const kg = notes[notes.indexOf('ASTM A572 Gr.50') + 2], sum = r.b.parts.reduce((s, p) => s + (p.plateWeight ?? p.weight), 0);
+  ok(near(Number(kg), sum, 1), '7: the steel adds up', [kg, sum]);
+  ok(!draw(R).txt('notes').some((q) => /^Electrode: E/.test(q)), '7: no electrode in the file, none written (negative control)');
+  const z = D.txt('assembly:' + mark('girt')), c = D.txt('assembly:' + mark('strut'));
+  ok(z.includes('t = 1.8') && z.includes('65') && z.includes('20') && c.includes('t = 2') && c.includes('20'), '7: thickness, flange and lip on the section, not rounded', [z, c]);
+  const { holeGeom } = await mod('drawings.js'), part = r.b.parts.find((p) => p.member === r.by('strut').id || p.id === r.by('strut').id);
+  ok(part.holes.length === 1 && near(holeGeom(part, part.holes[0]).c[0], 3001, 0.6), '7: a lipped C has its hole on the web, not in the middle of the flange', part.holes.map((h) => holeGeom(part, h).c));
+  const fit = D.set.sheets.find((q) => q.id === `assembly:${mark('COL')}:fit`).items.filter((q) => q.k === 'text'), yOf = (re) => fit.filter((q) => re.test(String(q.s))).map((q) => q.y ?? q.p?.[1] ?? q.at?.[1]);
+  ok(yOf(/^Flange = the outer/)[0] > yOf(/^Order of assembly/)[0] && fit.filter((q) => /^PL 12x/.test(String(q.s))).length >= 28, '7: 28 rows end above the order of assembly', [yOf(/^Flange = the outer/), yOf(/^Order of assembly/)]);
 }
 
 console.log(`test-manafe3-ifc-fab: ${pass} passed, ${fail} failed`);

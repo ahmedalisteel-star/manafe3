@@ -22,7 +22,8 @@ Everything NOT FOR ISSUE: analysis only, no member design.
 
 **IFC files made for fabrication are read in full (2026-12-25; MERGED into fast-track on the user's word).** Holes in tapered members, slots,
 weld sizes, bolts and anchor rods from another program's IFC, and a complete shop set from them (test file: 203 sheets, 3 772 holes, 1 822 bolts + 128 rods, every bolt in its holes).
-Members the file writes turned over are turned back and said. Record, the file's faults and limits: `docs/reports/ifc-import-fabrication.md`; test `test-manafe3-ifc-fab.mjs`.
+Members the file writes turned over are turned back and said. Four faults of the sheets corrected 2026-12-26 (general notes sheet, C / Z sizes, long position tables, lipped-C holes): on `claude/project-thread-8fz214`, NOT merged, waits for the user.
+Record, the file's faults and limits: `docs/reports/ifc-import-fabrication.md`; test `test-manafe3-ifc-fab.mjs`.
 
 **IFC import of full buildings DONE, in fast-track (PR 1, merged by the user 2026-12-24).** Tapered members, several solids, `IfcCsgSolid`, C / Z / L outlines and round bars are read; unread items
 are listed one by one. Test building: 135 → 561 of 561 elements, 47,420.7 → 72,902.6 kg. Record, weight comparison and limits:
