@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 /* SPDX-License-Identifier: Apache-2.0 */
+// module: run by bin/test-partcraft.mjs
 /**
  * test-tet.mjs — PartCraft's tetrahedral mesher and quadratic-tet solver (tetmesh.js, tetfea.js, amg.js, tet-elements.js,
  * tet-worker.js, the tet parts of sim.js), checked against closed-form and published references:
@@ -246,7 +247,7 @@ export async function runTetTests({ ok, section, near, oc = null, log = (m) => c
     ok(st.mesher === 'tet' && SIM.mesherOf(st) === 'tet', 'a new simulation study uses the tetrahedral mesh');
     const old = { v: 1, kind: 'static', material: 'steel', h: null, elem: 'h8i', modes: 4, seq: 0, constraints: [], loads: [] }, back = SIM.readSimStudy(JSON.parse(JSON.stringify(old)));
     ok(back.mesher === undefined && SIM.mesherOf(back) === 'voxel' && JSON.stringify(back) === JSON.stringify(old), 'a study saved before tets reads back unchanged and stays on the voxel mesh');
-    ok(throws(() => SIM.readSimStudy({ ...old, mesher: 'hex' }), /mesh type/) && throws(() => SIM.readSimStudy({ ...old, refineCurved: 'yes' }), /refinement/), 'an unknown mesher or a bad refinement flag is refused');
+    ok(throws(() => SIM.readSimStudy({ ...old, mesher: 'prism' }), /mesh type/) && throws(() => SIM.readSimStudy({ ...old, refineCurved: 'yes' }), /refinement/), 'an unknown mesher or a bad refinement flag is refused');
     ok(SIM.mesherOf({ ...st, kind: 'flow' }) === 'voxel', 'a flow study keeps its own grid');
     const fixed = bar.faces[plane(bar, [-1, 0, 0])], end = bar.faces[plane(bar, [1, 0, 0])];
     const s2 = { ...st, material: 'steel', constraints: [{ id: 'c1', type: 'fixed', faces: [B.faceRef(fixed)] }], loads: [{ id: 'l2', type: 'force', faces: [B.faceRef(end)], total: 100, dir: [0, -1, 0] }] };

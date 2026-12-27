@@ -1,13 +1,13 @@
 ---
-title: Detaliați o structură împreună cu Live TeamWork
-summary: Ce se schimbă în Manafe3 cât timp sunteți într-o sesiune Live TeamWork din Manafe3 Desktop: barele, îmbinările și fundațiile tuturor într-un singur model, anularea proprie și alăturarea dintr-un browser din aceeași rețea.
+title: Detaliați o structură împreună cu TeamWork
+summary: Ce se schimbă în Manafe3 cât timp sunteți într-o sesiune TeamWork din Manafe3 Desktop: barele, îmbinările și fundațiile tuturor într-un singur model, anularea proprie și alăturarea dintr-un browser din aceeași rețea.
 keywords: live, live teamwork, studio live, împreună, colaborare, sesiune, partajare live, alăturare, bare, îmbinări, cursor, indicator, vedeți-vă unii pe alții, nume, culoare, selecție, anulare, gazdă
 from: 22b1de62
 ---
 
 ## Ce veți afla
 
-Ce se întâmplă cu un model când mai mulți oameni îl detaliază în același timp. Manafe3 Desktop pornește și se alătură sesiunii Live TeamWork (Share, Join); această pagină se referă la modelul în sine.
+Ce se întâmplă cu un model când mai mulți oameni îl detaliază în același timp. Manafe3 Desktop pornește și se alătură sesiunii TeamWork (Share, Join); această pagină se referă la modelul în sine.
 
 ## Toți lucrează deodată
 

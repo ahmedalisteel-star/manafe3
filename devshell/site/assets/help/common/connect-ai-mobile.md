@@ -12,7 +12,7 @@ An AI app on a phone or tablet cannot read a settings file on your computer, so 
 
 ## How
 
-1. On the computer, open **Manafe3 Desktop › Connect your AI** and choose **Hosted connector**. Studio shows the address to add and asks you to sign in.
+1. On the computer, open **Manafe3 Desktop › Settings › Studio › AI in Studio › Connect your AI** and choose **Hosted connector**. Studio shows the address to add and asks you to sign in.
 2. In your AI app, add a connector (a "remote" or "custom" connector) with that address and sign in when asked.
 3. Keep Studio open. When it is closed the AI app says Manafe3 is not reachable.
 

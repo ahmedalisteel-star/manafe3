@@ -39,6 +39,9 @@ Claude's detailing rules — ACCEPTED by the user 2026-11-11 (except the embedme
     flanges (s_y/2 + c ≤ d/2 − tf), plate = footprint + 25 each side; outside: s_d = d + 2c, s_b = max(bf, 4d), plate
     edge c; embedment up to the pedestal depth − HEF_COVER (100); A2/A1 from the largest similar rectangle in the
     pedestal (≤ 4). Plate palette = the library's (12 … 70 mm).
+Frame bases, inside layout (user decision 2026-12-06, F2): rods 100 along the column depth × 120 across the web
+    (BaseSettings.frame_rods) as a minimum (each spacing = max(the rule, the setting)), checked for the fit between the
+    flanges; the plate size stays the rule's. Wind-column bases keep the rule.
 """
 
 from __future__ import annotations
@@ -96,6 +99,11 @@ class BaseSettings:
     hef_cover: float = 100.0
     anchor_reinforcement: bool = True
     rebar_fy: float = 500.0          # B500 (BS 4449), the Job units bars
+    #: frame bases, inside layout: rod spacing (along the column depth, across the web) in mm. User decision 2026-12-06
+    #: (F2): 100 x 120, to open the plate-washer gaps (docs/reports/f2-prep.md 7.2). None = the spacing rule. Used as a
+    #: MINIMUM: each spacing = max(the rule, this), so a larger rod keeps the rule's spacing; a layout that does not fit
+    #: between the flanges refuses that rod size.
+    frame_rods: tuple | None = (100.0, 120.0)
 
     def check(self) -> "BaseSettings":
         if self.anchor_grade not in ANCHOR_GRADES:
@@ -109,6 +117,10 @@ class BaseSettings:
         for k in ("rod_min_frame", "rod_min_wind", "hef_min_frame", "hef_min_wind", "hef_step", "hef_cover", "rebar_fy"):
             if not (isinstance(getattr(self, k), (int, float)) and getattr(self, k) > 0):
                 raise ValueError(f"{k} must be > 0")
+        if self.frame_rods is not None:
+            fr = self.frame_rods
+            if len(fr) != 2 or not all(isinstance(v, (int, float)) and v > 0 for v in fr):
+                raise ValueError("frame_rods = (along the column depth, across the web) in mm, both > 0 (or None)")
         if self.pedestal is not None:
             p = self.pedestal
             if set(p) != {"along_d", "across", "depth"} or not all(isinstance(p[k], (int, float)) and p[k] > 0 for k in p):
@@ -121,6 +133,8 @@ class BaseSettings:
         bad = set(d) - set(cls.__dataclass_fields__)
         if bad:
             raise ValueError(f"unknown base-plate settings: {', '.join(sorted(bad))}")
+        if isinstance(d.get("frame_rods"), list):
+            d["frame_rods"] = tuple(d["frame_rods"])
         return cls(**d).check()
 
     @property
@@ -346,8 +360,26 @@ def _anchor_row(cs: dict, chk, with_pedestal: bool, reinf: dict | None = None) -
     return out
 
 
+def frame_rod_layout(geo: dict, sec: dict, rods: tuple) -> dict:
+    """The user's frame-base rod spacing (BaseSettings.frame_rods, 2026-12-06) on the inside layout: rods (along the column
+    depth, across the web), each at least the rule's spacing for this rod (max of the two). Refused (fits False, why) when
+    it does not fit between the flanges; the plate (N x B) stays the rule's."""
+    s_y, s_x = max(float(rods[0]), geo["s_along_d"]), max(float(rods[1]), geo["s_across"])
+    g = dict(geo, s_along_d=s_y, s_across=s_x, f=s_y / 2, lever_to_web=s_x / 2 - sec["tw"] / 2, rods_from="frame_rods (user 2026-12-06)")
+    g.pop("why", None)
+    why = []
+    if s_y / 2 + geo["c"] > sec["d"] / 2 - sec["tf"] + 1e-9:
+        why.append(f"s/2 + c = {s_y / 2 + geo['c']:.0f} > d/2 - tf = {sec['d'] / 2 - sec['tf']:.0f}: the rods do not fit between the flanges")
+    g["fits"] = not why
+    if why:
+        g["why"] = "; ".join(why)
+    return g
+
+
 def _try(sec: dict, cases: list[dict], d_rod: float, st: BaseSettings, plate_grade: str, role: str) -> dict:
     geo = layout_geometry(sec, d_rod, st.layout)
+    if geo["fits"] and role == "frame" and st.layout == "inside" and st.frame_rods:
+        geo = frame_rod_layout(geo, sec, st.frame_rods)
     if not geo["fits"]:
         return {"ok": False, "geometry": geo, "why": geo["why"]}
     ped = st.pedestal

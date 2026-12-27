@@ -3,16 +3,16 @@ title: Connect your AI on a Mac
 summary: Let your own AI app work with the Manafe3 apps: one click in Manafe3 Desktop, or a short paste for each AI app. Includes the one-line test that proves it works.
 section: start
 order: 64
-keywords: ai, assistant, connect, mcp, claude, cursor, vs code, windsurf, codex, gemini, set up, test, macos
+keywords: ai, assistant, connect, mcp, claude, cursor, vs code, windsurf, codex, gemini, opencode, set up, test, macos
 ---
 
 ## What you will learn
 
-How to let the AI app you already use (Claude, Cursor, Visual Studio Code, Windsurf, Codex, Gemini…) reach your Manafe3 apps, how to check that it works in under a minute, and how to take it out again. The apps contain no AI; your AI app asks them to do things, and you decide what it may do. (For those who search for it: this uses the Model Context Protocol, "MCP".)
+How to let the AI app you already use (Claude, Cursor, Visual Studio Code, Windsurf, Codex, Gemini, OpenCode…) reach your Manafe3 apps, how to check that it works in under a minute, and how to take it out again. The apps contain no AI; your AI app asks them to do things, and you decide what it may do. (For those who search for it: this uses the Model Context Protocol, "MCP".)
 
 ## The easy way
 
-Open **Manafe3 Desktop › Connect your AI**. Studio looks for the AI apps on this computer, shows you in plain words what it would add to each one's settings, and writes it only after you press **Yes**. **Disconnect** takes it out again. Nothing secret is written into the AI app's settings.
+Open **Manafe3 Desktop › Settings › Studio › AI in Studio › Connect your AI**. Studio looks for the AI apps on this computer, shows you in plain words what it would add to each one's settings, and writes it only after you press **Yes**. **Disconnect** takes it out again. Nothing secret is written into the AI app's settings.
 
 ## Prove it works
 
@@ -145,11 +145,11 @@ This path comes from the AI app's public guides. If it does not match your insta
 This path comes from the AI app's public guides. If it does not match your install, use Studio's Connect, which looks first.
 :::
 
-### Codex CLI
+### OpenAI Codex CLI
 
 1. Open ~/.codex/config.toml (it is made if it does not exist; keep anything already in it).
 2. Add the Manafe3 entry below (inside "mcp_servers" if the file has one).
-3. Start Codex CLI and ask it the test prompt.
+3. Start OpenAI Codex CLI and ask it the test prompt.
 
 ```toml
 [mcp_servers.cadcraft]
@@ -190,11 +190,11 @@ This path comes from the AI app's public guides. If it does not match your insta
 This path comes from the AI app's public guides. If it does not match your install, use Studio's Connect, which looks first.
 :::
 
-### Gemini CLI
+### Google Gemini CLI
 
 1. Open ~/.gemini/settings.json (it is made if it does not exist; keep anything already in it).
 2. Add the Manafe3 entry below (inside "mcpServers" if the file has one).
-3. Start Gemini CLI and ask it the test prompt.
+3. Start Google Gemini CLI and ask it the test prompt.
 
 ```json
 {
@@ -215,6 +215,49 @@ This path comes from the AI app's public guides. If it does not match your insta
 
 :::tip
 This path comes from the AI app's public guides. If it does not match your install, use Studio's Connect, which looks first.
+:::
+
+### OpenCode
+
+1. Open ~/.config/opencode/opencode.json (it is made if it does not exist; keep anything already in it; if you use opencode.jsonc instead, open that one).
+2. Add the Manafe3 entry below (inside "mcp" if the file has one).
+3. Start OpenCode and ask it the test prompt.
+
+```json
+{
+  "mcp": {
+    "cadcraft": {
+      "type": "local",
+      "command": [
+        "npx",
+        "-y",
+        "@getcadcraft/mcp",
+        "connect"
+      ],
+      "enabled": true
+    }
+  }
+}
+```
+
+**Undo:** Delete the "cadcraft" entry from ~/.config/opencode/opencode.json.
+
+:::tip
+This path comes from the AI app's public guides. If it does not match your install, use Studio's Connect, which looks first.
+:::
+
+## One line in a terminal (in the lab)
+
+Instead of one card at a time, this connects every AI app it finds on this computer, and asks about each one before it writes. It needs Node.js.
+
+```sh
+npx @getcadcraft/mcp setup --all
+```
+
+`--dry-run` shows the plan and writes nothing; `npx @getcadcraft/mcp unsetup --all` takes it out again. The Manafe3 help topic **Use Manafe3 with an AI assistant** lists the apps and the other options.
+
+:::note
+The package you can download today (0.15.0) does not have `--all` yet: it answers `Unknown option`. This line comes with a later package.
 :::
 
 ## Browser AI and phones

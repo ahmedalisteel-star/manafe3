@@ -47,7 +47,9 @@ const partOf = (name) => built.parts.find((p) => p.member === m.state.members.fi
   const ak = nc.blocks.filter((b) => b.type === 'AK').map((b) => [b.rows[0].face, b.rows[2].nums[0], b.rows[2].nums[1]]);
   ok(JSON.stringify(ak) === JSON.stringify([['v', 7200, 200], ['o', 7200, 65], ['u', 7200, 65]]), 'contours: web and both flanges', ak);
   const bo = nc.blocks.find((b) => b.type === 'BO').rows.map((r) => [r.face, r.nums[0], Math.round(r.nums[1] * 10) / 10, r.nums[2]]);
-  ok(bo.length === 14 && bo.every((r) => r[0] === 'v' && r[3] === 14), '14 web holes Ø14', bo.length);
+  // items 20 / 18 (2026-12-16): + the 2 flange-brace bolt holes (engine x 1 401.9 / 5 793.857, y −47.879 / −52.121 → DSTV 52.1 / 47.9)
+  ok(bo.length === 16 && bo.every((r) => r[0] === 'v' && r[3] === 14), '16 web holes Ø14 (14 + 2 flange-brace bolts)', bo.length);
+  ok(bo.some((r) => Math.abs(r[1] - 1401.9) < 0.01 && r[2] === 52.1) && bo.some((r) => Math.abs(r[1] - 5793.857) < 0.01 && r[2] === 47.9), 'the brace holes by hand (y −47.879 + 100, −52.121 + 100)', bo);
   ok(bo.some((r) => r[1] === 40 && r[2] === 45) && bo.some((r) => r[1] === 40 && r[2] === 155) && bo.some((r) => r[1] === 3560 && r[2] === 133.3), 'hole positions by hand (y from the underside)', bo);
   const c = partOf('RA0-2');
   ok(readNc1(writeNc1(c, { mark: 'x' })).header.code === 'C', 'eave strut: code C');
@@ -62,8 +64,8 @@ const partOf = (name) => built.parts.find((p) => p.member === m.state.members.fi
   const rows = punchList(built, marks);
   const mk = marks.partMark.get(partOf('RA1-2').id);
   const mine = rows.filter((r) => r.mark === mk);
-  ok(mine.length === 14 && mine[0].x === 40 && mine[0].profile === 'Z200x65x20x2.0' && mine[0].length === 7200, 'one row per hole', mine[0]);
-  ok(new Set(mine.map((r) => r.y)).size === 3 && mine.some((r) => r.y === 133.3), 'y 45 / 133.3 / 155', [...new Set(mine.map((r) => r.y))]);
+  ok(mine.length === 16 && mine[0].x === 40 && mine[0].profile === 'Z200x65x20x2.0' && mine[0].length === 7200, 'one row per hole', mine[0]);
+  ok(new Set(mine.map((r) => r.y)).size === 5 && mine.some((r) => r.y === 133.3), 'y 45 / 133.3 / 155 / 52.1 / 47.9 (+ the 2 brace holes)', [...new Set(mine.map((r) => r.y))]);
   ok(rows.every((r) => /^[CZ]/.test(r.profile)) && punchListCsv(rows).startsWith('Mark,Profile,Grade,Length mm,Qty,Face,Hole x mm'), 'C and Z only; CSV');
 }
 

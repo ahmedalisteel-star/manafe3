@@ -56,6 +56,8 @@ export function arcOf(points, q) {
 /** The rise over the first `s` mm from the outlet; pieces = [{ a (arc start), len, slope }] in order from the outlet. */
 export function slopeRise(pieces, s) { return pieces.reduce((n, k) => n + k.slope * Math.max(0, Math.min(k.len, s - k.a)), 0); }
 
+/** Length of a polyline whose legs may lean (a wye's arm): straight-line distances, unlike route.js lengthOf, which reads orthogonal legs. */
+const plen = (pts) => { let n = 0; for (let i = 1; i < pts.length; i++) n += dist(pts[i - 1], pts[i]); return n; };
 const dirOut = (from, to) => { const dx = to[0] - from[0], dy = to[1] - from[1]; return Math.abs(dx) >= Math.abs(dy) ? [Math.sign(dx) || 1, 0, 0] : [0, Math.sign(dy) || 1, 0]; };
 const horizontal = (d) => d && Math.abs(d[2] || 0) < 0.1 && (Math.abs(d[0]) > 0.9 || Math.abs(d[1]) > 0.9);
 
@@ -78,8 +80,9 @@ export function gravityTree(opt) {
   const sizeFor = (flow) => sec(pick(flow, mainFloor, 'main') || R.sizes[R.sizes.length - 1]);
   const net = routeNetwork({
     source: { p: [opt.outlet.p[0], opt.outlet.p[1], zRef], out: opt.outlet.out }, pipe: true, flat: true, clearance: opt.clearance ?? 25,
+    pairs: true,
     terminals: terms.map((t) => ({ id: t.id, p: [t.p[0], t.p[1], zRef], out: horizontal(t.dir) ? t.dir.slice(0, 2).concat(0) : dirOut(t.p, opt.outlet.p), flow: Math.max(t.units, 1e-6), section: sec(t.size) })),
-    obstacles: opt.obstacles || [], sizeFor,
+    obstacles: opt.obstacles || [], sizeFor, zones: opt.zones && opt.zones.length ? opt.zones : undefined,
   });
   if (!net.ok) return { ok: false, runs: [], vents: [], failed: [...failed, ...net.failed], notes, zOut: null, drops: {}, net };
   for (const f of net.failed) failed.push(f);
@@ -99,10 +102,62 @@ export function gravityTree(opt) {
     P.slope = R.slopeOf(P.size.nominal) ?? 0.01;
     if (!pick(P.run.flow, floor, 'main')) failed.push({ id: P.run.terminal, error: 'too-big' });
   }
+  // 0.13 MEP.2: a branch never meets a drain square. Where the main runs straight for a little past the branch, the last stretch of the branch
+  // leans downstream at 45 degrees (a wye): the tee moves `h` mm towards the outlet and the branch keeps its own way in. Where the room is
+  // not there (a bend, a piece break or another branch close by, an obstacle) the square tee stays and the junction is not marked as a wye.
+  if (opt.wye !== false) {
+    const room = 150, taken = [];
+    const legStarts = []; { let a = 0; for (let i = 1; i < main.points.length; i++) { legStarts.push(a); a += dist(main.points[i - 1], main.points[i]); } }
+    // MW.1002: the branch's way in off the main's leg, or null where it cannot lean
+    const leanOf = (x) => {
+      const P = x.run.points, p0 = P[0], p1 = P[1];
+      if (!p1) return null;
+      const L0 = dist(p0, p1), od = x.t.size.od || 50;
+      let li = -1, bd = Infinity;
+      for (let i = 1; i < main.points.length; i++) {   // the leg of the main the branch ends on
+        const a = main.points[i - 1], b = main.points[i], L = dist(a, b), t = L ? Math.max(0, Math.min(1, ((p0[0] - a[0]) * (b[0] - a[0]) + (p0[1] - a[1]) * (b[1] - a[1])) / (L * L))) : 0;
+        const q = dist([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, 0], [p0[0], p0[1], 0]);
+        if (q < bd) { bd = q; li = i - 1; }
+      }
+      if (li < 0 || bd > 1e-3) return null;
+      const a = main.points[li], b = main.points[li + 1], Lm = dist(a, b);
+      if (!(Lm > 0)) return null;
+      const dm = [(b[0] - a[0]) / Lm, (b[1] - a[1]) / Lm], u = [-dm[0], -dm[1]];   // main's direction runs from the outlet; flow is the other way
+      const v = [(p1[0] - p0[0]) / L0, (p1[1] - p0[1]) / L0];
+      if (Math.abs(v[0] * dm[0] + v[1] * dm[1]) > 1e-6 || L0 < 100) return null;      // the branch has to come in square, with 100 mm of room
+      return { x, P, p0, p1, L0, od, li, u, v };
+    };
+    // MW.1002: two branches at one point from opposite sides become one double wye, so they lean together, by the same length
+    const sideOf = (x) => { const P = x.run.points, L = dist(P[0], P[1]) || 1; return [(P[1][0] - P[0][0]) / L, (P[1][1] - P[0][1]) / L]; };
+    const atPoint = (x) => tees.filter((y) => y !== x && Math.abs(y.s - x.s) <= 5);
+    const done = new Set();
+    for (const x of tees.slice().sort((p, q) => p.s - q.s)) {
+      if (done.has(x)) continue;
+      const near = atPoint(x), y = near.length === 1 && atPoint(near[0]).length === 1 && x.run.points[1] && near[0].run.points[1] ? near[0] : null;
+      const pair = y && sideOf(x)[0] * sideOf(y)[0] + sideOf(x)[1] * sideOf(y)[1] < -0.5 ? [x, y] : [x];
+      for (const g of pair) done.add(g);
+      const G = pair.map(leanOf);
+      if (G.some((g) => !g)) continue;
+      const { li } = G[0];
+      const h = Math.min(...G.map((g) => g.L0), Math.max(150, ...G.map((g) => 2 * g.od)));
+      const s = Math.min(...pair.map((g) => g.s)), sHi = Math.max(...pair.map((g) => g.s));
+      const toA = s - legStarts[li];                                                  // room on the main towards the outlet, in this leg
+      if (toA < h + room) continue;
+      if (pieces.some((k) => k.a > 1e-6 && k.a > s - h - room && k.a < sHi + room)) continue;   // a size change nearby
+      if (tees.some((t) => !pair.includes(t) && t.s > s - h - 2 * room && t.s < sHi + room) || taken.some((z) => z > s - h - 2 * room && z < sHi + room)) continue;
+      const leaned = G.map((g) => {
+        const Pp = [g.p0[0] + g.u[0] * h, g.p0[1] + g.u[1] * h, g.p0[2] || 0], A = [g.p0[0] + g.v[0] * h, g.p0[1] + g.v[1] * h, g.p0[2] || 0];
+        return [Pp, A, ...(h < g.L0 - 1e-6 ? [g.p1] : []), ...g.P.slice(2)].filter((q, i, arr) => !i || dist(q, arr[i - 1]) > 1e-6);
+      });
+      const hits = (pts, g) => hitsObstacle(pts, opt.obstacles || [], g.od / 2 + (opt.clearance ?? 25) - 1);
+      if (G.some((g, i) => hits(leaned[i], g) && !hits(g.P, g))) continue;
+      G.forEach((g, i) => { g.x.run = { ...g.x.run, points: leaned[i] }; g.x.s -= h; g.x.wye = true; taken.push(g.x.s); });
+    }
+  }
   const rise = (s) => slopeRise(pieces, s);
   const endT = byId.get(main.terminal);
   const attach = [{ t: endT, rise: rise(mainLen), run: mainRuns[mainRuns.length - 1], kind: 'end' }];
-  for (const x of tees) { const sl = R.slopeOf(x.t.size.nominal) ?? 0.01; attach.push({ t: x.t, rise: rise(x.s) + sl * lengthOf(x.run.points), run: x.run, kind: 'branch', s: x.s, slope: sl }); }
+  for (const x of tees) { const sl = R.slopeOf(x.t.size.nominal) ?? 0.01; attach.push({ t: x.t, rise: rise(x.s) + sl * plen(x.run.points), run: x.run, kind: 'branch', s: x.s, slope: sl }); }
   const given = Number.isFinite(opt.outlet.z);
   const zOut = given ? opt.outlet.z : Math.floor(Math.min(...attach.map((a) => a.t.p[2] - minTail - a.rise)));
   const drops = {};
@@ -125,10 +180,10 @@ export function gravityTree(opt) {
       from: last ? (endT.stack ? 'stack' : 'fixture') : 'joint', inverts: [zStart, zStart - P.slope * P.len] });
   });
   for (const x of tees) {
-    const sl = R.slopeOf(x.t.size.nominal) ?? 0.01, Lb = lengthOf(x.run.points), zStart = zOut + rise(x.s) + sl * Lb;
+    const sl = R.slopeOf(x.t.size.nominal) ?? 0.01, Lb = plen(x.run.points), zStart = zOut + rise(x.s) + sl * Lb;
     const flat = x.run.points.slice().reverse();   // terminal → the main
     runs.push({ role: 'branch', points: tail(x.t, zStart, flat), size: x.t.size.key, nominal: x.t.size.nominal, od: x.t.size.od, slope: sl, units: x.t.units, terminal: x.t.id,
-      from: x.t.stack ? 'stack' : 'fixture', inverts: [zStart, zStart - sl * Lb] });
+      from: x.t.stack ? 'stack' : 'fixture', wye: !!x.wye, inverts: [zStart, zStart - sl * Lb] });
     ventAt(x.t, flat, zStart, sl);
   }
   if (tees.length) notes.push('junction-wye');
@@ -136,9 +191,9 @@ export function gravityTree(opt) {
   // through the stack alone, this is its trap-to-vent distance
   const toOutlet = {};
   toOutlet[endT.id] = Math.round((Math.max(0, drops[endT.id]) + mainLen) * 10) / 10;
-  for (const x of tees) toOutlet[x.t.id] = Math.round((Math.max(0, drops[x.t.id]) + lengthOf(x.run.points) + x.s) * 10) / 10;
+  for (const x of tees) toOutlet[x.t.id] = Math.round((Math.max(0, drops[x.t.id]) + plen(x.run.points) + x.s) * 10) / 10;
   // a 45-degree wye where a drain meets a drain (a drain never takes a square tee): the run model draws what it can, the kind is named here
-  const junctions = tees.map((x) => ({ kind: 'wye', angle: 45, at: x.run.points[0].slice(), branch: x.t.id, size: x.t.size.key, nominal: x.t.size.nominal }));
+  const junctions = tees.map((x) => ({ kind: 'wye', angle: 45, leaned: !!x.wye, at: x.run.points[0].slice(), branch: x.t.id, size: x.t.size.key, nominal: x.t.size.nominal }));
   // the promise, checked on the real (sloped) centre lines
   const real = runs.map((r) => { const p = r.points.map(pt), out = [];
     let z = null; for (let i = 0; i < p.length; i++) { if (z === null) z = p[i][2]; else if (Math.abs(p[i][0] - p[i - 1][0]) + Math.abs(p[i][1] - p[i - 1][1]) > EPS) z -= r.slope * dist([p[i][0], p[i][1], 0], [p[i - 1][0], p[i - 1][1], 0]); else z = p[i][2]; out.push([p[i][0], p[i][1], z]); }
@@ -175,7 +230,7 @@ export function planDrainage(opt) {
   const fixtures = (opt.fixtures || []).filter((f) => f && f.p && f.units >= 0);
   const stacks = opt.stacks || [];
   if (!fixtures.length) return { ok: false, runs: [], vents: [], stacks: [], failed: [{ id: null, error: 'no-fixtures' }], notes: [], drops: {}, zOut: null };
-  const base = { rules: R, minTail, clearance: opt.clearance, obstacles: opt.obstacles || [], ventLength: opt.ventLength };
+  const base = { rules: R, minTail, clearance: opt.clearance, obstacles: opt.obstacles || [], ventLength: opt.ventLength, wye: opt.wye, zones: opt.zones };
   if (!stacks.length) {
     const r = gravityTree({ ...base, outlet: opt.outlet, terminals: fixtures });
     const vc = ventChecks(opt, fixtures, r.vents, r.toOutlet, r.runs, r.failed);

@@ -205,6 +205,179 @@ export async function siteConstraintsMode({ APP, ROOT, WebIFC, IfcModel, quiet }
     fs.rmSync(dir, { recursive: true, force: true });
   }
 
+  console.log('== 0.14 MW.577: a flood record and utility connections, checked against the building');
+  {
+    const SL = await import(path.join(APP, 'model-site-limits.js'));
+    const e3 = await boot(new TextEncoder().encode(N.newBuilding({ name: 'Flood', levels: N.stackLevels(2, 3000, (i) => 'Level ' + (i + 1)), fileName: 'flood.ifc', now: new Date('2026-11-11T12:00:00Z') })));
+    const W3 = () => new ModelWriter(WebIFC, e3.api, e3.mid);
+    const lv = () => OPS.snapshotModel(e3).levels;
+    e3.modelChange(OPS.changeLevel(lv()[0].guid, { elevation: 100000 }));
+    const G = lv()[0];
+    ok(near(G.elevation, 100000, 0.5), 'the ground level at 100.00 m', G.elevation);
+    e3.modelChange(MS.setSiteOutline({ storey: G.guid, points: [[0, 0], [20000, 0], [20000, 30000], [0, 30000]] }));
+    const wall = (a, b) => { e3.modelChange(OPS.drawWalls({ storey: G.guid, segs: [{ a, b }], typeKey: 'int-2x4', height: 2700 })); return MW.readWalls(W3()).find((x) => near(x.a[0], a[0], 1) && near(x.b[0], b[0], 1) && near(x.a[1], a[1], 1))?.guid; };
+    const pr = (totals = {}) => SC.siteProblems(W3(), { t, levelName: (id) => lv().find((l) => l.id === id)?.name || '', limits: { totals } });
+    const w1 = wall([2000, 2000], [8000, 2000]); wall([8000, 2000], [8000, 8000]); wall([8000, 8000], [2000, 8000]); wall([2000, 8000], [2000, 2000]);
+    ok(pr().length === 0, 'no records: no findings');
+    let n0 = e3.changes.length;
+    const rF = e3.modelChange(SL.addFlood({ level: 100300, freeboard: 300, name: 'River flood', reference: 'FZ-12' }), { label: 'Flood level' });
+    ok(e3.changes.length === n0 + 1, 'a flood record is one undo step');
+    const F = SL.readLimits(W3()).floods;
+    ok(F.length === 1 && F[0].guid === rF.guid && near(F[0].level, 100300, 0.01) && near(F[0].freeboard, 300, 0.01) && F[0].pts === null && F[0].name === 'River flood' && F[0].reference === 'FZ-12', 'read back: level, freeboard, whole site, name, reference', F);
+    let P = pr();
+    ok(P.length === 1 && P[0].code === 'site.flood.level' && /Level 1/.test(P[0].text), 'acceptance 1: the ground level (floor below 100.60) is listed', P.map((p) => p.text));
+    ok(P.some((p) => p.code === 'site.flood.level' && p.about[0].id === G.guid && /River flood \(FZ-12\)/.test(p.text)), 'it names the level and the record', P.map((p) => p.text));
+    e3.modelChange(OPS.changeLevel(G.guid, { elevation: 100700 }));
+    ok(pr().length === 0, 'acceptance 1: the level raised to 100.70 and it goes', pr().map((p) => p.text));
+    e3.modelChange(OPS.changeLevel(G.guid, { elevation: 100000 }));
+    // acceptance 2: a door with its sill at 100.20 on the low level
+    e3.modelChange(OPS.placeOpening({ wall: w1, typeKey: 'door-single', offset: 1500, width: 900, height: 2100, sill: 200 }));
+    P = pr();
+    ok(P.some((p) => p.code === 'site.flood.sill' && /sill is at/.test(p.text)), 'acceptance 2: the door with its sill at 100.20 is listed while the level is low', P.map((p) => p.text));
+    // acceptance 3: the flood area over the half of the site where the building is not
+    e3.modelChange(SL.changeFlood(rF.guid, { pts: [[10000, 0], [20000, 0], [20000, 30000], [10000, 30000]] }));
+    ok(SL.readLimits(W3()).floods[0].pts.length === 4 && pr().length === 0, 'acceptance 3: the area over the other half of the site: no finding', pr().map((p) => p.text));
+    e3.modelChange(SL.changeFlood(rF.guid, { pts: [[0, 0], [10000, 0], [10000, 30000], [0, 30000]] }));
+    ok(pr().some((p) => p.code === 'site.flood.level'), 'the area over the building half: the finding is back');
+    threw = null; try { e3.modelChange(SL.addFlood({ level: NaN, freeboard: 0 })); } catch (e) { threw = e.key; }
+    ok(threw === 'model.err.sl.level', 'a flood level that is not a number: refused', threw);
+    threw = null; try { e3.modelChange(SL.addFlood({ level: 1000, freeboard: 0, pts: [[0, 0], [1, 1]] })); } catch (e) { threw = e.key; }
+    ok(threw === 'model.err.sl.area', 'a flood area of two points: refused', threw);
+
+    console.log('-- utility connections');
+    threw = null; try { e3.modelChange(SL.addUtility({ kind: 'water', capacity: 1, unit: 'kVA' })); } catch (e) { threw = e.key; }
+    ok(threw === 'model.err.sl.unit', 'a water connection in kVA: refused', threw);
+    const rU = e3.modelChange(SL.addUtility({ kind: 'water', at: [10000, 0], capacity: 1.0, unit: 'L/s', name: 'Water main', reference: 'WM-1' }), { label: 'Connection' });
+    let U = SL.readLimits(W3()).utilities;
+    ok(U.length === 1 && U[0].kind === 'water' && U[0].capacity === 1 && U[0].unit === 'L/s' && near(U[0].at[0], 10000, 0.01) && U[0].name === 'Water main', 'read back: kind, capacity, unit, point, name', U);
+    const demand = { water: { value: 1.6, unit: 'L/s', figure: 'peak flow of the cold water system' } };
+    let Q = pr(demand).filter((p) => p.code === 'site.utility.over');
+    ok(Q.length === 1 && /1 L\/s/.test(Q[0].text) && /1\.6 L\/s/.test(Q[0].text) && /peak flow of the cold water system/.test(Q[0].text), 'acceptance 4: demand 1.6 L/s over 1.0 L/s warns with both numbers and the figure', Q.map((p) => p.text));
+    e3.modelChange(SL.changeUtility(rU.guid, { capacity: 2 }));
+    ok(pr(demand).filter((p) => p.code === 'site.utility.over').length === 0, 'acceptance 4: capacity raised to 2.0: the warning goes');
+    const rU2 = e3.modelChange(SL.addUtility({ kind: 'water', capacity: 0.5, unit: 'L/s' }));
+    e3.modelChange(SL.changeUtility(rU.guid, { capacity: 1 }));
+    Q = pr(demand).filter((p) => p.code === 'site.utility.over');
+    ok(Q.length === 1 && /1\.5 L\/s/.test(Q[0].text), 'several connections of one kind add up: 1.0 + 0.5 = 1.5 against 1.6', Q.map((p) => p.text));
+    ok(pr({ water: { value: 1.2, unit: 'm3/h', figure: 'x' } }).filter((p) => p.code === 'site.utility.over').length === 0, 'a total in another unit is never converted: no check');
+    const ur = SL.utilityProblems(W3(), { t });
+    ok(ur.rows.every((r) => r.status === 'nototal'), 'no calculation run: every kind with a capacity says no total in the model', ur.rows);
+    e3.modelChange(SL.addUtility({ kind: 'gas', capacity: 10, unit: 'kW' }));
+    ok(SL.utilityProblems(W3(), { t, totals: demand }).rows.some((r) => r.kind === 'gas' && r.status === 'nototal'), 'a gas connection in a model with no gas: no total in the model');
+    e3.modelChange(SL.addUtility({ kind: 'data' }));
+    ok(SL.readLimits(W3()).utilities.some((u) => u.kind === 'data' && u.capacity === 0 && u.unit === ''), 'a data connection has no capacity or unit');
+    e3.modelChange(SL.removeLimits([rU2.guid]));
+    ok(SL.readLimits(W3()).utilities.length === 3, 'a connection removed');
+
+    console.log('-- saved and reopened');
+    const bytes3 = e3.save();
+    const e4 = await boot(bytes3);
+    const L4 = SL.readLimits(new ModelWriter(WebIFC, e4.api, e4.mid));
+    ok(L4.floods.length === 1 && near(L4.floods[0].level, 100300, 0.01) && L4.floods[0].pts?.length === 4 && L4.utilities.length === 3 && L4.utilities.find((u) => u.kind === 'water').capacity === 1, 'acceptance 5: both records are there after Save as IFC and reopen', L4);
+    e3.undo();
+    ok(SL.readLimits(W3()).utilities.length === 4, 'undo brings the removed connection back');
+    e3.undo(); e3.undo();
+    ok(SL.readLimits(W3()).utilities.length === 2, 'undo takes the records off one step at a time');
+  }
+
+  console.log('== 0.14 MW.571: site_describe and site_place_building (an assistant reads the lot and places the building)');
+  {
+    const { siteTools } = await import(path.join(APP, 'site-agents.js'));
+    const e2 = await boot(new TextEncoder().encode(N.newBuilding({ name: 'Lot', levels: N.stackLevels(2, 3000, (i) => 'Level ' + (i + 1)), fileName: 'lot.ifc', now: new Date('2026-12-09T12:00:00Z') })));
+    const steps = [];
+    const env = { apply: async (label, o) => { steps.push(label); return e2.modelChange(o, { label }); } };
+    const tools = Object.fromEntries(siteTools({ env, E: () => e2 }).map((x) => [x.name, x]));
+    const W2 = () => new ModelWriter(WebIFC, e2.api, e2.mid);
+    const g1 = OPS.snapshotModel(e2).levels[0];
+    ok(tools.site_describe.untrusted === true && tools.site_describe.group === 'read' && tools.site_place_building.group === 'edit', 'both tools declared (read untrusted, change)');
+    const none = tools.site_describe.run({});
+    ok(none.site === null && /draws? it with the Site tool/.test(none.note), 'no site outline: site null and a sentence', none);
+    let refused = ''; try { await tools.site_place_building.run({ at: [0, 0] }); } catch (x) { refused = x.message; }
+    ok(/no site outline/.test(refused), 'place with no site outline: refused in a sentence', refused);
+    e2.modelChange(MS.setSiteOutline({ storey: g1.guid, points: [[0, 0], [30000, 0], [30000, 40000], [0, 40000]] }));
+    e2.modelChange(SC.setSetbacks({ setbacks: [3000, 3000, 3000, 3000] }));
+    e2.modelChange(SC.addConstraint({ storey: g1.guid, kind: 'servitude', shape: 'strip', pts: [[15000, 0], [15000, 40000]], width: 2000, servitude: 'sewer', name: 'Sewer', reference: 'D1' }));
+    const d = tools.site_describe.run({});
+    ok(near(d.site.area_m2, 1200) && near(d.site.perimeter_m, 140), 'site 30 by 40 m: area 1200, perimeter 140', d.site);
+    ok(d.buildingLine && near(d.buildingLine.area_m2, 816) && d.buildingLine.fromSetbacks === true, 'building line from the setbacks: 816 m2', d.buildingLine);
+    ok(d.setbacks_mm.length === 4 && d.setbacks_mm.every((x) => x === 3000), 'setbacks per edge');
+    ok(d.servitudes.length === 1 && d.servitudes[0].width_mm === 2000 && d.servitudes[0].reference === 'D1' && d.servitudes[0].kind === 'sewer', 'servitude with width, kind and reference', d.servitudes);
+    ok(d.levels.length === 2 && d.level === 'Level 1', 'levels and the level the axes are of');
+    e2.modelChange(OPS.drawWalls({ storey: g1.guid, segs: [{ a: [1000, 20000], b: [29000, 20000] }], typeKey: 'int-2x4', height: 2700 }));
+    const d2 = tools.site_describe.run({});
+    ok(d2.warnings.length > 0, 'a wall over the building line: a warning', d2.warnings);
+    const pl = await tools.site_place_building.run({ at: [5000, 6000], angle_deg: 15 });
+    ok(near(pl.building.at[0], 5000, 0.5) && near(pl.building.at[1], 6000, 0.5) && near(pl.building.angle_deg, 15, 0.01), 'place at (5000, 6000), 15 deg: the answer carries the new place', pl.building);
+    ok(steps.length === 1 && steps[0] === 'place the building on the site', 'one named step', steps);
+    ok(Array.isArray(pl.wallsOverLines), 'the walls over a line are listed');
+    e2.undo();
+    ok(near(tools.site_describe.run({}).building.angle_deg, 0, 0.01), 'undo once puts the building back');
+  }
+
+  console.log('== MW.1047: plot limits (height, coverage, floor area ratio)');
+  {
+    const SP = await import(path.join(APP, 'model-site-plot.js'));
+    const mk = async (lv = 2) => { const tx = N.newBuilding({ name: 'Plot', levels: N.stackLevels(lv, 3000, (i) => 'Level ' + (i + 1)), fileName: 'sp.ifc', now: new Date('2026-12-17T12:00:00Z') }); return boot(new TextEncoder().encode(tx)); };
+    let e = await mk(2);
+    const w = () => new ModelWriter(WebIFC, e.api, e.mid);
+    const lv = () => OPS.snapshotModel(e).levels;
+    const box = (level, x0, y0, x1, y1, h = 2700) => e.modelChange(OPS.drawWalls({ storey: level.guid, segs: [{ a: [x0, y0], b: [x1, y0] }, { a: [x1, y0], b: [x1, y1] }, { a: [x1, y1], b: [x0, y1] }, { a: [x0, y1], b: [x0, y0] }], typeKey: 'int-2x4', height: h }));
+    ok(SP.readPlot(w()).maxHeight === null && SP.plotProblems(w(), { t }).length === 0, 'an old file / new model: no limits, no problems');
+    let m = SP.plotMeasures(w());
+    ok(m.siteArea_m2 === null && m.coverage === null && m.ratio === null && m.notes.includes('nosite') && m.height === null, 'no site outline, no walls: nothing measured, the note says draw the outline', m);
+    e.modelChange(MS.setSiteOutline({ storey: lv()[0].guid, points: [[0, 0], [20000, 0], [20000, 30000], [0, 30000]] }));
+    box(lv()[0], 5000, 5000, 15000, 17000); box(lv()[1], 5000, 5000, 15000, 17000);
+    m = SP.plotMeasures(w());
+    // site 600 m2; one house 10 x 12 m outside faces (walls are centre lines, int-2x4 = 114.3 thick): footprint just over 120 m2
+    ok(near(m.siteArea_m2, 600, 0.001), 'site area 600 m2', m.siteArea_m2);
+    ok(m.covered_m2 > 119 && m.covered_m2 < 123 && near(m.coverage, m.covered_m2 / 6, 0.001), 'covered ground is the outer outline, about 120 m2, coverage about 20 percent', m);
+    ok(near(m.floor_m2, 2 * m.covered_m2, 0.01) && near(m.ratio, m.floor_m2 / 600, 0.0001) && m.ratio > 0.39 && m.ratio < 0.42, 'floor area is both levels: ratio about 0.4', m);
+    ok(near(m.height.value, 5700, 1) && m.height.from === 'Level 1' && !m.notes.includes('jut'), 'height: level 2 at 3000 + 2700 = 5700 from the lowest level; no jut note', m.height);
+    let threw = null;
+    for (const [k, v] of [['maxHeight', 0], ['maxHeight', -5], ['maxCoverage', 101], ['maxCoverage', -1], ['maxRatio', 0], ['maxRatio', 51]]) { try { e.modelChange(SP.setPlot({ [k]: v })); } catch (x) { threw = (threw || '') + x.key + ';'; } }
+    ok(threw === 'model.err.sp.height;model.err.sp.height;model.err.sp.coverage;model.err.sp.coverage;model.err.sp.ratio;model.err.sp.ratio;', 'bounds refused with the three keys', threw);
+    ok(SP.readPlot(w()).maxHeight === null, 'a refused change leaves nothing');
+    let n0 = e.changes.length;
+    e.modelChange(SP.setPlot({ maxHeight: 5000, maxCoverage: 15, maxRatio: 0.3, reference: 'Plan 12-B' }), { label: 'Plot limits' });
+    ok(e.changes.length === n0 + 1, 'saving is one undo step');
+    const P = SP.readPlot(w());
+    ok(P.maxHeight === 5000 && P.maxCoverage === 15 && P.maxRatio === 0.3 && P.reference === 'Plan 12-B', 'read back', P);
+    let pr = SP.plotProblems(w(), { t }), codes = pr.map((p) => p.code).sort().join(',');
+    ok(codes === 'site.plot.coverage,site.plot.height,site.plot.ratio' && pr.every((p) => /Plan 12-B/.test(p.text) && p.severity === 'warning'), 'three warnings, each with the reference', pr.map((p) => p.text));
+    ok(/5\.7/.test(pr.find((p) => p.code === 'site.plot.height').text) && /5\.0|5 /.test(pr.find((p) => p.code === 'site.plot.height').text), 'the height warning carries figure and limit', pr[0]?.text);
+    ok(SC.siteProblems(w(), { t }).filter((p) => p.code.startsWith('site.plot.')).length === 3, 'they are part of siteProblems');
+    // edge: limit equal to the rounded figure is not over
+    const R = SP.plotRows(w());
+    e.modelChange(SP.setPlot({ maxHeight: R.rows[0].have, maxCoverage: R.rows[1].have, maxRatio: R.rows[2].have }));
+    ok(SP.plotProblems(w(), { t }).length === 0, 'limits equal to the shown figures: no warning (rounded the way the dialog shows)');
+    e.modelChange(SP.setPlot({ maxHeight: R.rows[0].have - 2, maxCoverage: R.rows[1].have - 0.1, maxRatio: R.rows[2].have - 0.01 }));
+    ok(SP.plotProblems(w(), { t }).length === 3, 'one step under each figure: three warnings');
+    e.modelChange(SP.setPlot({ maxHeight: 9000, maxCoverage: 40, maxRatio: 0.8 }));
+    ok(SP.plotProblems(w(), { t }).length === 0 && SP.plotRows(w()).rows.every((r) => r.diff < 0), 'limits above the figures: none, and every row has room left');
+    // ground level
+    e.modelChange(SP.setPlot({ maxHeight: 9000, heightFrom: lv()[1].guid }));
+    m = SP.plotMeasures(w());
+    ok(near(m.height.value, 2700, 1) && m.height.from === 'Level 2', 'measured from the upper level: one storey less', m.height);
+    ok(m.floorLevels.join() === 'Level 2', 'levels below the ground level are not in the floor area', m.floorLevels);
+    // save, reopen
+    const bytes = e.save(), txt = new TextDecoder().decode(bytes);
+    ok(/CadCraft_SitePlot/.test(txt) && /MaxHeight/.test(txt), 'the saved file carries CadCraft_SitePlot');
+    e.undo(); e.undo();
+    e = await boot(bytes);
+    ok(SP.readPlot(w()).maxHeight === 9000 && SP.readPlot(w()).heightFrom === lv()[1].guid, 'reopened: the limits are there');
+    // clear all: the set goes
+    e.modelChange(SP.setPlot({}));
+    ok(SP.readPlot(w()).maxHeight === null && !/CadCraft_SitePlot/.test(new TextDecoder().decode(e.save())), 'all empty: no warnings and no property set');
+    // a jutting upper floor and a basement
+    e = await mk(2);
+    e.modelChange(MS.setSiteOutline({ storey: lv()[0].guid, points: [[0, 0], [20000, 0], [20000, 30000], [0, 30000]] }));
+    box(lv()[0], 5000, 5000, 15000, 15000); box(lv()[1], 5000, 5000, 18000, 15000);
+    m = SP.plotMeasures(w());
+    ok(m.notes.includes('jut'), 'an upper floor that juts out: the note says it is not counted', m.notes);
+    // old file without a site pset and a roof note
+    ok(SP.plotProblems(w(), { t }).length === 0, 'no limits typed on this one: nothing checked');
+  }
+
   console.log(`\n${good} passed, ${bad} failed`);
   return bad ? 1 : 0;
 }

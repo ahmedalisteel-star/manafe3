@@ -12,6 +12,12 @@ door (A 7000 4000 0 4000), BUILDING1_REQUEST below (= app/manafe3/peb-building.j
 2026-11-24 (user-approved; 370 → 430 members): read by test-manafe3-building, -design, -fieldfixes, -merge,
 -secondary-out and -merge011. Write it again with: the request below through TestClient, json.dumps(compact).
 
+Both files were written again 2026-12-01 for fast track F1, build step 1 (user-approved): host_id on every cleat and cap
+plate, and the 24 PL12 strut cleats 2 mm further up the slope (start, end). No other key and no app value changed.
+building1.json was written once more for build step 2 (user-approved 2026-12-01): only the 4 long gable-girt cleats
+(302 mm, on the rafter web, designed false + note) differ. App values: part marks 51 -> 52, assembly marks 43 -> 44,
+21,411.342 -> 21,414.407 kg (interim: the app attaches the plates in step 4). The apex result did not change.
+
 The hash is SHA-256 of canonical JSON (keys sorted, no spaces): the file's own layout does not matter, every value does.
 Negative controls: the apex building with the kink flange braces off (17b), and building 1 without its door (424
 members), hash differently.
@@ -75,6 +81,26 @@ def test_building1_fixture_matches_the_engine():
     roles = [m["role"] for m in rebuilt["members"]]
     assert len(roles) == 430 and len(rebuilt["cleats"]) == 196 and roles.count("flange_brace") == 128
     assert roles.count("jamb") == 2 and roles.count("header") == 1          # the door is in it
+
+
+POST_BEAM_REQUEST = {**BUILDING1_REQUEST, "end_first": "rafter", "end_last": "rafter"}
+
+
+def test_building1_post_beam_fixture_matches_the_engine():
+    """F1 step 5 (tests/bin/test-manafe3-attach-ifc.mjs): building1 with both end walls post-and-beam, as the API sends it."""
+    saved = json.loads((FIX / "building1-post-beam.json").read_text(encoding="utf-8"))
+    rebuilt = TestClient(app).post("/peb/building", json=POST_BEAM_REQUEST).json()
+    assert _canon_hash(rebuilt) == _canon_hash(saved), (
+        "fixtures/manafe3/building1-post-beam.json no longer matches the engine: write it again and re-check the app test")
+    # what the app test rests on: 196 cleats, 166 with a host, 10 cap plates with a host
+    assert len(rebuilt["cleats"]) == 196 and sum(1 for c in rebuilt["cleats"] if c["host_id"]) == 166
+    assert sum(1 for m in rebuilt["members"] if m.get("host_id")) == 10
+
+
+def test_building1_post_beam_negative_control_frame_walls_differ():
+    saved = json.loads((FIX / "building1-post-beam.json").read_text(encoding="utf-8"))
+    other = TestClient(app).post("/peb/building", json={**POST_BEAM_REQUEST, "end_last": "frame"}).json()
+    assert _canon_hash(other) != _canon_hash(saved)
 
 
 def test_building1_negative_control_without_the_door():

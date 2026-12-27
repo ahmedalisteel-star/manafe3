@@ -105,7 +105,8 @@ def test_restraints_from_the_model():
     assert len(r["rafter A"]["top"]) == len(lines_a) == 10
     # + the ridge-purlin flange brace (open item 11, 2026-11-16): 4 (was 3; the setting off gives 3 — below)
     assert len(r["rafter A"]["bottom"]) == 4 and r["rafter A"]["bottom"] == r["rafter B"]["bottom"]
-    assert r["rafter A"]["bottom"][-1] == pytest.approx(11081.1, abs=0.1)
+    # item 20 (2026-12-16): the ridge-purlin brace 26 up the slope onto the Z's free web face (old 11 081.1)
+    assert r["rafter A"]["bottom"][-1] == pytest.approx(11081.1 + 26, abs=0.1)
     off = restraints(peb_building(BuildingInput(**B1, ridge_flange_braces=False, wc_top_flange_braces=False)), info, 12000.0)
     assert off["rafter A"]["bottom"] == r["rafter A"]["bottom"][:3]                 # NEGATIVE CONTROL: the old three
     assert all(0 < s < r["rafter A"]["length"] for s in r["rafter A"]["top"])
@@ -113,9 +114,15 @@ def test_restraints_from_the_model():
     r1 = restraints(out, line(0), 0.0)
     # + the brace at the purlin nearest the quarter-span wind column (5151.2; step 5d, 2026-11-17) on the END frame only
     extra = [v for v in r1["rafter A"]["bottom"] if v not in r["rafter A"]["bottom"]]
-    assert extra == [pytest.approx(5151.2, abs=0.1)] and len(r1["rafter A"]["bottom"]) == 5 and len(r1["rafter A"]["top"]) == 10
+    # item 18 (2026-12-16, Claude's "next purlin", TO CONFIRM): RA5's brace would sit on the cap plate → RA6, one purlin
+    # space (1 185.985) further up, + 26 (item 20): 5 151.2 → 6 363.2
+    assert extra == [pytest.approx(5151.2 + 1185.985 + 26, abs=0.1)] and len(r1["rafter A"]["bottom"]) == 5 and len(r1["rafter A"]["top"]) == 10
     r1_off = restraints(peb_building(BuildingInput(**B1, wc_top_flange_braces=False)), line(0), 0.0)
     assert r1_off["rafter A"]["bottom"] == r["rafter A"]["bottom"]                  # NEGATIVE CONTROL: the old equality
     # negative control: a building with an end-RAFTER wall at line 1 has no main frame there, so no frame braces either
     o2 = peb_building(BuildingInput(**B1, end_first="rafter"))
-    assert not any(m["role"] == "flange_brace" and abs(m["start"][0]) < 1 for m in o2["members"])
+    # (none until 2026-12-23) item 14: only the end rafter's own braces at its 5 column tops, one per corner, WF2, WF4 and the ridge pair,
+    # all on the rafter: no haunch or column brace of a main frame
+    e2 = [m for m in o2["members"] if m["role"] == "flange_brace" and abs(m["start"][0]) < 1]
+    assert len(e2) == 6 and all(m["host"] in ("rafter A", "rafter B") for m in e2)
+    assert sorted(m["line"] for m in e2) == ["RA1", "RA10", "RA6", "RB1", "RB10", "RB6"]

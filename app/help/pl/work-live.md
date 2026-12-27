@@ -1,13 +1,13 @@
 ---
-title: Detalowanie jednej konstrukcji razem w Live TeamWork
-summary: Co zmienia się w Manafe3, gdy jesteś w sesji Live TeamWork z Manafe3 Desktop: elementy, połączenia i fundamenty wszystkich w jednym modelu, własne cofanie i dołączanie z przeglądarki w tej samej sieci.
+title: Detalowanie jednej konstrukcji razem w TeamWork
+summary: Co zmienia się w Manafe3, gdy jesteś w sesji TeamWork z Manafe3 Desktop: elementy, połączenia i fundamenty wszystkich w jednym modelu, własne cofanie i dołączanie z przeglądarki w tej samej sieci.
 keywords: live, live teamwork, studio live, razem, współpraca, sesja, udostępnij na żywo, dołącz, elementy, połączenia, kursor, wskaźnik, widzieć się nawzajem, imiona, kolor, zaznaczenie, cofnij, gospodarz
 from: 22b1de62
 ---
 
 ## Czego się nauczysz
 
-Co dzieje się z modelem, gdy kilka osób go detaluje jednocześnie. Manafe3 Desktop rozpoczyna i dołącza do sesji Live TeamWork (Udostępnij, Dołącz); ta strona dotyczy samego modelu.
+Co dzieje się z modelem, gdy kilka osób go detaluje jednocześnie. Manafe3 Desktop rozpoczyna i dołącza do sesji TeamWork (Udostępnij, Dołącz); ta strona dotyczy samego modelu.
 
 ## Wszyscy pracują jednocześnie
 

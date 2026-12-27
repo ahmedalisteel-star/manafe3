@@ -106,8 +106,14 @@ def test_hairpins_do_not_fix_a_pryout_failure():
     assert _with_reinforcement([({"name": "c"}, chk(with_pryout))], st) is None
 
 
+
+def RULE(**kw) -> BaseSettings:
+    """The spacing RULE (the longhand in this file's docstring: rods 80 x 100 for M20). The user's frame-base default
+    frame_rods 100 x 120 (2026-12-06) is tested by hand in test_parts.py."""
+    return BaseSettings(frame_rods=None, **kw)
+
 def test_no_pedestal_plate_designed_anchors_not_evaluated():
-    r = design_base(_joint(), SEC, "S355", BaseSettings())
+    r = design_base(_joint(), SEC, "S355", RULE())
     assert r["status"] == "PLATE DESIGNED - ANCHORS NOT EVALUATED" and any("pedestal" in m for m in r["missing"])
     assert WASHER_NOTE in r["notes"] and r["rod"]["label"] == "M20" and r["plate_grade"] == "S355JR"
     assert r["anchor_type"].startswith("headed") and r["anchor_grade_source"]["checked_against_source"] is False
@@ -124,7 +130,7 @@ def test_no_pedestal_plate_designed_anchors_not_evaluated():
 
 
 def test_small_pedestal_anchor_reinforcement_first():
-    r = design_base(_joint(), SEC, "S355", BaseSettings(pedestal=SMALL))
+    r = design_base(_joint(), SEC, "S355", RULE(pedestal=SMALL))
     assert r["status"] == "DESIGNED WITH ANCHOR REINFORCEMENT - DEVELOPMENT NOT EVALUATED"
     assert r["rod"]["label"] == "M20" and r["hef"] == 300
     ar = r["anchor_reinforcement"]
@@ -133,7 +139,7 @@ def test_small_pedestal_anchor_reinforcement_first():
     assert u["interaction"] == pytest.approx(0.885, abs=1e-3)
     assert any("developed" in m for m in r["missing"])                       # the development is stated, never a pass
     # negative control: reinforcement switched off → FAILS, naming shear breakout and the reinforcement first
-    off = design_base(_joint(), SEC, "S355", BaseSettings(pedestal=SMALL, anchor_reinforcement=False))
+    off = design_base(_joint(), SEC, "S355", RULE(pedestal=SMALL, anchor_reinforcement=False))
     assert off["status"] == "FAILS" and any("shear breakout" in f and f.split(": ", 1)[1].startswith("anchor reinforcement") for f in off["fixes"])
     json.dumps(r, allow_nan=False)
 
@@ -151,7 +157,7 @@ def test_not_evaluated_cases():
 
 
 def test_st37_plate_from_the_ecp_values():
-    r = design_base(_joint(), SEC, "St 37", BaseSettings())
+    r = design_base(_joint(), SEC, "St 37", RULE())
     assert r["plate_grade"] == "St 37" and r["status"] == "PLATE DESIGNED - ANCHORS NOT EVALUATED"
     upl = next(c for c in r["cases"] if c["name"] == "max uplift")
     # Fy 2.40 t/cm² × 98.0665 = 235.36 MPa: t = √(4 × 12 242.75 × 46 / (0.9 × 235.36 × 86)) = 11.120 mm
@@ -162,6 +168,37 @@ def test_outside_layout_uses_the_library_tension_interface():
     r = design_base(_joint(), SEC, "S355", BaseSettings(layout="outside"))
     upl = next(c for c in r["cases"] if c["name"] == "max uplift")
     assert "inside_plate" not in upl and r["geometry"]["layout"] == "outside"
+
+
+def test_new_default_frame_rods_by_hand():
+    """User 2026-12-06: frame rods 100 x 120 (the default) against the rule layout 80 x 100, same column (tw 8), by hand.
+    Inside-rod plate t ~ sqrt(lever / b_eff), b_eff = (2 lever + s_along) / 2: rule lever 50 - 4 = 46, b_eff 86; new
+    lever 60 - 4 = 56, b_eff 106; ratio sqrt((56/106) / (46/86)) = 0.99383: 9.055 -> 8.999 (S355), 11.120 -> 11.052 (St 37).
+    Small pedestal 600 (along d) x 500, hef 300: three or more edges within 1.5 hef, so hef' = ca,max / 1.5 (ACI 318-19
+    17.6.2.1.2): rule ca 200 (across) / 260 (along) -> hef' 173.33; new ca 190 / 250 -> hef' 166.67. ANc = 500 x 600 in
+    both (the pedestal); ANco = 9 hef'^2 = 270 400 / 250 000; psi_ed = 0.7 + 0.3 ca,min / (1.5 hef') = 0.93077 / 0.928;
+    Ncbg new / rule = (300000/250000) / (300000/270400) x 0.928/0.93077 x (166.67/173.33)^1.5 = 1.01677. Interaction
+    17.8.3 (ut + uv) / 1.2 with Nua 48.971, Vua 44.12, phiVn with the hairpin 84.823: 0.885 -> 0.878."""
+    k = math.sqrt((56 / 106) / (46 / 86))
+    new = design_base(_joint(), SEC, "S355", BaseSettings())
+    rule = design_base(_joint(), SEC, "S355", RULE())
+    assert (new["geometry"]["s_along_d"], new["geometry"]["s_across"], new["geometry"]["lever_to_web"]) == (100, 120, 56)
+    t_new = next(c for c in new["cases"] if c["name"] == "max uplift")["inside_plate"]["t_req"]
+    t_rule = next(c for c in rule["cases"] if c["name"] == "max uplift")["inside_plate"]["t_req"]
+    assert t_rule == pytest.approx(9.055, abs=1e-3) and t_new == pytest.approx(9.055 * k, abs=1e-3) and round(t_new, 3) == 8.999
+    st37 = design_base(_joint(), SEC, "St 37", BaseSettings())
+    t37 = next(c for c in st37["cases"] if c["name"] == "max uplift")["inside_plate"]["t_req"]
+    assert t37 == pytest.approx(math.sqrt(4 * 12242.75 * 56 / (0.9 * 235.36 * 106)), rel=1e-6) and round(t37, 3) == 11.052
+    ratio = (300000 / 250000) / (300000 / 270400) * (0.928 / (0.7 + 0.3 * 200 / 260)) * (166.6667 / 173.3333) ** 1.5
+    assert ratio == pytest.approx(1.01677, abs=2e-5)
+    rp = design_base(_joint(), SEC, "S355", RULE(pedestal=SMALL))
+    np_ = design_base(_joint(), SEC, "S355", BaseSettings(pedestal=SMALL))
+    br = lambda r: next(m for a in r["anchors"] if a["case"] == "max uplift" for m in a["modes"] if m["mode"] == "17.6.2 concrete breakout")["phiRn"]
+    assert br(np_) == pytest.approx(br(rp) * ratio, rel=2e-4)                   # 90.35 -> 91.87
+    inter = (48.971 / (br(rp) * ratio) + 44.12 / 84.823) / 1.2
+    u = next(c for c in np_["anchor_reinforcement"]["cases"] if c["case"] == "max uplift")
+    assert inter == pytest.approx(0.8777, abs=2e-4) and u["interaction"] == pytest.approx(inter, abs=2e-4)
+    assert next(c for c in rp["anchor_reinforcement"]["cases"] if c["case"] == "max uplift")["interaction"] == pytest.approx(0.885, abs=1e-3)
 
 
 @pytest.mark.slow
@@ -181,8 +218,14 @@ def test_building_1_bases():
     assert len(r["bases"]) == 16 and r["counts"] == {"PLATE DESIGNED - ANCHORS NOT EVALUATED": 16}   # 10 frame + 6 wind columns
     assert r["banner"].startswith("NOT FOR ISSUE") and r["warnings"] and WASHER_NOTE in r["notes"]
     sm = building_bases(jr, out, BaseSettings(pedestal=SMALL))
-    # interior frames (thrust 64.8 kN): hairpins; end frames (35.5 kN) and wind columns pass without
-    assert sm["counts"] == {"DESIGNED": 10, "DESIGNED WITH ANCHOR REINFORCEMENT - DEVELOPMENT NOT EVALUATED": 6}
+    # frame rods 100 x 120 (user 2026-12-06, the default): interior AND end frames need hairpins, the 6 wind columns pass
+    # without. Old (rule 80 x 100): DESIGNED 10 / WITH REINFORCEMENT 6 - the end frames F1 / F5 went DESIGNED -> WITH
+    # REINFORCEMENT, 17.7.2 shear breakout U 0.984 -> 1.010 (edge along d (600 - 80)/2 = 260 -> (600 - 100)/2 = 250);
+    # approved by the user 2026-12-06, HANDOVER F2 step 1
+    assert sm["counts"] == {"DESIGNED": 6, "DESIGNED WITH ANCHOR REINFORCEMENT - DEVELOPMENT NOT EVALUATED": 10}
+    assert all(x["status"].startswith("DESIGNED WITH ANCHOR") for x in sm["bases"] if x["joint"][:2] in ("F1", "F5"))
+    rule = building_bases(jr, out, RULE(pedestal=SMALL))                     # negative control: the old rule, the old counts
+    assert rule["counts"] == {"DESIGNED": 10, "DESIGNED WITH ANCHOR REINFORCEMENT - DEVELOPMENT NOT EVALUATED": 6}
     js = {j["id"]: j for j in jr["joints"]}
     for x in sm["bases"]:
         if x["type"] == "base":

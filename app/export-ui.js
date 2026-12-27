@@ -7,11 +7,13 @@
  */
 import { t as tr } from './i18n.js';
 import { writeIfc } from './ifc.js';
+import { IFC_CHOICES, exportInSchema, lastChoice, noteLines, rememberChoice } from './ifc/export-schema.js';
 import { ncRefusal, writeNc1 } from './nc1.js';
+import { cutFiles } from './cutfile.js';   // FX.852: DXF cutting files of the plates
 import { zip } from './zip.js';
 import { bomTables } from './marks.js';
 import { sectionsCsv, toCsv } from './csv.js';
-import { cutListTables } from './nest.js';
+import { cutListTables, plateCutTable } from './nest.js';
 import { phaseReport, reportCsv, reportSheets } from './report.js';
 import { toPdf } from './pdf.js';
 import { paperLabel } from './paper.js';
@@ -23,9 +25,28 @@ export function mountExports(ctx) {
   const { print, safeName, download, nestResult, ask } = ctx;
 
   // ---- exports ----
-  function exportIfc() {
+  /** 0.11 IFC43.2: the IFC version. `o.ifcSchema` (the Export set's answer) skips the question; null = the person cancelled. */
+  async function pickIfcSchema(o) {
+    if (o && IFC_CHOICES.includes(o.ifcSchema)) return o.ifcSchema;
+    const last = lastChoice();
+    const k = await ask({ title: tr('ifc.schema.label'), text: tr('ifc.schema.note.43'), buttons: [['cancel', tr('app.ask.cancel'), 'btn-line'], ['IFC4', tr('ifc.schema.4'), last === 'IFC4' ? 'btn-plot' : 'btn-line'], ['IFC4X3_ADD2', tr('ifc.schema.43'), last === 'IFC4X3_ADD2' ? 'btn-plot' : 'btn-line']] });
+    if (!IFC_CHOICES.includes(k)) return null;
+    rememberChoice(k);
+    return k;
+  }
+  async function exportIfc(o = {}) {
     if (!ctx.built.parts.length && !ctx.model.state.footings.length && !ctx.rcb.items.length && !ctx.rcb.loose.length) { print(tr('app.export.nothing')); return; }
-    const txt = writeIfc(ctx.model.state, ctx.built, ctx.marks, ctx.schedule, {});
+    const schema = await pickIfcSchema(o);
+    if (!schema) return;
+    let txt = writeIfc(ctx.model.state, ctx.built, ctx.marks, ctx.schedule, {});
+    if (schema !== 'IFC4') {
+      const r = await exportInSchema(txt, schema);
+      if (r.refused) { print(tr('ifc.schema.refused', { why: r.problems[0] ? r.problems[0].text : '' })); return; }
+      txt = r.text;
+      print(tr('ifc.schema.exported', { version: tr('ifc.schema.43'), file: safeName() + '.ifc' }) + (r.n ? ' ' + tr('ifc.schema.problems', { n: r.n }) + ' ' + noteLines(r, 3).join(' ') : ''));
+      download(safeName() + '.ifc', txt, 'application/x-step');
+      return;
+    }
     download(safeName() + '.ifc', txt, 'application/x-step');
     print(tr('app.export.ifc', { parts: ctx.built.parts.length, bolts: ctx.built.bolts.length, footings: ctx.model.state.footings.length, bars: ctx.built.footings.reduce((s, f) => s + f.bars.reduce((t, g) => t + g.count, 0), 0) }));
     if (ctx.rcb.items.length || ctx.rcb.loose.length) print(tr('app.export.ifc', { parts: ctx.built.parts.length, bolts: ctx.built.bolts.length, footings: ctx.model.state.footings.length, bars: ctx.built.footings.reduce((s, f) => s + f.bars.reduce((t, g) => t + g.count, 0), 0) }) + ' ' + tr('rc.export.ifc', { n: ctx.rcb.items.length, bars: ctx.rcb.items.reduce((s, i) => s + i.res.groups.reduce((t2, g) => t2 + g.count, 0), 0) + ctx.rcb.loose.reduce((s, g) => s + g.count, 0) }));
@@ -110,15 +131,23 @@ export function mountExports(ctx) {
       return ex ? exportWith(ex) : undefined;
     });
   }
+  /** FX.852: one DXF per plate mark, the true outline and holes at full size, zipped. */
+  function exportCutDxf() {
+    const files = cutFiles(ctx.built, ctx.marks);
+    if (!files.length) { print(tr('app.export.cutdxf.none')); return; }
+    download(safeName() + ' DXF.zip', new Blob([zip(files)], { type: 'application/zip' }));
+    print(tr('app.export.cutdxf.done', { n: files.length }));
+  }
   function exportBom() {
     const t = bomTables(ctx.marks, ctx.built.bolts);
-    download(safeName() + ' BOM.csv', '﻿' + sectionsCsv([[tr('app.k.parts'), t.parts], [tr('app.k.assemblies'), t.assemblies], [tr('app.rep.bolts'), t.bolts]]), 'text/csv');
+    // Manafe3 (changed file, MANAFE3-CHANGES.md; F1 step 6): the notes below the BOM go in the CSV too
+    download(safeName() + ' BOM.csv', '﻿' + sectionsCsv([[tr('app.k.parts'), t.parts], [tr('app.k.assemblies'), t.assemblies], [tr('app.rep.bolts'), t.bolts], ...(t.notes?.length > 1 ? [['Notes', t.notes]] : [])]), 'text/csv');   // i18n-ignore: Manafe3 words
     print(tr('app.export.bom', { n: ctx.marks.parts.length }));
   }
 
   function exportNest() {
-    const T = cutListTables(nestResult());
-    download(safeName() + ' ' + tr('nest.file') + '.csv', '\ufeff' + sectionsCsv([[tr('nest.summary'), T.summary], [tr('nest.bars'), T.bars]]), 'text/csv');
+    const T = cutListTables(nestResult()), plates = plateCutTable(ctx.built, ctx.marks);
+    download(safeName() + ' ' + tr('nest.file') + '.csv', '\ufeff' + sectionsCsv([[tr('nest.summary'), T.summary], [tr('nest.bars'), T.bars], ...(T.splices.length ? [[tr('nest.splices', { n: T.splices.at(-1)[3] }), T.splices]] : []), ...(plates.length ? [[tr('nest.plates'), plates]] : [])]), 'text/csv');
     print(tr('nest.saved'));
   }
   function exportReport() {
@@ -146,5 +175,5 @@ export function mountExports(ctx) {
     print(tr('app.export.bending', { n: ctx.schedule.rows.length }));
   }
 
-  return { exportIfc, exportUsd, machinesReady, sendNc, exportNc, exportBom, exportNest, exportReport, exportReportPdf, exportKiss, exportBending };
+  return { exportCutDxf, exportIfc, exportUsd, machinesReady, sendNc, exportNc, exportBom, exportNest, exportReport, exportReportPdf, exportKiss, exportBending };
 }

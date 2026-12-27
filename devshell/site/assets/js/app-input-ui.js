@@ -126,11 +126,13 @@ function mount(cfg, reg) {
     closeMenus();
     const w = why(c, target(c));
     if (w) { status(T('shell.input.cant', { cmd: label(id), why: w }), true); return false; }
+    let done = false;
     if (H.prepare) {
       const p = await H.prepare(c);
-      if (p) { status(T('shell.input.cant', { cmd: label(id), why: p }), true); return false; }
+      if (p && p !== true) { status(T('shell.input.cant', { cmd: label(id), why: p }), true); return false; }
+      done = p === true;   // prepare() ran the command itself (CadCraft's Open a sample, FX.1196): no click
     }
-    target(c)?.click();
+    if (!done) target(c)?.click();
     last = id;
     window.dispatchEvent(new CustomEvent('cc-input-run', { detail: { id, label: label(id) } }));   // BK.147: the history of what led to here (ai-history.js) lists the commands a person started
     if (rememberSplit(id)) {   // the used tool is now the split's face
@@ -199,12 +201,21 @@ function mount(cfg, reg) {
   // ---- 0.7 RIBBON-COMPACT: split buttons, inline controls, a group's extra tools, arrows inside a group ----
   const live = (id) => { const c = byId.get(id); return !!c && !(c.optional && !target(c)); };
   /** A split button: the face is the last tool used (S.splits, per app), a small arrow lists them all. */
-  function splitBtn(ids, size) {
+  function splitBtn(ids, size, menu) {
     const have = ids.filter(live);
     if (!have.length) return null;
     const key = ids.join('+'), saved = (S.splits || {})[key];
     const face = have.includes(saved) ? saved : have[0];
     const big = size === 'lg';
+    if (menu) {   // owner 2026-12-13: a menu split is one button that only opens its list (the face is the summary, named by the menu's label)
+      const name = tx(menu.label), c = byId.get(have[0]);
+      const list = el('div', { className: 'cc-in-list', role: 'menu', 'aria-label': name });
+      for (const id of have) list.append(menuItem(id));
+      return el('div', { className: 'cc-in-split cc-in-split-' + size, 'data-split': key },
+        el('details', { className: 'cc-in-menu cc-in-splitmenu cc-in-split-menu', 'data-in-menu': '' },
+          el('summary', { className: 'cc-in-tool cc-in-rv ' + (big ? 'cc-in-big' : 'cc-in-sm'), title: name, 'aria-label': name },
+            el('i', { className: 'bi ' + (c?.icon || 'bi-dot'), 'aria-hidden': 'true' }), el('span', {}, name, el('i', { className: 'bi bi-caret-down-fill cc-in-split-caret', 'aria-hidden': 'true' }))), list));
+    }
     const btn = toolBtn(face, big, !big);
     const list = el('div', { className: 'cc-in-list', role: 'menu', 'aria-label': label(face) });
     for (const id of have) list.append(menuItem(id));
@@ -257,7 +268,7 @@ function mount(cfg, reg) {
   function panelButtons(pn) {
     const lay = IP.panelLayout(pn);
     const plain = lay.every((x) => x.kind === 'cmd' && x.size === 'lg');
-    const nodes = lay.map((x) => (x.kind === 'cmd' ? toolBtn(x.id, true, x.size === 'sm') : x.kind === 'split' ? splitBtn(x.ids, x.size) : controlNode(x.name, x.size))).filter(Boolean);
+    const nodes = lay.map((x) => (x.kind === 'cmd' ? toolBtn(x.id, true, x.size === 'sm') : x.kind === 'split' ? splitBtn(x.ids, x.size, x.menu) : controlNode(x.name, x.size))).filter(Boolean);
     return { nodes, plain };
   }
   /** The last tool used becomes a split's face (per app, remembered). */
@@ -513,7 +524,8 @@ function mount(cfg, reg) {
     for (const p of list) {
       const r = IP.resolve(p, STYLES);
       const on = p.id === S.style;
-      cards.append(el('label', { className: 'cc-in-card' + (on ? ' is-on' : '') },
+      const preview = p.builtin && /keys$/.test(p.id) && has('input.keys.list') ? keySetLines(p).join('\n') : '';   // MW.363: the keys a key set assigns, before it is chosen
+      cards.append(el('label', { className: 'cc-in-card' + (on ? ' is-on' : ''), ...(preview ? { title: preview } : {}) },
         el('input', { type: 'radio', name: 'ccInputStyle', value: p.id, checked: on }),
         el('span', { className: 'cc-in-thumb cc-in-thumb-' + r.layout + (r.commandLine ? ' has-cmd' : ''), 'aria-hidden': 'true' }, el('i'), el('i'), el('i')),
         el('span', { className: 'cc-in-cname' }, nameOf(p))));
@@ -533,6 +545,7 @@ function mount(cfg, reg) {
       cards,
       ...(alertBox ? [alertBox] : []),   // replaceChildren(null) writes the word "null" on the page (seen under the cards, 2026-11-12)
       el('p', { className: 'shell-hint-text' }, desc),
+      ...(LAB ? [aboutStyle(cur)] : []),
       el('label', { className: 'shell-check' }, every, ' ', T('shell.input.every')),
       el('p', { className: 'shell-hint-text', 'data-input-every-hint': '' }, fam ? T('shell.input.every.hint', { family: T('shell.input.family.' + fam) }) : T('shell.input.every.none')),
       el('div', { className: 'cc-in-setbtns' },
@@ -541,6 +554,76 @@ function mount(cfg, reg) {
         btn('shell.input.import', () => fileIn.click()),
         cur.builtin ? null : btn('shell.input.delete', () => removeCur())),
       fileIn);
+  }
+  // ---- what the style in use changes (owner 2026-11-28, lab builds): worked out from the style's own data, so it cannot drift from what the style does ----
+  const nowStyle = () => IP.resolve(raw(S.style) || STYLES[OWN], STYLES);
+  /** A style that takes orbit off the left button where the app's own views orbit with it (ModelCraft's left button always belongs to the tool). */
+  const leftLost = (m) => cfg.app !== 'modelcraft' && m.orbit3d?.left === 'none';
+  /** What to do instead: { text key, vars }. Shift with a panning button orbits. */
+  function orbitInstead(m) {
+    const by = (a) => IP.BUTTONS.find((b) => m.orbit3d?.[b] === a);
+    const o = by('orbit'), pan = by('pan');
+    if (o) return T('shell.input.about.orbit.drag', { button: T('shell.input.about.btn.' + o) });
+    return pan ? T('shell.input.about.orbit.shift', { button: T('shell.input.about.btn.' + pan) }) : T('shell.input.about.orbit.cube');
+  }
+  // MW.363: the keys a key-set style assigns (one line per command), and which of them a person's own styles also use for another command
+  const keySetLines = (p) => {
+    const r = IP.resolve(p, STYLES), mk = new IP.KeyMatcher(r, COMMANDS), lines = [];
+    for (const c of COMMANDS) { const k = mk.keysOf(c.id); if (k.length && (r.keys || {})[c.id]) lines.push(T('input.keys.list.row', { command: label(c.id), keys: k.map(IP.showSeq).join(', ') })); }
+    return lines;
+  };
+  const keySetClash = (p) => {
+    const mine = new IP.KeyMatcher(IP.resolve(p, STYLES), COMMANDS), out = [];
+    for (const cs of S.custom) {
+      const o = new IP.KeyMatcher(IP.resolve(cs, STYLES), COMMANDS);
+      for (const c of COMMANDS) { const a = mine.keysOf(c.id).join('|'), b = o.keysOf(c.id).join('|'); if (a && b && a !== b && COMMANDS.some((d) => d.id !== c.id && o.keysOf(d.id).some((k) => mine.keysOf(c.id).includes(k)))) out.push(label(c.id)); }
+    }
+    return [...new Set(out)];
+  };
+  function aboutStyle(cur) {
+    const m = cur.mouse, rows = [];
+    const row = (k, v) => rows.push(el('dt', {}, T('shell.input.about.' + k)), el('dd', {}, v));
+    const screen = T('shell.input.about.layout.' + cur.layout);
+    row('screen', cur.commandLine && H.commandLine !== 'own' ? screen + ' ' + T('shell.input.about.cmdline') : screen);
+    row('mouse3d', m.orbit3d ? IP.BUTTONS.map((b) => T('shell.input.mouse.' + b) + ': ' + T('shell.input.mouse.act.' + (m.orbit3d[b] || 'none'))).join(' · ') : T('shell.input.about.mouse3d.own'));
+    row('pan2d', m.pan2d.length ? m.pan2d.map((b) => T('shell.input.mouse.' + b)).join(', ') : T('shell.input.mouse.act.none'));
+    row('wheel', T('shell.input.mouse.wheel.' + (m.wheel === -1 ? 'flip' : 'normal')));
+    if (cur.id !== OWN) {
+      const mine = new IP.KeyMatcher(cur, COMMANDS), own = new IP.KeyMatcher(IP.resolve(STYLES[OWN], STYLES), COMMANDS);
+      const n = COMMANDS.filter((c) => mine.keysOf(c.id).join('\n') !== own.keysOf(c.id).join('\n')).length;
+      row('keys', T(n ? 'shell.input.about.keys.n' : 'shell.input.about.keys.same', { n, style: nameOf(STYLES[OWN]) }));
+    }
+    let keyList = null;
+    if (cur.builtin && cur.keys && has('input.keys.list') && has('input.style.' + cur.id + '.hint') && /keys$/.test(cur.id)) {
+      const lines = keySetLines(cur), clash = keySetClash(cur);
+      keyList = el('details', { className: 'cc-in-keylist', 'data-input-keylist': '', open: true }, el('summary', {}, T('input.keys.list', { n: lines.length })),
+        lines.length ? el('ul', {}, ...lines.map((l) => el('li', {}, l))) : el('p', {}, T('input.keys.list.none')),
+        clash.length ? el('p', { className: 'shell-alert', 'data-input-keyclash': '' }, T('input.keys.list.clash', { list: clash.join(', ') })) : null);
+    }
+    const help = el('button', { type: 'button', className: 'btn-line btn-sm-cc', 'data-input-about-help': '' }, T('shell.input.about.help'));
+    help.addEventListener('click', () => { setHost.closest('dialog')?.close(); window.cadcraftHelp?.open('menus-keys-and-mouse'); });
+    return el('section', { className: 'cc-in-about', 'data-input-about': '', 'aria-live': 'polite' },
+      el('h4', {}, T('shell.input.about.title', { style: nameOf(raw(S.style) || STYLES[OWN]) })),
+      leftLost(m) ? el('p', { className: 'shell-alert', 'data-input-about-warn': '' }, T('shell.input.about.noleft') + ' ' + orbitInstead(m) + ' ' + T('shell.input.about.change')) : null,
+      el('dl', {}, rows), keyList, window.cadcraftHelp ? help : null);
+  }
+  // …and in the view itself: the first left drag in a 3D view that the style leaves doing nothing says so, once for each style on this page.
+  if (LAB) {
+    const told = new Set();
+    let from = null;
+    window.addEventListener('pointerdown', (e) => {
+      const view = e.button === 0 && e.pointerType === 'mouse' && !e.shiftKey && !e.ctrlKey && !e.metaKey && (window.ccViews?.list?.() || []).find((v) => v.kind === '3d' && v.el === e.target);
+      from = view ? { x: e.clientX, y: e.clientY } : null;
+    }, true);
+    window.addEventListener('pointerup', () => { from = null; }, true);
+    window.addEventListener('pointermove', (e) => {
+      if (!from || !(e.buttons & 1) || Math.hypot(e.clientX - from.x, e.clientY - from.y) < 40) return;
+      from = null;
+      const cur = nowStyle();
+      if (!leftLost(cur.mouse) || told.has(cur.id)) return;
+      told.add(cur.id);
+      status(T('shell.input.about.drag', { style: nameOf(raw(S.style) || STYLES[OWN]) }) + ' ' + orbitInstead(cur.mouse) + ' ' + T('shell.input.about.change.short'), true);
+    }, true);
   }
   setHost?.addEventListener('change', (e) => {
     if (e.target.name !== 'ccInputStyle') return;
@@ -625,8 +708,8 @@ function mount(cfg, reg) {
     let draft = IP.resolve(raw(S.style), STYLES);
     const builtin = !!draft.builtin;
     const dlg = el('dialog', { className: 'cc-in-dlg', 'aria-labelledby': 'cc-in-dlg-h' });
-    const nameIn = el('input', { type: 'text', className: 'cc-in-input', maxLength: IP.LIMITS.name, value: builtin ? T('shell.input.my', { style: nameOf(draft) }) : draft.name, 'aria-label': T('shell.input.dlg.name') });
-    const filter = el('input', { type: 'search', className: 'cc-in-input', placeholder: T('shell.input.dlg.filter'), 'aria-label': T('shell.input.dlg.filter') });
+    const nameIn = el('input', { type: 'text', className: 'cc-in-input field-cc', maxLength: IP.LIMITS.name, value: builtin ? T('shell.input.my', { style: nameOf(draft) }) : draft.name, 'aria-label': T('shell.input.dlg.name') });
+    const filter = el('input', { type: 'search', className: 'cc-in-input field-cc', placeholder: T('shell.input.dlg.filter'), 'aria-label': T('shell.input.dlg.filter') });
     const warn = el('div', { className: 'cc-in-warn', 'aria-live': 'polite' });
     const tbody = el('tbody');
     const places = () => {
@@ -665,14 +748,14 @@ function mount(cfg, reg) {
               kcell.append(x);
             });
             if (keys.length < IP.LIMITS.keysPerCommand) {
-              const add = el('button', { type: 'button', className: 'cc-in-link' }, T('shell.input.dlg.addkey'));
+              const add = el('button', { type: 'button', className: 'cc-in-link btn-link-cc' }, T('shell.input.dlg.addkey'));
               add.addEventListener('click', () => record(add, (seq) => { draft = IP.setKeys(draft, c.id, [...keys, seq]); rows(); checks(); }));
               kcell.append(add);
             }
             // 0.7.1: a key every style needs a way back to (Esc, the arrows): its style's default keys back
             const dk = (c.keep || c.essential) ? IP.defaultKeysOf(draft, STYLES, c) : [];
             if (dk.length && dk.join('|') !== keys.map(IP.normSeq).join('|')) {
-              const back = el('button', { type: 'button', className: 'cc-in-link', 'data-input-default': c.id, title: T('shell.input.dlg.default.title', { keys: dk.map(IP.showSeq).join(', ') }) }, T('shell.input.dlg.default'));
+              const back = el('button', { type: 'button', className: 'cc-in-link btn-link-cc', 'data-input-default': c.id, title: T('shell.input.dlg.default.title', { keys: dk.map(IP.showSeq).join(', ') }) }, T('shell.input.dlg.default'));
               back.addEventListener('click', () => { draft = IP.setKeys(draft, c.id, dk); rows(); checks(); });
               kcell.append(' ', back);
             }
@@ -796,8 +879,9 @@ function mount(cfg, reg) {
   // ---- the command palette (app-palette.js): each command with the key of the style in use ----
   function paletteItems() {
     // the app bar's own buttons (Help, Settings, the palette itself) are listed by the palette as the shell's
-    return COMMANDS.filter((c) => !(c.optional && !target(c)) && !target(c)?.closest('.app-bar')).map((c) => {
-      const w = why(c, target(c));
+    // one button lookup per command (it was three: each is a search of the whole page, and Settings builds this list when it opens)
+    return COMMANDS.map((c) => [c, target(c)]).filter(([c, b]) => !(c.optional && !b) && !b?.closest('.app-bar')).map(([c, b]) => {
+      const w = why(c, b);
       const k = matcher?.keysOf(c.id)[0] || '';
       const place = IP.placeOf(prof, c.id);
       const where = place === '@bar' || place === '@quick' || !place ? '' : place.split('\u0000').map(tx).join(' › ');
@@ -805,7 +889,9 @@ function mount(cfg, reg) {
     });
   }
   /** Is this toolbar element one the palette should leave to paletteItems() (a command's own button, or the bar)? */
-  const ownButtons = () => new Set(COMMANDS.map(target).filter(Boolean));
+  // FX.679: built once per task, not once per toolbar element (a gather asked it for every element: hundreds of thousands of lookups, about 1.5 s per Ctrl+K in CadCraft)
+  let ownSet = null;
+  const ownButtons = () => { if (!ownSet) { ownSet = new Set(COMMANDS.map(target).filter(Boolean)); queueMicrotask(() => { ownSet = null; }); } return ownSet; };
   function covers(node) { return bar.contains(node) || ownButtons().has(node); }
 
   render();

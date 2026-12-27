@@ -65,11 +65,19 @@ export function layoutEditor(E) {
 
   // ------------------------------------------------------------------ UI.6: what a block holds
   const blockOf = (L, kind) => L.blocks.find((b) => b.block === kind);
-  function specFor(L, kind) { const b = blockOf(L, kind); return b?.tools || specFromData(kind, E.dataFor(kind)); }
+  function specFor(L, kind, at) {
+    const b = blockOf(L, kind), spec = b?.tools ? b.tools : specFromData(kind, E.dataFor(kind));
+    // FX.1167 (FX.861): a tab that lights up with the workspace or the selection (CivilCraft's Landscape) is not in the spec a layout starts from; clicking a tool on it adds that tab, as the app draws it, so the edit has a group to change
+    if (kind === 'ribbon' && at?.tab && spec.tabs && !spec.tabs.some((t) => t.id === at.tab)) {
+      const t = (E.dataFor(kind) || []).find((x) => x.tab === at.tab);
+      if (t) spec.tabs.push(specFromData(kind, [{ ...t, context: undefined }]).tabs[0]);
+    }
+    return spec;
+  }
   function editTool(at, change, kind) {
     const L = derive(); if (!L) return false;
     const b = blockOf(L, kind); if (!b) return false;
-    const r = editTools(specFor(L, kind), at, change);
+    const r = editTools(specFor(L, kind, at), at, change);
     if (!r.changed) return false;
     b.tools = r.spec;
     return commit(L);
@@ -84,10 +92,10 @@ export function layoutEditor(E) {
     const cmds = E.commands().map((c) => ({ id: '+cmd:' + c.id, label: c.label, group: word('shell.ws.mine.commands', 'Commands') }));
     const seen = new Set(own.map((x) => x.label.toLowerCase()));
     const items = [...own, ...cmds.filter((x) => !seen.has(x.label.toLowerCase()))].filter((x) => x.label);
-    const query = el('input', { type: 'search', placeholder: word('shell.ws.inv.find', 'Find'), 'aria-label': word('shell.ws.inv.find', 'Find') });
+    const query = el('input', { type: 'search', className: 'field-cc', placeholder: word('shell.ws.inv.find', 'Find'), 'aria-label': word('shell.ws.inv.find', 'Find') });
     const list = el('div', { className: 'ws-mine-list', role: 'list' });
     const dlg = el('dialog', { className: 'ws-dialog ws-mine-pick', 'aria-label': word('shell.ws.edit.add', 'Add a tool') }, el('h2', {}, word('shell.ws.edit.add', 'Add a tool')), query, list,
-      el('div', { className: 'ws-dialog-actions' }, el('button', { type: 'button', 'data-ws-dismiss': '' }, T('shell.ws.close'))));
+      el('div', { className: 'ws-dialog-actions' }, el('button', { type: 'button', className: 'btn-line btn-sm-cc', 'data-ws-dismiss': '' }, T('shell.ws.close'))));
     const render = () => {
       const q = query.value.trim().toLowerCase();
       list.replaceChildren(...items.filter((x) => !q || x.label.toLowerCase().includes(q)).slice(0, 200).map((x) => el('button', { type: 'button', className: 'ws-mine-row', role: 'listitem', 'data-ws-pick': x.id }, x.label, el('small', {}, ' ' + x.group))));

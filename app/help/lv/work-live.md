@@ -1,13 +1,13 @@
 ---
-title: Konstrukcijas detalizēšana kopā ar Live TeamWork
-summary: Kas mainās Manafe3, kad esat Live TeamWork sesijā no Manafe3 Desktop: visu dalībnieku elementi, savienojumi un pamati vienā modelī, jūsu pašu atsaukšana un pievienošanās no pārlūkprogrammas tajā pašā tīklā.
+title: Konstrukcijas detalizēšana kopā ar TeamWork
+summary: Kas mainās Manafe3, kad esat TeamWork sesijā no Manafe3 Desktop: visu dalībnieku elementi, savienojumi un pamati vienā modelī, jūsu pašu atsaukšana un pievienošanās no pārlūkprogrammas tajā pašā tīklā.
 keywords: live, live teamwork, studio live, kopā, sadarboties, sesija, kopīgot live, pievienoties, elementi, savienojumi, kursors, rādītājs, redzēt viens otru, vārdi, krāsa, atlase, atsaukt, resursdators
 from: 22b1de62
 ---
 
 ## Ko jūs uzzināsiet
 
-Kas notiek ar modeli, kad vairāki cilvēki to detalizē vienlaikus. Manafe3 Desktop sāk un pievienojas Live TeamWork sesijai (Kopīgot, Pievienoties); šī lapa ir par pašu modeli.
+Kas notiek ar modeli, kad vairāki cilvēki to detalizē vienlaikus. Manafe3 Desktop sāk un pievienojas TeamWork sesijai (Kopīgot, Pievienoties); šī lapa ir par pašu modeli.
 
 ## Visi strādā reizē
 

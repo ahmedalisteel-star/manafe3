@@ -17,6 +17,9 @@
  * CrossSectionArea, BarLength and an IfcSweptDiskSolid along an IfcIndexedPolyCurve (lines + true arcs).
  * Reinforced concrete (0.9 RC.1): IfcBeam / IfcColumn / IfcSlab (.FLOOR.) / IfcWall with openings, the "DetailCraft" property set
  * holding the element's definition (Definition, JSON), and their IfcReinforcingBar (.MAIN. / .LIGATURE. / .EDGE.) aggregated to them; loose bars in their storey.
+ * A plate with an outline (FX.852): an IfcArbitraryClosedProfileDef (…WithVoids for cutouts), straight edges as
+ * IfcPolyline, arcs as IfcIndexedPolyCurve, extruded through the thickness. Welded-on members (a built-up beam) are in an
+ * IfcElementAssembly like connection plates; their weld size and the tapered beam's sizes go in the "DetailCraft" set.
  * Grids: IfcGrid with IfcGridAxis polylines. Materials: IfcMaterial per grade. Properties: a "DetailCraft"
  * property set (part mark, assembly mark, profile, weight).
  * GlobalIds are derived from the model name + part ids, so exporting the same model twice gives the same ids.
@@ -29,7 +32,9 @@ import { centerline2d, BARS } from './rebar.js';
 import { barOf as rcBarOf } from './rc-detail.js';   // 0.9 RC.1
 import { segments as rcSegments } from './rc/bars.js';
 import { t } from './i18n.js';
+import { arcOf } from './plate.js';
 import { stepString as S } from './ifc/step.js';   // 0.11 PERF.73: one copy of the string token
+import { bevelTriangles } from './manafe3/shaped-plate.js';   // Manafe3 (changed file, F2 #6)
 
 const B64 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$';
 
@@ -136,21 +141,54 @@ export function writeIfc(state, built, marks, schedule, { name = state.name || '
   // Z–Y plane (the placement's Z = x along, X = u, Y = v), so the solid gets its own position: profile X' = x, Y' = v, extruded
   // along −u through the thickness from u = t/2.
   const splSolid = (p) => {
+    if (p.bevel) {   // Manafe3 (F2 #6): ends shaped through the thickness: a faceted brep of the same triangles as the 3D view (local X = u, Y = v, Z = x)
+      const faces = bevelTriangles(p).map((tri) => w.add('IFCFACE((' + w.add('IFCFACEOUTERBOUND(' + w.add('IFCPOLYLOOP((' + tri.map((q) => w.pt(q)).join(',') + '))') + ',.T.)') + '))'));
+      return w.add('IFCFACETEDBREP(' + w.add('IFCCLOSEDSHELL((' + faces.join(',') + '))') + ')');
+    }
     const poly = w.add('IFCPOLYLINE((' + [...p.outline, p.outline[0]].map(([x, v]) => w.pt([x, v])).join(',') + '))');
     const prof = w.add('IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,' + S(p.name) + ',' + poly + ')');
     const pos = w.add('IFCAXIS2PLACEMENT3D(' + w.pt([p.t / 2, 0, 0]) + ',' + w.dir([-1, 0, 0]) + ',' + w.dir([0, 0, 1]) + ')');
     return w.add('IFCEXTRUDEDAREASOLID(' + prof + ',' + pos + ',' + DZ + ',' + R(p.t) + ')');
   };
+  /** One closed loop of a plate's outline as a bounded curve. */
+  const loopCurve = (loop) => {
+    if (!loop.some((q) => q[2])) { const pts = loop.map((q) => w.pt([q[0], q[1]])); return w.add('IFCPOLYLINE((' + [...pts, pts[0]].join(',') + '))'); }
+    const pts = [], idx = [];
+    for (let i = 0; i < loop.length; i++) {
+      const a = loop[i], b = loop[(i + 1) % loop.length], g = arcOf(a, b, a[2] || 0);
+      const i0 = pts.push([a[0], a[1]]);
+      if (!g) { idx.push(['IFCLINEINDEX', i0, 1]); continue; }
+      const m = g.a0 + g.sweep / 2;
+      pts.push([g.c[0] + g.r * Math.cos(m), g.c[1] + g.r * Math.sin(m)]);
+      idx.push(['IFCARCINDEX', i0, 2]);
+    }
+    const n = pts.length;
+    const segs = idx.map(([k, i0, len]) => k + '((' + Array.from({ length: len + 1 }, (_, j) => ((i0 - 1 + j) % n) + 1).join(',') + '))');
+    const list = w.add('IFCCARTESIANPOINTLIST2D((' + pts.map((p) => '(' + p.map(R).join(',') + ')').join(',') + '),$)');
+    return w.add('IFCINDEXEDPOLYCURVE(' + list + ',(' + segs.join(',') + '),.F.)');
+  };
+  /** A shaped plate's solid in the part's placement (X = u, Y = v, Z = x): profile (x, u) extruded along v. */
+  const outlineSolid = (part) => {
+    const o = part.outline, nm = S(part.profileName), t2 = part.profile.t;
+    const profile = o.inner?.length
+      ? w.add('IFCARBITRARYPROFILEDEFWITHVOIDS(.AREA.,' + nm + ',' + loopCurve(o.pts) + ',(' + o.inner.map(loopCurve).join(',') + '))')
+      : w.add('IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,' + nm + ',' + loopCurve(o.pts) + ')');
+    const pos = w.add('IFCAXIS2PLACEMENT3D(' + w.pt([0, part.voff - t2 / 2, 0]) + ',' + w.dir([0, 1, 0]) + ',' + w.dir([0, 0, 1]) + ')');
+    return w.add('IFCEXTRUDEDAREASOLID(' + profile + ',' + pos + ',' + DZ + ',' + R(t2) + ')');
+  };
+  const memberRec = new Map((state.members || []).map((m) => [m.id, m]));
+
   const voids = [], voidsRc = [];
   const materials = new Map();
-  const psets = [];
+  const psets = [], asmPsets = [];
   const elementOf = new Map();
+  const memOf = new Map(state.members.map((x) => [x.id, x]));   // Manafe3 (changed file, MANAFE3-CHANGES.md; F1 step 5): attached plates' marker
   const PRED = { IfcBeam: '.BEAM.', IfcColumn: '.COLUMN.', IfcMember: '.BRACE.', IfcPlate: '.SHEET.' };
   for (const part of built.parts) {
     const st = storeyFor(Math.min(part.start[2], part.end[2]));   // lowest point of the part's reference line
     const f = part.frame;
     const lp = place(st, f.o, f.x, f.u);
-    let solid = part.profile.kind === 'SPL' ? splSolid(part.profile) : extrude(profileDef(part.profile, part.voff), part.length);   // Manafe3: a built-up web
+    let solid = part.profile.kind === 'SPL' ? splSolid(part.profile) : part.outline ? outlineSolid(part) : extrude(profileDef(part.profile, part.voff), part.length);   // Manafe3: a built-up web; FX.852: a plate with an outline
     // mitre ends: clip the extrusion by each cut plane (local X = u, Y = v + voff, Z = x; the face is x = x0 + ku·u + kv·v)
     for (const end of ['start', 'end']) {
       const c = part.endCuts && part.endCuts[end];
@@ -161,16 +199,28 @@ export function writeIfc(state, built, marks, schedule, { name = state.name || '
     }
     const mark = marks.partMark.get(part.id) || '';
     const nm = part.name ? part.name : part.role;
-    const id = w.add(part.ifc.toUpperCase() + '(' + S(seed('part' + part.id)) + ',$,' + S(nm) + ',$,' + S(part.profileName) + ',' + lp + ',' + shape([solid], part.endCuts ? 'Clipping' : 'SweptSolid') + ',' + S(mark) + ',' + PRED[part.ifc] + ')');
+    const id = w.add(part.ifc.toUpperCase() + '(' + S(seed('part' + part.id)) + ',$,' + S(nm) + ',$,' + S(part.profileName) + ',' + lp + ',' + shape([solid], part.endCuts ? 'Clipping' : part.profile.bevel ? 'Brep' : 'SweptSolid') + ',' + S(mark) + ',' + PRED[part.ifc] + ')');
     elementOf.set(part.id, { id, st, lp });
     if (!materials.has(part.material)) materials.set(part.material, []);
     materials.get(part.material).push(id);
     psets.push([id, [['PartMark', 'IFCLABEL', mark], ['AssemblyMark', 'IFCLABEL', marks.asmMark.get(marks.asmOf.get(part.id)) || ''], ['Profile', 'IFCLABEL', part.profileName], ['Length', 'IFCLENGTHMEASURE', part.length], ['Weight', 'IFCMASSMEASURE', part.weight], ['Phase', 'IFCINTEGER', part.phase || 1]]]);
+    const rec = part.member && memberRec.get(part.member);   // FX.852
+    if (rec?.weld > 0 && part.attachTo) {
+      const props = psets[psets.length - 1][1], wd = built.welds.find((x) => x.member === rec.attach && x.between?.[1] === part.id);
+      props.push(['WeldSize', 'IFCLENGTHMEASURE', rec.weld]);
+      props.push(['WeldKind', 'IFCLABEL', wd?.kind || 'fillet'], ['WeldedTo', 'IFCLABEL', marks.partMark.get(rec.attach) || '']);   // FX.1152: readable for other software; the import reads WeldSize
+      if (wd?.length > 0) props.push(['WeldLength', 'IFCLENGTHMEASURE', wd.length]);
+    }
+    if (rec?.role) psets[psets.length - 1][1].push(['BuiltUp', 'IFCTEXT', JSON.stringify({ role: rec.role, ...(rec.builtup || {}) })]);
+    if (rec?.role) psets[psets.length - 1][1].push(['BuiltUpRole', 'IFCLABEL', rec.role]);
+    // Manafe3 (F1 steps 5, 6; N6 2026-12-23: + the flange-brace clip): every generated cleat / cap plate carries Manafe3_Plate { Role [, Design NOT DESIGNED] }: what it is, never
+    // what it is welded to (that is the IfcRelAggregates of its host's assembly). IFC4 has no standard plate type for it (Q7, item 30).
+    { const pm = part.member && memOf.get(part.member); if (pm && (pm.m3role === 'cleat' || pm.m3role === 'cap_plate' || pm.m3role === 'brace_clip')) psets.push([id, [['Role', 'IFCLABEL', pm.m3role], ...(part.m3nd ? [['Design', 'IFCLABEL', 'NOT DESIGNED']] : [])], 'Manafe3_Plate']); }
     // holes
     const p = part.profile;
     part.holes.forEach((h, i) => {
       let c, axis, depth;
-      if (h.face === 'web') { c = [p.kind === 'CFC' ? -p.B / 2 + p.t / 2 : 0, h.y + part.voff, h.x]; axis = [1, 0, 0]; depth = (p.kind === 'RHS' ? p.b : p.kind === 'CFC' || p.kind === 'CFZ' ? p.t : p.tw) + 2; }   // Manafe3: + lipped C/Z webs
+      if (h.face === 'web') { c = [p.kind === 'CFC' ? -p.B / 2 + p.t / 2 : p.kind === 'L' ? -p.b / 2 + p.t / 2 : 0, h.y + part.voff, h.x]; axis = [1, 0, 0]; depth = (p.kind === 'RHS' ? p.b : p.kind === 'CFC' || p.kind === 'CFZ' || p.kind === 'L' ? p.t : p.tw) + 2; }   // Manafe3: + lipped C/Z webs; + an angle's leg along v (item 20 flange-brace bolt hole), as view3d.js
       else if (h.face === 'plate') { c = [h.y, part.voff, h.x]; axis = [0, 1, 0]; depth = p.t + 2; }
       else { const sg = h.face === 'top' ? 1 : -1, t = p.kind === 'RHS' ? p.t : p.tf; c = [h.y, part.voff + sg * (p.depth / 2 - t / 2), h.x]; axis = [0, 1, 0]; depth = t + 2; }
       const start = sub(c, mul(axis, depth / 2));
@@ -207,6 +257,14 @@ export function writeIfc(state, built, marks, schedule, { name = state.name || '
       if (mem) {
         const json = JSON.stringify({ units: 'mm', type: mem.type, name: mem.name, start: mem.start, end: mem.end, rotation: mem.rotation, phase: mem.phase || 1, material: mem.material, bu: mem.bu });
         psets.push([asm, [['MemberRef', 'IFCLABEL', mem.id], ['Segment', 'IFCINTEGER', mp.segment], ['Segments', 'IFCINTEGER', mem.bu.segments.length], ['Member', 'IFCTEXT', json]], 'Manafe3_BuiltUp']);
+      }
+      // FX.1152: a built-up beam says so on its assembly, with the depths at both ends (the import reads the plates' own sets)
+      const mrec = memberRec.get(built.byId.get(mainId)?.member);
+      if (mrec?.builtup) {
+        const bu = mrec.builtup, bot = (state.members || []).find((q) => q.attach === mrec.id && q.role === 'bottom');
+        asmPsets.push([asm, 'asm' + mainId, [['AssemblyMark', 'IFCLABEL', a.mark], ['BuiltUpBeam', 'IFCLABEL', 'tapered welded I-beam'],   // i18n-ignore (an IFC property value, a data format)
+          ['WebDepthStart', 'IFCLENGTHMEASURE', bu.d0], ['WebDepthEnd', 'IFCLENGTHMEASURE', bu.d1],
+          ['FlangeWidth', 'IFCLENGTHMEASURE', bu.bf], ['FlangeThickness', 'IFCLENGTHMEASURE', bu.tf], ['WebThickness', 'IFCLENGTHMEASURE', bu.tw], ...(bot?.weld > 0 ? [['WeldKind', 'IFCLABEL', 'fillet'], ['WeldSize', 'IFCLENGTHMEASURE', bot.weld]] : [])]]);   // i18n-ignore (IFC property values, a data format)
       }
     }
   }
@@ -349,6 +407,11 @@ export function writeIfc(state, built, marks, schedule, { name = state.name || '
     const set = w.add('IFCPROPERTYSET(' + S(seed('pset' + i)) + ',$,' + S(setName) + ',$,(' + ps.join(',') + '))');
     w.add('IFCRELDEFINESBYPROPERTIES(' + S(seed('rdp' + i)) + ',$,$,$,(' + el + '),' + set + ')');
   });
+  for (const [el, key, props] of asmPsets) {   // FX.1152: after the others, so no existing id moves
+    const ps = props.map(([n, t, v]) => w.add('IFCPROPERTYSINGLEVALUE(' + S(n) + ',$,' + t + '(' + (typeof v === 'number' ? R(v) : S(v)) + '),$)'));
+    const set = w.add('IFCPROPERTYSET(' + S(seed('apset' + key)) + ",$,'DetailCraft',$,(" + ps.join(',') + '))');
+    w.add('IFCRELDEFINESBYPROPERTIES(' + S(seed('ardp' + key)) + ',$,$,$,(' + el + '),' + set + ')');
+  }
 
   const stamp = now.toISOString().slice(0, 19);
   const header = [

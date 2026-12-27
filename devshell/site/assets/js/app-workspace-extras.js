@@ -62,7 +62,7 @@ export function myTools(E) {
   /** 0.11 FX.308 (rule 62: lab / data-cc-ws-edit only, E.seed()): a person who has not touched My tools yet (no stored list) gets the first built tools of the toolbox
    *  instead of eight empty slots. Not stored until they change something, so a later change of the toolbox still shows. */
   const seeded = () => { if (!(E.seed && E.seed())) return null; try { if (localStorage.getItem(KEY) !== null) return null; } catch (e) { return null; }
-    const out = []; for (const g of E.A.toolbox ? E.A.toolbox() : []) for (const id of g.tools) { if (out.length >= MINE_DEFAULT) break; const t = E.A.tool(id, 'toolbox'); if (t.built !== false) out.push('tbx:' + id); } return out; };
+    const out = []; for (const g of E.A.toolbox ? E.A.toolbox() : []) for (const id of g.away ? [] : g.tools) { if (out.length >= MINE_DEFAULT) break; const t = E.A.tool(id, 'toolbox'); if (t.built !== false) out.push('tbx:' + id); } return out; };
   const slots = () => { const v = seeded() || read(); return Array.from({ length: MINE_SLOTS }, (_, i) => (typeof v[i] === 'string' && /^(tbx|cmd):[\w.:-]{1,80}$/.test(v[i]) ? v[i] : null)); };
   const write = (v) => { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) { E.say(E.T('shell.ws.mine.nostore'), true); } E.redraw(); };
   const toolboxIds = () => new Set((E.A.toolbox ? E.A.toolbox() : []).flatMap((g) => g.tools));
@@ -120,10 +120,10 @@ export function myTools(E) {
     for (const g of E.A.toolbox ? E.A.toolbox() : []) for (const id of g.tools) { const x = entry('tbx:' + id); if (x) items.push({ ref: 'tbx:' + id, x, group: g.label }); }
     const seen = new Set(items.map((it) => it.x.label.toLowerCase()));
     for (const c of reg()?.commands || []) { const x = entry('cmd:' + c.id); if (x && !seen.has(x.label.toLowerCase())) items.push({ ref: 'cmd:' + c.id, x, group: E.T('shell.ws.mine.commands') }); }
-    const query = E.el('input', { type: 'search', placeholder: E.T('shell.ws.inv.find'), 'aria-label': E.T('shell.ws.inv.find') });
+    const query = E.el('input', { type: 'search', className: 'field-cc', placeholder: E.T('shell.ws.inv.find'), 'aria-label': E.T('shell.ws.inv.find') });
     const list = E.el('div', { className: 'ws-mine-list', role: 'list' });
     const dlg = E.el('dialog', { className: 'ws-dialog ws-mine-pick', 'aria-label': E.T('shell.ws.mine.pick') }, E.el('h2', {}, E.T('shell.ws.mine.pick')), query, list,
-      E.el('div', { className: 'ws-dialog-actions' }, slots()[i] ? E.btn(E.T('shell.ws.mine.remove'), { 'data-mine-clear': '' }) : null, E.btn(E.T('shell.ws.close'), { 'data-ws-dismiss': '' })));
+      E.el('div', { className: 'ws-dialog-actions' }, slots()[i] ? E.btn(E.T('shell.ws.mine.remove'), { 'data-mine-clear': '', className: 'btn-line btn-sm-cc' }) : null, E.btn(E.T('shell.ws.close'), { 'data-ws-dismiss': '', className: 'btn-line btn-sm-cc' })));
     const render = () => {
       const q = query.value.trim().toLowerCase();
       list.replaceChildren(...items.filter((it) => !q || it.x.label.toLowerCase().includes(q) || it.group.toLowerCase().includes(q)).slice(0, 200).map((it) =>
@@ -143,7 +143,7 @@ export function myTools(E) {
   function closeMenu() { if (!menu) return; menu.box.remove(); menu.doc.removeEventListener('pointerdown', menu.away, true); menu.doc.removeEventListener('keydown', menu.key, true); menu = null; }
   function openMenu(e, items) {
     closeMenu();
-    const doc = e.target.ownerDocument, r = e.target.closest('button').getBoundingClientRect();
+    const doc = e.target.ownerDocument, r = (e.target.closest('button') || e.target).getBoundingClientRect();
     const box = E.el('div', { className: 'ws-ctx-menu', role: 'menu' }, items.map(([text, fn]) => {
       const b = E.el('button', { type: 'button', role: 'menuitem' }, text); b.addEventListener('click', () => { closeMenu(); fn(); }); return b;
     }));
@@ -200,11 +200,11 @@ export function petPalette(E) {
   };
   function draw(list) {
     const s = JSON.stringify(list); if (s === sig) return; sig = s;
-    box.replaceChildren(...list.map((id) => {
+    box.replaceChildren(...[...list.map((id) => {
       const t = regTool(id), ic = blockIcon({ id, label: t.label, bi: t.icon, block: 'pet' });
       return E.el('button', { type: 'button', className: 'ws-pet-tool', 'data-ws-pet': id, 'aria-label': t.label, title: t.label }, ic);
     }), E.A.showProperties ? E.el('button', { type: 'button', className: 'ws-pet-tool', 'data-ws-props': '', 'aria-label': E.T('shell.ws.props'), title: E.T('shell.ws.props') }, blockIcon({ bi: 'bi-card-list', block: 'pet' })) : null,
-    E.el('button', { type: 'button', className: 'ws-pet-tool ws-pet-close', 'data-ws-pet-close': '', 'aria-label': E.T('shell.ws.pet.close'), title: E.T('shell.ws.pet.close') }, blockIcon({ bi: 'bi-x', block: 'pet' })));
+    E.el('button', { type: 'button', className: 'ws-pet-tool ws-pet-close', 'data-ws-pet-close': '', 'aria-label': E.T('shell.ws.pet.close'), title: E.T('shell.ws.pet.close') }, blockIcon({ bi: 'bi-x', block: 'pet' }))].filter(Boolean));   // never a null to replaceChildren: it prints "null"
   }
   function hide() { at = null; box.hidden = true; }
   function refresh(s) {

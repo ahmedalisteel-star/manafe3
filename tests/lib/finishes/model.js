@@ -8,13 +8,13 @@
  *   { format: 'cadcraft-wall-finishes', version: 1,
  *     types: [{ id, name, kind: 'tile' | 'paint' | 'plaster' | 'board' | 'panel' | 'other', code?,
  *               layers: [{ role: 'substrate' | 'waterproofing' | 'adhesive' | 'finish', material, thickness }]   (nearest the wall first),
- *               tile?: { length, width, joint, texture?, waste (percent) } }],
+ *               tile?: { length, width, joint, texture?, waste (percent), density? (grout, kg per litre), adhesive? (kg per m2), pack? (spacers in a pack) } }],
  *     faces: [{ wall, face: 'left' | 'right',
  *               zones: [{ id, name, kind: 'full' | 'splash' | 'shower' | 'custom', type (a type id),
  *                         anchor: 'fill' | 'a' | 'b',  fill = the whole width of the face; a / b = measured from that end of the wall
  *                         d0, d1 (distance from the anchor end, d0 <= d1), v0, v1 (height above the base), top (v1 follows the wall's top),
  *                         setout?: { start: { kind: 'corner' (corner: 'bl'|'br'|'tl'|'tr') | 'centre' | 'opening' (opening, edge: 'left'|'right'|'top'|'bottom') | 'point' (s, v) },
- *                                    direction: 'horizontal' | 'vertical' (the tile's LONG side), pattern: 'grid' | 'brick', shift (0..1, brick only) } }] }] }
+ *                                    direction: 'horizontal' | 'vertical' (the tile's LONG side), pattern: 'grid' | 'brick' | 'diagonal' (0.13 BK.28: the grid turned 45 degrees), shift (0..1, brick only) } }] }] }
  *   A zone later in a face's list lies ON TOP of the earlier ones: where they overlap, only the later one is counted (it is painted over).
  *
  *   emptyDoc() · cleanDoc(raw) → { doc, errors: [{ code, at }] }   never throws; a wrong entry is left out and named
@@ -56,7 +56,7 @@ function cleanSetout(raw) {
   if (start.kind === 'opening') { start.opening = idOf(st.opening); start.edge = EDGES.includes(st.edge) ? st.edge : 'right'; if (!start.opening) start.kind = 'corner', start.corner = 'bl', delete start.edge, delete start.opening; }
   if (start.kind === 'point') { const s = num(st.s), v = num(st.v); if (s === null || v === null) start.kind = 'corner', start.corner = 'bl'; else { start.s = s; start.v = v; } }
   const sh = num(raw.shift);
-  return { start, direction: raw.direction === 'vertical' ? 'vertical' : 'horizontal', pattern: raw.pattern === 'brick' ? 'brick' : 'grid', shift: sh !== null && sh >= 0 && sh <= 1 ? sh : DEFAULTS.shift };
+  return { start, direction: raw.direction === 'vertical' ? 'vertical' : 'horizontal', pattern: raw.pattern === 'brick' ? 'brick' : raw.pattern === 'diagonal' ? 'diagonal' : 'grid', shift: sh !== null && sh >= 0 && sh <= 1 ? sh : DEFAULTS.shift };
 }
 function cleanType(raw, errors, at) {
   const bad = (code) => { errors.push({ code, at }); return null; };
@@ -78,6 +78,14 @@ function cleanType(raw, errors, at) {
     const T = raw.tile || {}, length = num(T.length), width = num(T.width), joint = num(T.joint ?? DEFAULTS.joint), waste = num(T.waste ?? DEFAULTS.waste);
     if (length === null || width === null || !(length > 0) || !(width > 0) || length > LIMITS.tile || width > LIMITS.tile || joint === null || joint < 0 || joint > LIMITS.joint || waste === null || waste < 0 || waste > 100) return bad('tile');
     out.tile = { length, width, joint, waste, ...(str(T.texture) ? { texture: str(T.texture) } : {}) };
+    if (T.offcuts === true) out.tile.offcuts = true;   // written only when ticked: cut pieces come from the leftovers of earlier cuts (MW.1129)
+    if (T.directed === true) out.tile.directed = true;
+    for (const [k, ok] of [['density', (v) => v > 0 && v <= 20], ['adhesive', (v) => v >= 0 && v <= 100], ['pack', (v) => Number.isInteger(v) && v >= 1 && v <= 100000]]) {   // written only when set
+      if (T[k] === undefined || T[k] === null || T[k] === '') continue;
+      const v = num(T[k]);
+      if (v === null || !ok(v)) return bad('tile');
+      out.tile[k] = v;
+    }
   }
   return out;
 }

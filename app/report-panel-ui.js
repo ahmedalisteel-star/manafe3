@@ -5,10 +5,12 @@
  * accessors for the variables start() assigns (read and written as ctx.<name>, exactly as the closure's own variable was).
  */
 import { dcProblems } from './problems-detailcraft.js';
-import { catalog as langCatalog } from './i18n.js';
+import { lazyStrings as langStrings } from './i18n.js';
+let langStringsOnce = null;
 import { el } from './ui-util.js';
 import { t as tr } from './i18n.js';
 import { bomTables } from './marks.js';
+import { f1Problems } from './manafe3/f1-outputs.js';   // Manafe3 (F1 step 6)
 import { reportTables, phaseReport } from './report.js';
 import { scheduleTable } from './rebar.js';
 
@@ -22,20 +24,30 @@ export function mountReportPanel(ctx) {
     const out = [];
     if (ST.reportTab === 'problems') {
       // 0.7.1 → 0.8: with the shell's Problems panel, a line that opens it, and the problems accepted there marked here
-      const sharedIds = window.ccProblems && ST.problemsSync ? dcProblems(ST.built, ST.model.state, { strings: langCatalog().strings }).map((p) => 'detailcraft.build:' + p.code + ':' + (p.about[0] ? p.about[0].kind + ':' + p.about[0].id : '') + (p.part ? '#' + p.part : '')) : null;
+      const sharedIds = window.ccProblems && ST.problemsSync ? dcProblems(ST.built, ST.model.state, { strings: (langStringsOnce ||= langStrings()) }).map((p) => 'detailcraft.build:' + p.code + ':' + (p.about[0] ? p.about[0].kind + ':' + p.about[0].id : '') + (p.part ? '#' + p.part : '')) : null;
       if (sharedIds && ST.built.problems.length) out.push(el('p', { className: 'dc-note', dataset: { problemsShared: '' } }, tr('problems.tab.shared'), ' ', el('button', { type: 'button', className: 'dc-linkbtn', onclick: () => window.ccProblems.open() }, tr('problems.tab.open'))));
       if (!ST.built.problems.length) out.push(el('p', { className: 'dc-note' }, tr('app.rep.problems.none')));
       else out.push(el('ul', { className: 'dc-msgs' }, ...ST.built.problems.map((x, i) => {
         const ref = x.ref?.startsWith('m') ? { kind: 'member', id: x.ref } : x.ref?.startsWith('j') ? { kind: 'conn', id: x.ref } : x.ref?.startsWith('f') ? { kind: 'footing', id: x.ref } : x.ref?.startsWith('s') ? { kind: 'stair', id: x.ref } : null;
         const acc = sharedIds && window.ccProblems.store.get(sharedIds[i])?.accepted;
-        return el('li', { className: (x.hard ? 'is-hard' : '') + (acc ? ' is-accepted' : '') }, x.text, acc ? el('span', { className: 'dc-note' }, ' ' + tr('problems.tab.accepted', { reason: acc.reason })) : null, ref ? el('button', { type: 'button', onclick: () => { setTool('select'); select(ref); } }, tr('app.rep.select')) : null);
+        return el('li', { className: (x.hard ? 'is-hard' : '') + (acc ? ' is-accepted' : '') }, x.text, acc ? el('span', { className: 'dc-note' }, ' ' + tr('problems.tab.accepted', { reason: acc.reason })) : null, ref ? el('button', { type: 'button', className: 'dc-linkbtn', onclick: () => { setTool('select'); select(ref); } }, tr('app.rep.select')) : null);
       })));
+      // Manafe3 (changed file, MANAFE3-CHANGES.md; F1 step 6): the detailing entries, listed apart from build.js's problems (decision 7)
+      const f1 = f1Problems(ST.model.state, ST.built, ST.marks);
+      if (f1.length) out.push(el('h3', {}, 'Detailing (F1): ' + f1.length), el('ul', { className: 'dc-msgs', dataset: { m3F1: '' } }, ...f1.map((x) => el('li', {}, x.text, x.about[0] ? el('button', { type: 'button', onclick: () => { setTool('select'); select(x.about[0]); } }, tr('app.rep.select')) : null))));   // i18n-ignore: Manafe3 words
     } else if (ST.reportTab === 'bom') {
       const t = bomTables(ST.marks, ST.built.bolts);
       out.push(el('div', { className: 'dc-rep-head' }, el('h3', {}, tr('app.rep.parts', { kg: ctx.kg(t.totalWeight) })), el('button', { type: 'button', className: 'dc-linkbtn', onclick: ctx.exportBom }, tr('app.rep.csv'))));
+      const kept = ST.model.state.keptMarks?.length || 0, all = ST.marks.parts.length + ST.marks.assemblies.length + new Set(ST.marks.footingMark.values()).size;
+      const now = kept ? new Set([...ST.marks.parts.map((x) => 'part:' + x.mark), ...ST.marks.assemblies.map((x) => 'asm:' + x.mark), ...[...ST.marks.footingMark.values()].map((x) => 'foot:' + x)]) : null, free = kept ? all - ST.model.state.keptMarks.filter((k) => now.has(k.id)).length : all;
+      const link = (key, n, label, title, onclick) => el('button', { type: 'button', className: 'dc-linkbtn', dataset: { [key]: '' }, title, onclick }, label);
+      if (all) out.push(el('p', { className: 'dc-note' }, tr('marks.kept.' + (kept ? 'some' : 'none'), { n: all - free, all }), ' ', ...(free ? [link('marksKeep', free, tr('marks.kept.keep'), tr('marks.kept.keep.hint'), () => ctx.keepMarks(true)), ' '] : []), ...(kept ? [link('marksRenumber', kept, tr('marks.kept.release'), tr('marks.kept.release.hint'), () => ctx.keepMarks(false))] : [])));
       out.push(table(t.parts, [4, 5, 6, 7], (row) => { const p = ST.marks.parts.find((x) => x.mark === row[0]); return p ? refForPart(p.ids[0]) : null; }));
       out.push(el('div', { className: 'dc-rep-head' }, el('h3', {}, tr('app.rep.assemblies'))), table(t.assemblies, [3, 4, 5]));
       out.push(el('div', { className: 'dc-rep-head' }, el('h3', {}, tr('app.rep.bolts'))), table(t.bolts, [1, 2, 4]));
+      if (t.notes?.length > 1) out.push(el('div', { className: 'dc-rep-head' }, el('h3', {}, 'Notes')), table(t.notes, []));   // Manafe3 (changed file, MANAFE3-CHANGES.md; F1 step 6); i18n-ignore: Manafe3 words
+    } else if (ST.reportTab === 'welds') {
+      out.push(...(ST.welds ? ST.welds.panel() : []));   // MW.659
     } else if (ST.reportTab === 'clashes') {
       out.push(...ctx.clashPanel());
     } else if (ST.reportTab === 'nest') {
@@ -46,6 +58,8 @@ export function mountReportPanel(ctx) {
       out.push(...ST.framing.panel());
     } else if (ST.reportTab === 'foundation') {
       out.push(...ST.foundation.panel());
+    } else if (ST.reportTab === 'corbel') {
+      out.push(...ST.corbel.panel());   // MW.1055
     } else if (ST.reportTab === 'rc') {
       out.push(...ST.rcUi.panel());
     } else if (ST.reportTab === 'congestion') {
@@ -83,7 +97,7 @@ export function mountReportPanel(ctx) {
     return el('table', { className: 'dc-table' },
       el('thead', {}, el('tr', {}, ...head.map((h, i) => el('th', { className: n.has(i) ? 'n' : '', scope: 'col' }, h)))),
       el('tbody', {}, ...body.map((r) => el('tr', { className: isTotal(r[0]) ? 'total' : '' }, ...r.map((c, i) => {
-        if (i === 0 && refOf && !isTotal(r[0])) { const ref = refOf(r); if (ref) return el('td', {}, el('button', { type: 'button', onclick: () => { setTool('select'); select(ref); } }, c)); }
+        if (i === 0 && refOf && !isTotal(r[0])) { const ref = refOf(r); if (ref) return el('td', {}, el('button', { type: 'button', className: 'dc-linkbtn', onclick: () => { setTool('select'); select(ref); } }, c)); }
         return el('td', { className: n.has(i) ? 'n' : '' }, c);
       })))));
   }

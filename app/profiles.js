@@ -179,6 +179,7 @@ export function holeFaces(p) {
 
 /** Thickness a hole on a face goes through. */
 export function faceThickness(p, face) {
+  if (p.kind === 'SPL') return p.t;   // Manafe3 (D7): holes in a built-up web
   if (p.kind === 'PL' || p.kind === 'L' || p.kind === 'CFC' || p.kind === 'CFZ') return p.t;   // Manafe3: + lipped C/Z (one thickness)                // an angle's legs (connection holes only: 'bottom' = the leg along u, 'web' = along v)
   if (face === 'web') return p.kind === 'RHS' ? p.b : p.tw;
   if (p.kind === 'RHS') return p.t;

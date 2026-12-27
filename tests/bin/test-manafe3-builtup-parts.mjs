@@ -100,7 +100,7 @@ const marks = markParts(built);
   let b2, err = null;
   try { m2.change('bp', (tx) => tx.addConnection({ type: 'baseplate', column: c })); } catch (e) { err = e.message; }
   try { b2 = build(m2.state); } catch (e) { err = 'build threw: ' + e.message; }
-  ok(b2 && b2.parts.length >= 3 && b2.problems.some((p) => /Holes on a built-up member/.test(p.text)), 'a hole on a built-up member is reported', b2?.problems || err);
+  ok(b2 && b2.parts.length >= 3 && b2.problems.some((p) => /Holes off the web of a built-up member/.test(p.text)), 'a hole off the built-up web is reported (D7: one on the web is built)', b2?.problems || err);
   ok(!/build threw/.test(String(err)), 'a connection to a built-up member does not break the build', err);
 }
 

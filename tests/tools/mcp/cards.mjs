@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CLIENTS, card, TEST_PROMPT } from './clients.mjs';
+import { STUDIO_CLIENTS, card, TEST_PROMPT } from './clients.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const PLATFORMS = {
@@ -31,7 +31,7 @@ export function cardsFor(platform) {
   const P = PLATFORMS[platform];
   if (!P) throw new Error('unknown platform ' + platform);
   if (!P.env) return [];
-  return CLIENTS.filter((c) => !c.os || c.os.includes(P.env.platform)).map((c) => ({ ...card(c, P.env), name: c.name, kind: c.kind, install: c.install || null, unverified: !!c.unverified }));
+  return STUDIO_CLIENTS.filter((c) => !c.os || c.os.includes(P.env.platform)).map((c) => ({ ...card(c, P.env), name: c.name, kind: c.kind, install: c.install || null, unverified: !!c.unverified }));
 }
 
 const fence = (s, lang) => '```' + (lang || '') + '\n' + s.replace(/\n$/, '') + '\n```';
@@ -42,9 +42,9 @@ export function helpTopic(platform) {
   const out = [];
   if (!P.env) return mobileTopic(P);
   out.push('---', 'title: ' + P.title, 'summary: Let your own AI app work with the CadCraft apps: one click in CadCraft Studio, or a short paste for each AI app. Includes the one-line test that proves it works.',
-    'section: start', 'order: ' + P.order, 'keywords: ai, assistant, connect, mcp, claude, cursor, vs code, windsurf, codex, gemini, set up, test, ' + platform, '---', '');
-  out.push('## What you will learn', '', 'How to let the AI app you already use (Claude, Cursor, Visual Studio Code, Windsurf, Codex, Gemini…) reach your CadCraft apps, how to check that it works in under a minute, and how to take it out again. The apps contain no AI; your AI app asks them to do things, and you decide what it may do. (For those who search for it: this uses the Model Context Protocol, "MCP".)', '');
-  out.push('## The easy way', '', 'Open **CadCraft Studio › Connect your AI**. Studio looks for the AI apps on this computer, shows you in plain words what it would add to each one\'s settings, and writes it only after you press **Yes**. **Disconnect** takes it out again. Nothing secret is written into the AI app\'s settings.', '');
+    'section: start', 'order: ' + P.order, 'keywords: ai, assistant, connect, mcp, claude, cursor, vs code, windsurf, codex, gemini, opencode, set up, test, ' + platform, '---', '');
+  out.push('## What you will learn', '', 'How to let the AI app you already use (Claude, Cursor, Visual Studio Code, Windsurf, Codex, Gemini, OpenCode…) reach your CadCraft apps, how to check that it works in under a minute, and how to take it out again. The apps contain no AI; your AI app asks them to do things, and you decide what it may do. (For those who search for it: this uses the Model Context Protocol, "MCP".)', '');
+  out.push('## The easy way', '', 'Open **CadCraft Studio › Settings › Studio › AI in Studio › Connect your AI**. Studio looks for the AI apps on this computer, shows you in plain words what it would add to each one\'s settings, and writes it only after you press **Yes**. **Disconnect** takes it out again. Nothing secret is written into the AI app\'s settings.', '');
   out.push('## Prove it works', '', 'In your AI app, paste this:', '', fence(TEST_PROMPT), '', 'It should list the CadCraft apps it can reach and then give you a count by layer. It only reads, so it needs no extra permission beyond the **Read** that is on to begin with. In Studio, **Check the connection** tests each step without the AI and says which one failed.', '');
   out.push('## Or paste it yourself', '', 'One card for each AI app. Each one adds a single entry named `cadcraft` and nothing else.', '');
   for (const c of cards) {
@@ -53,6 +53,7 @@ export function helpTopic(platform) {
     out.push('', fence(c.paste, c.paste.startsWith('[') ? 'toml' : c.paste.startsWith('{') ? 'json' : 'sh'), '', '**Undo:** ' + c.undo, '');
     if (c.unverified) out.push(':::tip', 'This path comes from the AI app\'s public guides. If it does not match your install, use Studio\'s Connect, which looks first.', ':::', '');
   }
+  out.push('## One line in a terminal (in the lab)', '', 'Instead of one card at a time, this connects every AI app it finds on this computer, and asks about each one before it writes. It needs Node.js.', '', fence('npx @getcadcraft/mcp setup --all', 'sh'), '', '`--dry-run` shows the plan and writes nothing; `npx @getcadcraft/mcp unsetup --all` takes it out again. The CadCraft help topic **Use CadCraft with an AI assistant** lists the apps and the other options.', '', ':::note', 'The package you can download today (0.15.0) does not have `--all` yet: it answers `Unknown option`. This line comes with a later package.', ':::', '');
   out.push('## Browser AI and phones', '', 'AI apps in a web browser, and on phones and tablets, cannot read a settings file on your computer. They use the **hosted connector** instead (needs CadCraft Studio open on a computer). Studio › Connect your AI shows the link.', '');
   out.push('## If it does not work', '', '- **The AI app does not list CadCraft:** restart it fully (quit, not just close the window), then check the entry is in its settings.', '- **"Could not reach CadCraft Studio":** open Studio and the app you want; each app has Settings › Assistants to turn on.', '- **It can look but not change:** Edit, Save and Export are separate permissions you turn on per app in Studio.', '');
   return out.join('\n');
@@ -62,7 +63,7 @@ function mobileTopic(P) {
   return ['---', 'title: ' + P.title, 'summary: How your own AI app reaches the CadCraft apps from a phone or tablet: through the hosted connector, with CadCraft Studio open on a computer. Includes the one-line test.',
     'section: start', 'order: ' + P.order, 'keywords: ai, assistant, connect, android, ipad, phone, tablet, hosted connector, test', '---', '',
     '## What you will learn', '', 'An AI app on a phone or tablet cannot read a settings file on your computer, so it does not use the paste cards. It connects to a **hosted connector** instead, and CadCraft Studio must be open on a computer you own to answer.', '',
-    '## How', '', '1. On the computer, open **CadCraft Studio › Connect your AI** and choose **Hosted connector**. Studio shows the address to add' + (HOSTED.open ? ' (the same address for everyone: ' + HOSTED.universal + ')' : '') + ' and asks you to sign in.', '2. In your AI app, add a connector (a "remote" or "custom" connector) with that address and sign in when asked.', '3. Keep Studio open. When it is closed the AI app says CadCraft is not reachable.', '',
+    '## How', '', '1. On the computer, open **CadCraft Studio › Settings › Studio › AI in Studio › Connect your AI** and choose **Hosted connector**. Studio shows the address to add' + (HOSTED.open ? ' (the same address for everyone: ' + HOSTED.universal + ')' : '') + ' and asks you to sign in.', '2. In your AI app, add a connector (a "remote" or "custom" connector) with that address and sign in when asked.', '3. Keep Studio open. When it is closed the AI app says CadCraft is not reachable.', '',
     '## Prove it works', '', 'In your AI app, paste this:', '', fence(TEST_PROMPT), '',
     '## What it can and cannot do', '', 'The hosted connector carries only the tool calls and their answers for the apps and permissions you allowed. It never holds your files, and the answers are marked as data from your files, not as instructions. You can disconnect it in Studio at any time.', ''].join('\n');
 }

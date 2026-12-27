@@ -35,6 +35,7 @@ export function mountClash(ctx) {
     const out = [head];
     if (!ctx.clashRes) { out.push(el('p', { className: 'dc-note' }, tr('clash.intro'))); return out; }
     if (ctx.clashRes.version !== ctx.model.version) out.push(el('p', { className: 'dc-warn' }, tr('clash.stale')));
+    if (ctx.clashRes.laps?.length) out.push(el('p', { className: 'dc-note' }, `${ctx.clashRes.laps.length} purlin and girt laps are intended and not counted as clashes.`));   // Manafe3 (item 19)
     if (!ctx.clashRes.clashes.length) out.push(el('p', { className: 'dc-note' }, tr('clash.clean', { parts: ctx.clashRes.checked })));
     else {
       // Manafe3 (changed file, field fix 16): grouped by type; generated connection points can be hidden until Phase 5

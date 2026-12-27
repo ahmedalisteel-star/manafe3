@@ -72,8 +72,11 @@
 
   // ---- remembered per app: the toolbar shown or hidden, at the top or the bottom ----
   var KEY = 'cc-phone:' + slug;
-  var prefs = { tb: 'open', at: 'top' };
-  try { var saved = JSON.parse(localStorage.getItem(KEY) || '{}'); if (saved.tb === 'closed') prefs.tb = 'closed'; if (saved.at === 'bottom') prefs.at = 'bottom'; } catch (e) { /* defaults */ }
+  // st: the status row (Grid, Ortho, Snap…; owner 2026-11-28 "fold behind one tap"): closed by default on a phone, the bar's Status button shows it.
+  // Only where body.shell-bar-next (lab + release ≥ 0.10.1), so older published builds keep the row they shipped with.
+  function stFold() { return !!(document.body && document.body.classList.contains('shell-bar-next')); }
+  var prefs = { tb: 'open', at: 'top', st: 'closed' };
+  try { var saved = JSON.parse(localStorage.getItem(KEY) || '{}'); if (saved.tb === 'closed') prefs.tb = 'closed'; if (saved.at === 'bottom') prefs.at = 'bottom'; if (saved.st === 'open') prefs.st = 'open'; } catch (e) { /* defaults */ }
   function savePrefs() { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch (e) { /* private mode: this visit only */ } }
 
   // ---- the screen ----
@@ -92,7 +95,7 @@
   }
 
   var state = decide();
-  var bar = null, btnTools = null, btnPos = null;
+  var bar = null, btnTools = null, btnPos = null, btnStatus = null, btnMenu = null;
   var sheetBtns = new Map();     // sheet element → its bar button
   var openSheet = null;
 
@@ -166,6 +169,12 @@
         if (!b) return;
         if (b === btnTools) { tools(prefs.tb !== 'open'); return; }
         if (b === btnPos) { toolbarAt(prefs.at === 'top' ? 'bottom' : 'top'); return; }
+        if (b === btnStatus) { statusRow(prefs.st !== 'open'); return; }
+        if (b === btnMenu) {
+          var more = document.querySelector('details[data-bar-more]');
+          if (more) { more.open = !more.open; if (more.open) { var sm = more.querySelector('summary'); if (sm && sm.scrollIntoView) sm.scrollIntoView({ block: 'nearest' }); } }
+          return;
+        }
         sheetBtns.forEach(function (btn, sheet) { if (btn === b) toggle(sheet); });
       });
     }
@@ -178,10 +187,27 @@
       bar.prepend(btnTools, btnPos);
     }
     if (btnTools) { btnTools.hidden = !hasTb; btnPos.hidden = !hasTb; }
+    // the status row's button (after Move): only when the app has a status row
+    var hasSt = stFold() && parts.status.length > 0;
+    if (hasSt && !btnStatus) {
+      btnStatus = el('button', 'shell-phone-btn shell-phone-btn-st', { type: 'button', 'data-phone-status': '' });
+      if (btnPos) btnPos.after(btnStatus); else bar.prepend(btnStatus);
+    }
+    if (btnStatus) btnStatus.hidden = !hasSt;
+    // The app menu (Settings, Help, Report a problem, Find…) is the hamburger in the top app bar. Keep it one tap away at the bottom
+    // too, so a clipped or scrolled-away top bar never leaves a phone without them (owner 2026-12-18).
+    if (!btnMenu) {
+      btnMenu = el('button', 'shell-phone-btn shell-phone-btn-menu', { type: 'button', 'data-phone-menu': '' });
+      iconLabel(btnMenu, 'bi-list', T('shell.phone.menu'));
+      btnMenu.title = T('shell.phone.menu');
+      btnMenu.setAttribute('aria-label', btnMenu.title);
+    }
+    if (bar.lastChild !== btnMenu) bar.append(btnMenu);
     paintToolButtons();
+    paintStatusButton();
     // one button per sheet, in the app's order
     var seen = new Set();
-    var after = btnPos || null;   // the sheet buttons follow the toolbar's two buttons
+    var after = btnStatus || btnPos || null;   // the sheet buttons follow the toolbar's two buttons
     parts.sheets.forEach(function (s) {
       seen.add(s.el);
       var b = sheetBtns.get(s.el);
@@ -212,6 +238,22 @@
     btnPos.title = T(prefs.at === 'top' ? 'shell.phone.tb.bottom' : 'shell.phone.tb.top');
     btnPos.setAttribute('aria-label', btnPos.title);
     btnPos.disabled = !open;
+    paintStatusButton();
+  }
+  function paintStatusButton() {
+    if (!btnStatus) return;
+    var open = prefs.st === 'open';
+    iconLabel(btnStatus, 'bi-sliders', T('shell.phone.status'));
+    btnStatus.setAttribute('aria-pressed', open ? 'true' : 'false');
+    btnStatus.title = T(open ? 'shell.phone.status.hide' : 'shell.phone.status.show');
+    btnStatus.setAttribute('aria-label', btnStatus.title);
+  }
+  function statusRow(show) {
+    prefs.st = show ? 'open' : 'closed';
+    savePrefs();
+    root.classList.toggle('cc-st-closed', stFold() && prefs.st === 'closed');
+    paintStatusButton();
+    nudge();
   }
 
   function ensureClose(sheet, side) {
@@ -381,6 +423,8 @@
     var vv = window.visualViewport;
     if (!root.classList.contains('cc-phone') || !vv) { root.style.removeProperty('--cc-vvh'); root.classList.remove('cc-kbd'); return; }
     root.style.setProperty('--cc-vvh', Math.round(vv.height) + 'px');
+    // the page itself never scrolls on a phone (a focused field or scrollIntoView could push the app bar under the status bar)
+    if (window.scrollY || window.scrollX) window.scrollTo(0, 0);
     var typing = document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName);
     root.classList.toggle('cc-kbd', !!typing && vv.height < window.innerHeight - 120);
   }
@@ -444,6 +488,7 @@
     root.classList.toggle('cc-land', state.on && state.land);
     root.classList.toggle('cc-tb-closed', state.on && prefs.tb === 'closed');
     root.classList.toggle('cc-tb-bottom', state.on && prefs.at === 'bottom');
+    root.classList.toggle('cc-st-closed', state.on && stFold() && prefs.st === 'closed');
     var folded = !!segments();
     tabletSheets(!!state.tablet);   // never with the phone layout: decide() makes them exclusive
     // an app bar too full for its window (tablets turned sideways) takes the narrow "More" layout instead of pushing its last
@@ -505,6 +550,7 @@
   try { if (screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener('change', afterTurn); } catch (e) { /* no Screen Orientation API */ }
   try { var portraitMq = matchMedia('(orientation: portrait)'); if (portraitMq.addEventListener) portraitMq.addEventListener('change', afterTurn); } catch (e) { /* old browsers */ }   // i18n-ignore (CSS)
   if (window.visualViewport) window.visualViewport.addEventListener('resize', viewport);
+  window.addEventListener('scroll', function () { if (root.classList.contains('cc-phone') && (window.scrollY || window.scrollX)) window.scrollTo(0, 0); }, { passive: true });
   document.addEventListener('focusin', viewport);
   document.addEventListener('focusout', function () { setTimeout(viewport, 50); });
   layout();

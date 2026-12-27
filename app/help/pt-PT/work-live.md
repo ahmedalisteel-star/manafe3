@@ -1,13 +1,13 @@
 ---
-title: Detalhar uma estrutura em conjunto com o Live TeamWork
-summary: O que muda no Manafe3 enquanto está numa sessão Live TeamWork do Manafe3 Desktop: as barras, as ligações e as sapatas de todos num só modelo, a sua própria anulação e a entrada a partir de um navegador na mesma rede.
+title: Detalhar uma estrutura em conjunto com o TeamWork
+summary: O que muda no Manafe3 enquanto está numa sessão TeamWork do Manafe3 Desktop: as barras, as ligações e as sapatas de todos num só modelo, a sua própria anulação e a entrada a partir de um navegador na mesma rede.
 keywords: live, live teamwork, studio live, em conjunto, colaborar, sessão, partilhar live, entrar, barras, ligações, cursor, ponteiro, ver uns aos outros, nomes, cor, seleção, anular, anfitrião
 from: 22b1de62
 ---
 
 ## O que vai aprender
 
-O que acontece a um modelo quando várias pessoas o detalham ao mesmo tempo. O Manafe3 Desktop inicia e entra na sessão Live TeamWork (Partilhar, Entrar); esta página trata do próprio modelo.
+O que acontece a um modelo quando várias pessoas o detalham ao mesmo tempo. O Manafe3 Desktop inicia e entra na sessão TeamWork (Partilhar, Entrar); esta página trata do próprio modelo.
 
 ## Todos trabalham ao mesmo tempo
 

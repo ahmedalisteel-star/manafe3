@@ -20,17 +20,20 @@
  * (the form says so).
  */
 import { ENGINE_URL, buOf, sizesOf, SIZE_FIELDS } from './peb-frame.js';
+import { buildingWeldRows, keepWelds, forgetWelds } from './welds.js';
 import { rotationFor } from './builtup-parts.js';
-import { transformMember, applyPt } from '../transform.js';
+import { transformMember, applyPt, applyDir } from '../transform.js';
+import { starterState } from '../model.js';   // F1 follow-up (user 2026-12-03): the File > New starter, recognised
 
 export const BUILDING_DEFAULTS = {
   name: '', span: 24000, eave_height: 6000, roof_slope: 0.1, bay_spacing: 6000, n_bays: 4, bays: '',
   span_ref: 'outside', grid_inset: 0, origin_x: 0, origin_y: 0, origin_z: 0, plan_rotation: 0,
   roof_spacing_a: 1250, roof_spacing_b: 1250, roof_first_a: 0, roof_first_b: 0, apex_gap: 200,
   girt_spacing_a: 1250, girt_spacing_b: 1250, girt_first: 1250, gable_spacing: 1250,
-  end_first: 'frame', end_last: 'frame', braced_bays: '', end_braced_bays: '', brace_type: 'rod', ridge_tie: 'rod', bolt: 'M12', lap: '',
+  end_first: 'rafter', end_last: 'rafter', braced_bays: '', end_braced_bays: '', brace_type: 'rod', ridge_tie: 'rod', bolt: 'M12', lap: '',
   purlin: 'Z200x65x20x2.0', eave_strut: 'C200x65x20x2.0', girt: 'Z200x65x20x2.0', openings: '',
   grids_mode: 'merge', footings: 'none',
+  // end_first / end_last (item 14, user 2026-11-26): "expandable", default NO = 'rafter' (end rafter on wind columns); YES = 'frame' (rigid end frame)
   wc_braces_first: 2, wc_braces_last: 2,   // wind-column flange braces at every n-th gable girt, per end wall; 0 = none (2026-11-09)
   roof_type: '',                           // open item 15 (2026-11-18): through_fastened / standing_seam / blank (= not given)
 };
@@ -136,6 +139,7 @@ export function buildingRequest(form, state = null) {
   }
   // open item 16.4: per-line gauges from Design… Apply ({line or piece id: profile}); the engine refuses another depth
   if (form.line_profiles && typeof form.line_profiles === 'object' && Object.keys(form.line_profiles).length) body.sections.lines = { ...form.line_profiles };
+  if (form.cleat_sizes && Object.keys(form.cleat_sizes).length) body.cleat_sizes = { ...form.cleat_sizes };   // item 32: Connection parts' PL10 cleats
   return body;
 }
 
@@ -150,12 +154,14 @@ export function buildingRequest(form, state = null) {
 export const LINE_GEOMETRY_FIELDS = ['span', 'eave_height', 'roof_slope', 'n_bays', 'bay_spacing', 'bays', 'roof_spacing_a', 'roof_spacing_b',
   'roof_first_a', 'roof_first_b', 'apex_gap', 'girt_spacing_a', 'girt_spacing_b', 'girt_first', 'braced_bays', 'span_ref', 'grid_inset'];
 export const GAUGES_CLEARED = 'Per-line gauges cleared: geometry changed, re-run Design';
+const norm = (v) => { const t = String(v ?? '').trim(); return t !== '' && Number.isFinite(Number(t)) ? String(Number(t)) : t.replace(/\s+/g, ' '); };
+const lineGeometryChanged = (kept, form) => LINE_GEOMETRY_FIELDS.some((k) => norm(kept[k] ?? BUILDING_DEFAULTS[k]) !== norm(form?.[k] ?? BUILDING_DEFAULTS[k]));
+/** Item 32: the cleat sizes (line@frame) stay while the geometry that numbers the lines does; else none (Connection parts finds them again). */
+export const keptCleatSizes = (kept, form) => (kept?.cleat_sizes && !lineGeometryChanged(kept, form) ? { ...kept.cleat_sizes } : null);
 export function keptLineProfiles(kept, form) {
   const all = kept?.line_profiles || {};
   if (!Object.keys(all).length) return { line_profiles: {}, dropped: [], cleared: false };
-  const norm = (v) => { const t = String(v ?? '').trim(); return t !== '' && Number.isFinite(Number(t)) ? String(Number(t)) : t.replace(/\s+/g, ' '); };
-  const dflt = (k) => BUILDING_DEFAULTS[k];
-  if (LINE_GEOMETRY_FIELDS.some((k) => norm(kept[k] ?? dflt(k)) !== norm(form?.[k] ?? dflt(k)))) return { line_profiles: {}, dropped: Object.keys(all).sort(), cleared: true };
+  if (lineGeometryChanged(kept, form)) return { line_profiles: {}, dropped: Object.keys(all).sort(), cleared: true };
   const dims = (n) => { const m = String(n || '').trim().match(/^([CZ])\s*(\d+(?:\.\d+)?)\s*[xX]\s*(\d+(?:\.\d+)?)\s*[xX]\s*(\d+(?:\.\d+)?)\s*[xX]\s*(\d+(?:\.\d+)?)$/i); return m ? `${m[1].toUpperCase()}${+m[2]}x${+m[3]}x${+m[4]}` : null; };
   const role = (id) => (/^R[AB]0(-\d+)?$/.test(id) ? 'eave_strut' : /^R[AB]\d+$/.test(id) ? 'purlin' : /^G[AB]\d+$/.test(id) ? 'girt' : null);
   const keep = {}, dropped = [];
@@ -178,17 +184,20 @@ export function filterLineProfiles(lineProfiles, members) {
 export function memberFromEngine(m, gen = 'peb') {
   const out = {
     type: m.type || 'beam', material: m.material || 'S355', name: String(m.id || '').slice(0, 40), gen, m3role: m.role || '',
-    start: m.start.map(Number), end: m.end.map(Number), rotation: Number(m.rotation || 0), position: m.position || 'middle',
-  };
+    start: (m.piece_start || m.start).map(Number), end: m.end.map(Number), rotation: Number(m.rotation || 0), position: m.position || 'middle',
+  };   // N6 (2026-12-23): a flange brace cut back to its frame-end clip starts at piece_start (start stays the work point)
   if (m.section) { out.bu = buOf(m.section); out.position = 'middle'; } else out.profile = m.profile;
   if (m.width_dir) out.rotation = rotationFor(out.start, out.end, m.width_dir);   // a plate (cap plate): its width this way
   return out;
 }
 
 export function cleatMember(c, gen = 'peb') {
+  // F1 step 4: the engine's plate (PL8 / PL12); an engine result from before F1 names none, and was PL8x100
+  const profile = /^PL\d+(\.\d+)?x\d+(\.\d+)?$/.test(c.profile || '') ? c.profile : 'PL8x100';
   return {
-    type: 'plate', profile: 'PL8x100', material: 'S275', name: ('Cleat ' + c.line).slice(0, 40), gen, m3role: 'cleat', position: 'middle',
+    type: 'plate', profile, material: 'S275', name: ('Cleat ' + c.line).slice(0, 40), gen, m3role: 'cleat', position: 'middle',
     start: c.start.map(Number), end: c.end.map(Number), rotation: rotationFor(c.start, c.end, c.width_dir),
+    ...(c.designed === false ? { m3nd: true } : {}),   // F1 step 6: a cleat the engine does not design (the long cleat): NOT DESIGNED
   };
 }
 
@@ -271,6 +280,19 @@ export function mergeLines(existing, incoming) {
   return { lines: out, added };
 }
 
+/**
+ * F1 follow-up (user 2026-12-03): the model is still the untouched File > New starter: nothing in it (no member, connection,
+ * footing, stair, building) and its grids and levels exactly the starter's (1-2-3 and A-B at 6 m, levels at 0 and 4 000).
+ * Then 'merge' replaces the starter grids and drops the starter's top level (a false B at 6 m and an empty level at 4 m
+ * otherwise); anything changed merges as before.
+ */
+export function isUntouchedStarter(s) {
+  if (!s || (s.members || []).length || (s.connections || []).length || (s.footings || []).length || (s.stairs || []).length || (s.m3buildings || []).length) return false;
+  const st = starterState();
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  return same(s.grids, st.grids) && same((s.levels || []).map((l) => [l.name, l.z]), st.levels.map((l) => [l.name, l.z]));
+}
+
 /** A member object through the placement (start, end and the roll; holes are on the member, they follow). */
 function place(obj, xf) {
   if (isIdentity(xf)) return obj;
@@ -280,12 +302,14 @@ function place(obj, xf) {
 
 /**
  * opts.grids: 'merge' (default: the building's grid lines added where none is, nothing removed), 'none' (grids left
- * as they are), 'replace' (the building's grids replace them — the UI asks first). opts.id: the building to regenerate
+ * as they are), 'replace' (the building's grids replace them — the UI asks first; 'merge' on an untouched File > New
+ * starter does the same and drops the starter's top level: isUntouchedStarter). opts.id: the building to regenerate
  * (absent: a new building). Levels are always merged; footings, your own members and other buildings are never touched.
  */
 export function applyBuilding(tx, result, spec, opts = {}) {
   if (!result || !Array.isArray(result.members) || !result.members.length) throw new Error('The engine returned no members');
   const mode = GRID_MODES.includes(opts.grids) ? opts.grids : 'merge';
+  const starter = mode === 'merge' && isUntouchedStarter(tx.s);   // F1 follow-up: a fresh File > New model
   const list = buildingsOf(tx.s).map((b) => ({ ...b }));
   let id = opts.id && list.some((b) => b.id === opts.id) ? opts.id : null;
   if (!id && opts.id === undefined && !Array.isArray(tx.s.m3buildings) && list.length === 1) id = list[0].id;   // an older file: its one building is edited in place
@@ -293,31 +317,56 @@ export function applyBuilding(tx, result, spec, opts = {}) {
   const gen = genOf(id);
   const old = tx.s.members.filter((m) => belongs(m, id)).map((m) => m.id);
   if (old.length) tx.removeMembers(old);
+  forgetConnectionParts(tx, id);   // F2 batch 1: the engine's connection parts went with their members; their bolts go too
   const form = spec || {};
   const xf = placementXf(form, result.y_shift || 0);
   const bl = (() => { try { return parseBayList(form.bays, tx.s.grids); } catch { return null; } })();
   let gridsAdded = 0, gridsSkipped = false;
   const placed = result.grids ? placeGrids(result.grids, form, bl?.labels) : null;
   if (result.grids && !placed && mode !== 'none') gridsSkipped = true;
-  if (placed && mode === 'replace') tx.setGrids(placed);
+  if (placed && (mode === 'replace' || starter)) { tx.setGrids(placed); if (starter) gridsAdded = placed.x.length + placed.y.length; }
   else if (placed && mode === 'merge') {
     const gx = mergeLines(tx.s.grids?.x, placed.x), gy = mergeLines(tx.s.grids?.y, placed.y);
     gridsAdded = gx.added + gy.added;
     tx.setGrids({ x: gx.lines, y: gy.lines });
   }
   const name = String(form.name || '').trim() || (list.find((b) => b.id === id)?.name) || 'Building ' + id.slice(1);
+  if (starter) tx.setLevels([tx.s.levels[0]]);   // F1 follow-up: the starter's top level (4 000) goes
   if (Array.isArray(result.levels) && result.levels.length) tx.setLevels(mergeLevels(tx.s.levels, result.levels.map((l) => ({ name: l.name, z: l.z + xf.t[2] })), name));
-  let members = 0, holes = 0, cleats = 0;
+  let members = 0, holes = 0, cleats = 0, clips = 0;
+  const fb = [];   // the flange-brace bolts made here (state.m3fbolts[id]; a re-run or Remove takes them out)
+  // F1 step 4: the engine's host_id (a member's id there) → m3weldTo (that member's id here); no host_id → no link (loose, item 28)
+  const idOf = new Map(), later = [];
+  const add = (obj, host) => {
+    const mid = tx.addMember(host != null && idOf.has(host) ? { ...obj, m3weldTo: idOf.get(host) } : obj);
+    if (host != null && !idOf.has(host)) later.push([mid, host]);
+    return mid;
+  };
   for (const m of result.members) {
-    const mid = tx.addMember(place(memberFromEngine(m, gen), xf));
+    const mid = add(place(memberFromEngine(m, gen), xf), m.host_id);
+    if (m.id != null) idOf.set(m.id, mid);
     members++;
-    for (const h of m.holes || []) { tx.addHole(mid, { face: h.face || 'web', x: h.x, y: h.y, d: h.d }); holes++; }
+    for (const h of m.holes || []) {
+      tx.addHole(mid, { face: h.face || 'web', x: h.x, y: h.y, d: h.d }); holes++;
+      // 2026-12-23: a flange brace's M12 to its purlin / girt (its N10 length from the engine; none → no bolt, as conn-parts)
+      if (h.bolt_length && Array.isArray(h.head) && Array.isArray(h.axis)) fb.push(h);   // added after every member (their ids stay as before)
+    }
   }
   for (const c of result.cleats || []) {
-    const mid = tx.addMember(place(cleatMember(c, gen), xf));
+    const mid = add(place(cleatMember(c, gen), xf), c.host_id);
     cleats++;
     for (const h of c.holes || []) { tx.addHole(mid, { face: 'plate', x: h.up, y: h.along, d: h.d }); holes++; }
   }
+  // N6 (2026-12-23): each flange brace's frame-end clip PL8x60x100, welded to its rafter / column / wind column (NOT DESIGNED)
+  for (const c of result.brace_clips || []) {
+    const mid = add(place({ ...memberFromEngine(c, gen), type: 'plate', m3nd: true }, xf), c.host_id);
+    clips++;
+    if (c.id != null) idOf.set(c.id, mid);   // for its weld row
+    for (const h of c.holes || []) { tx.addHole(mid, { face: 'plate', x: h.x, y: h.y, d: h.d }); holes++; }
+  }
+  for (const [mid, host] of later) if (idOf.has(host)) tx.updateMember(mid, { m3weldTo: idOf.get(host) });   // a host listed after its plate; a host_id not in the result: no link
+  if (fb.length) tx.s.m3fbolts = { ...(tx.s.m3fbolts || {}), [id]: fb.map((h) => tx.addBolt({ d: Number(String(h.bolt).slice(1)) || 12, length: h.bolt_length, grade: '8.8', head: applyPt(xf, h.head), axis: applyDir(xf, h.axis), kind: 'BOLT', phase: 1 })) };
+  keepWelds(tx, id, 'gen', buildingWeldRows(result, idOf));   // F2 weld rows: the brace clips' welds
   // a model written before field fix 8: its single building's generated members are B1's ('peb' → 'peb:B1')
   for (const m of tx.s.members) if (m.gen === 'peb') m.gen = genOf('B1');
   const entry = { id, name, spec: JSON.parse(JSON.stringify({ ...form, name, grids_mode: undefined })) };
@@ -325,13 +374,30 @@ export function applyBuilding(tx, result, spec, opts = {}) {
   if (i >= 0) list[i] = entry; else list.push(entry);
   tx.s.m3buildings = list;
   delete tx.s.m3building;
-  return { id, name, members, cleats, holes, replaced: old.length, gridsAdded, gridsSkipped, grids: mode, origin: xf.origin, rotation: xf.deg };
+  return { id, name, members, cleats, clips, holes, replaced: old.length, gridsAdded, gridsSkipped, grids: mode, starter, origin: xf.origin, rotation: xf.deg };
+}
+
+/** F2 batch 1: a building's connection parts (conn-parts.js) are forgotten with its members: its loose bolts removed. */
+function forgetConnectionParts(tx, id) {
+  forgetWelds(tx, id);   // F2 weld rows
+  const fb = tx.s.m3fbolts?.[id];   // 2026-12-23: the building's flange-brace bolts
+  if (fb) {
+    if (fb.length) tx.removeBolts(fb);
+    const rest = { ...tx.s.m3fbolts }; delete rest[id];
+    if (Object.keys(rest).length) tx.s.m3fbolts = rest; else delete tx.s.m3fbolts;
+  }
+  const mc = tx.s.m3conn?.[id];
+  if (!mc) return;
+  if ((mc.bolts || []).length) tx.removeBolts(mc.bolts);
+  const next = { ...tx.s.m3conn }; delete next[id];
+  if (Object.keys(next).length) tx.s.m3conn = next; else delete tx.s.m3conn;
 }
 
 export function removeBuilding(tx, id) {
   const list = buildingsOf(tx.s).filter((b) => b.id !== id);
   const old = tx.s.members.filter((m) => belongs(m, id)).map((m) => m.id);
   if (old.length) tx.removeMembers(old);
+  forgetConnectionParts(tx, id);   // F2 batch 1
   tx.s.m3buildings = list;
   delete tx.s.m3building;
   return { removed: old.length };

@@ -9,7 +9,13 @@
  *   4. Design… Check (AISC, station by station — the UI, not the engine's speed, is under test) with 3D colours on: the
  *      panel's summary, legend and table must be filled; one rafter edited → "Design results out of date - run Design"
  *      shown; undo → hidden again; Codes "AISC only" kept after close / reopen; the Clashes tab "(4 of 432)" when ticked;
- *   5. Settings › Layout: the nine styles without a layout file disabled; a saved "autorev" → Classic with a status note.
+ *   4b. PEB › Connection parts (F2)… (F2 batch 1): the engine's parts drawn (base plates, knee plates, bolts, m3conn);
+ *      Drawings opened on the preview sheet (an assembly sheet stamped PREVIEW - NOT FOR ISSUE); the sheet's canvas saved
+ *      as PNG (--shot <file>, default <temp>/manafe3-f2-preview.png) and a screenshot of the page beside it (-page.png);
+ *   5. Settings › Layout: the nine styles without a layout file disabled, and Simple (off upstream): 10 (DetailCraft 0.12.1
+ *      merge, user 2026-12-02; was 9); enabled Classic, Ribbon, Toolbox and Drafting (0.12.1's page is a lab page,
+ *      body.shell-lab, upstream FX.692, which also offers Drafting: its layout file is in Manafe3; was 3); a saved
+ *      "autorev" → Classic with a status note.
  * FAILS (exit 1) on any page exception, console error, empty panel or missing element. Start the app first
  * (python manafe3.py, or the engine on 8765 and `node devshell/serve.mjs --port 8000`), then:
  *   node tools/manafe3-ui-smoke.mjs [http://localhost:8000/]
@@ -23,7 +29,9 @@ import path from 'node:path';
 import os from 'node:os';
 const CHROME = [process.env.MANAFE3_CHROME, ...['ProgramFiles', 'ProgramFiles(x86)'].flatMap((k) => process.env[k] ? [path.join(process.env[k], 'Google/Chrome/Application/chrome.exe'), path.join(process.env[k], 'Microsoft/Edge/Application/msedge.exe')] : [])].find((p) => p && fs.existsSync(p));
 if (!CHROME) { console.error('No Chrome or Edge found: set MANAFE3_CHROME to its path.'); process.exit(2); }
-const URL0 = process.argv.slice(2).find((a) => !a.startsWith('--')) || 'http://localhost:8000/';
+const ARGS = process.argv.slice(2), SHOT_AT = ARGS.indexOf('--shot');
+const SHOT = SHOT_AT >= 0 ? path.resolve(ARGS[SHOT_AT + 1]) : path.join(os.tmpdir(), 'manafe3-f2-preview.png');
+const URL0 = ARGS.find((a, i) => !a.startsWith('--') && ARGS[i - 1] !== '--shot') || 'http://localhost:8000/';
 const PROFILE = fs.mkdtempSync(path.join(os.tmpdir(), 'manafe3-ui-smoke-'));
 const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=9334', '--user-data-dir=' + PROFILE, '--no-first-run', '--no-default-browser-check', '--window-size=1600,1000', 'about:blank'], { stdio: 'ignore' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -101,6 +109,7 @@ await step('Design… Check, panel filled, colours, out of date after an edit, b
   const filled = { summary: d.querySelector('[data-m3-d-summary]').textContent.trim().length, legend: d.querySelectorAll('[data-m3-d-legend] > span').length,
     rows: d.querySelectorAll('[data-m3-d-row]').length, colours: $('[data-m3-d-colours]').textContent };
   const staleBefore = !d.querySelector('[data-m3-d-stale]').hidden;
+  window.__m3d1 = d.querySelector('[data-m3-d-summary]').textContent + '|' + [...d.querySelectorAll('[data-m3-d-row]')].map((x) => x.textContent).join('|');   // F2 #16
   const raf = M().state.members.find((m) => m.m3role === 'rafter');
   M().change('UI smoke: move a rafter', (tx) => tx.updateMember(raf.id, { end: [raf.end[0], raf.end[1], raf.end[2] + 10] })); await sleep(1500);
   const st = d.querySelector('[data-m3-d-stale]'), staleAfter = !st.hidden, staleText = st.textContent;
@@ -115,20 +124,54 @@ await step('Design… Check, panel filled, colours, out of date after an edit, b
   ...(!v.staleBefore && v.staleAfter && /Design results out of date - run Design/.test(v.staleText || '') && !v.staleUndo ? [] : ['out-of-date banner wrong (before / after edit / after undo)']),
   ...(v.codesReopened === 'AISC' ? [] : ['Codes "AISC only" not kept after close / reopen: ' + v.codesReopened])]);
 
+// F2 batch 1: Connection parts (F2)… on the same building and loads, then the preview sheet in Drawings
+await step('Connection parts (F2): parts drawn, Design still current and the same, preview sheet shown', H + `
+  const item = $('[data-m3-act="conn-parts"]'); if (!item) return { noItem: true };
+  item.click();
+  for (let i = 0; i < 200 && item.dataset.m3State !== 'done' && item.dataset.m3State !== 'error'; i++) await sleep(3000);
+  const s = M().state, mc = Object.values(s.m3conn || {})[0] || {};
+  const r = { state: item.dataset.m3State, bases: (mc.bases || []).length, bolts: (mc.bolts || []).length, knee: s.members.filter((m) => /^knee_|^end_plate$/.test(m.m3role || '')).length, preview: !!mc.preview };
+  // F2 #16 (user 2026-12-08): Connection parts changes no design input: Design still current, and a re-run gives the same result
+  $('[data-m3-act="design"]').click(); await sleep(800);
+  const d = $('dialog[data-m3-design]');
+  r.designStale = !d.querySelector('[data-m3-d-stale]').hidden;
+  $('[data-m3-d-check]').click(); let note = '';
+  for (let i = 0; i < 300; i++) { await sleep(3000); note = $('[data-m3-d-note]').textContent; if (/done in|Engine:|not running|No /.test(note)) break; }
+  r.designSame = window.__m3d1 === d.querySelector('[data-m3-d-summary]').textContent + '|' + [...d.querySelectorAll('[data-m3-d-row]')].map((x) => x.textContent).join('|');
+  r.designStaleAfter = !d.querySelector('[data-m3-d-stale]').hidden;
+  d.close();
+  document.querySelector('[data-act="drawings"]').click(); await sleep(2500);
+  const sel = $('[data-dwg-sheet]'), opt = [...sel.options].find((o) => /PREVIEW, NOT FOR ISSUE/.test(o.textContent));
+  r.sheet = opt ? opt.textContent.slice(0, 120) : null;
+  if (opt) { sel.value = opt.value; sel.dispatchEvent(new Event('change', { bubbles: true })); await sleep(2000); }
+  const cv = $('[data-dwg-canvas]'); r.png = opt && cv ? cv.toDataURL('image/png').length : 0;
+  return r;`,
+(v) => [...(v.noItem ? ['no Connection parts menu item'] : []), ...(v.state === 'done' ? [] : ['Connection parts not done: ' + v.state]),
+  ...(v.bases > 0 && v.bolts > 0 && v.knee > 0 && v.preview ? [] : ['no parts drawn']),
+  ...(v.designStale === false && v.designStaleAfter === false && v.designSame ? [] : ['Design out of date or changed after Connection parts (#16): ' + JSON.stringify([v.designStale, v.designStaleAfter, v.designSame])]), ...(v.sheet ? [] : ['no preview sheet in Drawings']), ...(v.png ? [] : ['no preview canvas'])]);
+{
+  const r = await run(`const cv = document.querySelector('[data-dwg-canvas]'); return cv ? cv.toDataURL('image/png') : null;`);
+  if (typeof r === 'string' && r.startsWith('data:image/png;base64,')) { fs.writeFileSync(SHOT, Buffer.from(r.slice(22), 'base64')); console.log('     preview sheet PNG: ' + SHOT); }
+  const pg = await send('Page.captureScreenshot', { format: 'png' });
+  if (pg.result?.data) { const f = SHOT.replace(/\.png$/i, '') + '-page.png'; fs.writeFileSync(f, Buffer.from(pg.result.data, 'base64')); console.log('     page screenshot: ' + f); }
+  await run(`document.querySelector('[data-dwg]')?.close?.();`);
+}
+
 // Settings › Layout (browser re-check, FAIL 5): the styles with no layout file are disabled; a saved one falls back to
 // Classic with a status note after a reload
-await step('Layouts: the nine without a file disabled', H + `
+await step('Layouts: the twelve of OFF_LAYOUTS disabled', H + `
   const r = [...document.querySelectorAll('input[name="workspace"]')];
   return { all: r.length, disabled: r.filter((x) => x.disabled).map((x) => x.value), enabled: r.filter((x) => !x.disabled).map((x) => x.value) };`,
-(v) => (v.disabled?.length === 9 && JSON.stringify(v.enabled) === JSON.stringify(['standard', 'docked', 'toolbox']) ? [] : ['layout styles not as expected']));
+(v) => (v.disabled?.length === 12 && ['simple', 'rail', 'focus'].every((x) => v.disabled.includes(x)) && JSON.stringify(v.enabled) === JSON.stringify(['standard', 'docked', 'toolbox']) ? [] : ['layout styles not as expected']));
 await run(`localStorage.setItem('cc-workspace', 'autorev');`);
 await send('Page.reload', { ignoreCache: true }); await sleep(8000);
-await step('Layouts: a saved AutoRev → Classic with a status note', `
+// since 0.14.2 upstream ships AutoRev's file: a choice saved earlier still opens it (it can't be picked anew); the no-file note is in test-manafe3-layouts
+await step('Layouts: a saved AutoRev still opens (its file ships since 0.14.2)', `
   const said = (document.body.innerText.match(/The layout AutoRev could not be used here.*/) || [''])[0];
   const cls = document.body.className;
   localStorage.removeItem('cc-workspace');
   return { said, autorev: cls.includes('ws-layout-autorev'), wsOn: cls.split(' ').includes('ws-on') };`,
-(v) => [...(/Not built in Manafe3 yet/.test(v.said || '') ? [] : ['no status note for the saved AutoRev']), ...(!v.autorev && !v.wsOn ? [] : ['not the classic layout'])]);
+(v) => (v.autorev && v.wsOn && !v.said ? [] : ['the saved AutoRev did not open']));
 
 console.log(problems.length ? `\nUI SMOKE FAILED: ${problems.length} problem(s)` : '\nUI smoke: no exception, no empty panel');
 ws.close(); chrome.kill();

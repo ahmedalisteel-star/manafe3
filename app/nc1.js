@@ -34,22 +34,33 @@
  *      width b, both thicknesses t, radius = the outside corner radius.
  *   RO round HSS: the p. 9 header has no column for tubes; written as height D, flange width D, both thicknesses t,
  *      radius 0, and one contour, the tube seen from the front (v): L × D. No holes (DetailCraft has no tube holes).
- * Copes on channels and RHS are notched like an I's; an angle or a round tube with a cope is refused.
+ * A plate with an outline (FX.852) has its true contour in AK (arcs by their radius) and its cutouts in IK.
+ * Copes on channels and RHS are notched like an I's; an angle or a round tube with a cope is refused, and so is a round tube with holes.
  * Mitre ends (0.7.1 71.20, I-shapes only: DetailCraft makes them only on I-shapes): the header's skew cut angles (p. 9: "must be
  * given in any case"; web cuts as seen on the front face, flange cuts on the bottom face; positive anti-clockwise, p. 6 — from the
  * p. 9 figure, a start whose top reaches further out than its bottom is +), and the contours follow the cut: the web's at its
  * middle plane, each flange's at its outside face. The length is the overall length (the smallest x is 0, p. 8); no saw length.
  * Any other profile with a plane-cut end is refused.
- * Read back in the test by two independent readers (DSTV.Net 1.3.0 and the Rust crate dstv 0.8.0).
- * Not written: bevels, markings (SI), saw cuts, unrolled hole positions on round tubes.
+ * Read back in the test by two independent readers (DSTV.Net 1.3.0 and the Rust crate dstv 0.8.0), and by D.E.V.'s NC1 reader
+ * (bin/test-detailcraft-nc1.mjs: every catalog kind, the sample frame, the real-file forms of fixtures/nc1/).
+ * Weld edge preparation (FX.1153, plates): the standard's p. 14 values (flame cutting angle Phi to the vertical, distance Y; a second couple for
+ * the other side) follow the radius of the edge's first AK point (prep.js ncPrepValues), and each preparation is also written as a plain text line in the
+ * header's four free lines. A countersunk hole (FX.1154) is written as a PLAIN hole in BO: the standard's p. 11 countersink flag carries one diameter and
+ * a depth only (no large diameter, no angle), so the cone is written as text in the header lines instead.
  * Manafe3 (changed file): a shaped plate (kind SPL, a built-up web) is a sheet (code B): header height = its width across the
  * sheet (vmax − vmin), one AK contour on v = its outline with y from its lowest edge. Seen from −u (x × v = −u). A built-up
  * flange is an ordinary PL; its through-thickness end skew at a tapered splice is not cut (Phase 1 note).
+ * Not written: markings (SI), saw cuts, unrolled hole positions on round tubes, bevels on anything but plates.
  */
 
 import { STEEL_DENSITY as STEEL_KG_PER_M3 } from './profiles.js';
 import { t } from './i18n.js';
 import { endX } from './geom.js';
+import { NOT_ATTACHED, NOT_DESIGNED } from './manafe3/attach.js';   // Manafe3 (F1 step 6)
+import { FIELD_WELD } from './manafe3/engine-base.js';   // Manafe3 (F2 #3)
+import { bevelNote } from './manafe3/shaped-plate.js';   // Manafe3 (F2 #6)
+import { radiusOf, reverseLoop, rectOutline } from './plate.js';
+import { ncPrepValues, ncNoteLines } from './prep.js';   // FX.1153/FX.1154
 
 const f2 = (v) => (Math.abs(v) < 0.005 ? 0 : v).toFixed(2);
 const pad = (s, n = 12) => String(s).padStart(n);
@@ -63,6 +74,8 @@ export function ncRefusal(part) {
   if ((k === 'L' || k === 'CHS') && (part.cuts || []).some((c) => c.kind === 'cope')) return t('nc.refusal.cope', { profile: part.profileName, kind: t(KIND[k]) });
   if (part.endCuts && k !== 'I') return t('nc.refusal.endcut', { profile: part.profileName });
   if (k === 'RD') return 'Rods are cut and threaded, not punched: they are in the cut list (' + part.profileName + ').';   // Manafe3; i18n-ignore
+  // a round tube's holes would need their places unrolled on the tube (not written yet): refused, never written as NaN (it was, up to 0.13)
+  if (k === 'CHS' && (part.holes || []).length) return t('nc.refusal.tube-holes', { profile: part.profileName });
   if (CODE[k]) return null;
   return t('nc.refusal.profile', { profile: part.profileName });
 }
@@ -95,6 +108,11 @@ export function writeNc1(part, info) {
   const isPlate = p.kind === 'PL' || p.kind === 'SPL', k = p.kind;   // Manafe3: a shaped plate is a sheet too
   const pw = k === 'SPL' ? p.vmax - p.vmin : p.b;   // Manafe3: the plate's width across the sheet (a web: its deepest depth)
   const lines = ['ST', '** DetailCraft ' + txt(info.mark) + '.nc1'];
+  // Manafe3 (changed file, MANAFE3-CHANGES.md; F1 step 6): comment lines (readers skip them) for a generated plate's status
+  if (part.m3na) lines.push('** ' + NOT_ATTACHED);
+  if (part.m3fw) lines.push('** ' + FIELD_WELD);   // Manafe3 (F2 #3)
+  if (part.profile.bevel) lines.push('** ' + bevelNote(part.profile));   // Manafe3 (F2 #6): the contour is the mid-thickness one
+  if (part.m3nd) lines.push('** ' + NOT_DESIGNED);
   const field = (v) => lines.push('  ' + v);
   field(txt(info.order));
   field(txt(info.mark));
@@ -110,14 +128,17 @@ export function writeNc1(part, info) {
     : k === 'L' ? [L, p.b, p.h ?? p.b, p.t, p.t, 0, p.mass, per]
       : k === 'RHS' ? [L, p.h, p.b, p.t, p.t, p.ro, p.mass, per]
         : k === 'CHS' ? [L, p.D, p.D, p.t, p.t, 0, p.mass, per]
-          : [L, p.d, p.bf, p.tf, p.tw, p.r, p.mass, per];
+          : [L, p.d, p.bf, p.tf, p.tw, p.r || 0, p.mass, per];
   for (const n of nums) lines.push(pad(f2(n)));
   // skew cuts (mitres): web on the front face (y = v + h/2: −atan(dx/dy)), flange on the bottom face (y = bf/2 − u: +atan(ku))
   const ec = k === 'I' && part.endCuts ? part.endCuts : null;
   const ang = (c, web) => (!c ? 0 : (web ? -1 : 1) * Math.atan(web ? c.kv : c.ku) * 180 / Math.PI);
   const skew = ec ? [ang(ec.start, true), ang(ec.end, true), ang(ec.start, false), ang(ec.end, false)] : [0, 0, 0, 0];
   for (const a of skew) lines.push(pad((Math.abs(a) < 0.000005 ? 0 : a).toFixed(5)));
-  for (let i = 0; i < 4; i++) field('-');
+  // the four free text lines of ST: edge preparations and countersinks as plain text (FX.1153/FX.1154), else '-'
+  const notes = ncNoteLines(part, info.mark);
+  for (let i = 0; i < 4; i++) field(notes[i] ? txt(notes[i]) : '-');
+  const prepV = isPlate ? ncPrepValues(part) : new Map();   // FX.1153: welding preparation values after the radius (standard p. 14)
 
   // outer contours
   const ak = (face, pts) => {
@@ -128,7 +149,21 @@ export function writeNc1(part, info) {
   const copes = (part.cuts || []).filter((c) => c.kind === 'cope');
   const rect = (face, x0, x1, w) => ak(face, [[x0, 0], [x1, 0], [x1, w], [x0, w]]);
   if (k === 'SPL') ak('v', p.outline.map(([x, v]) => [x, v - p.vmin]));   // Manafe3: the web's own outline, y from its lowest edge (CCW kept)
-  else if (isPlate) rect('v', 0, L, p.b);
+  else if (isPlate && (part.outline || prepV.size)) {
+    // FX.852: the true contour, y from the −u edge. A row's radius is the arc from that point to the next, + counter-clockwise
+    // (the standard's "Bloc external & internal contour"); the outer contour runs counter-clockwise, cutouts (IK) clockwise.
+    const contour = (type, loop) => {
+      lines.push(type);
+      for (let i = 0; i <= loop.length; i++) {
+        const a = loop[i % loop.length], b = loop[(i + 1) % loop.length];
+        const rad = i < loop.length ? radiusOf(a, b, a[2] || 0) : 0;
+        const prep = type === 'AK' && i < loop.length ? prepV.get(i) : null;
+        lines.push('  v' + pad(f2(a[0])) + pad(f2(a[1] + p.b / 2)) + pad(f2(rad)) + (prep ? prep.map((v) => pad(f2(v))).join('') : ''));
+      }
+    };
+    contour('AK', (part.outline || rectOutline(L, p.b)).pts);
+    for (const l of part.outline?.inner || []) contour('IK', reverseLoop(l));
+  } else if (isPlate) rect('v', 0, L, p.b);
   else if (k === 'L') { rect('v', 0, L, p.b); rect('u', 0, L, p.h ?? p.b); }
   else if (k === 'CFC' || k === 'CFZ') { rect('v', 0, L, p.H); rect('o', 0, L, p.B); rect('u', 0, L, p.B); }   // Manafe3: web and flanges
   else if (k === 'CHS') rect('v', 0, L, p.D);
@@ -155,6 +190,7 @@ export function writeNc1(part, info) {
 
   // holes
   const holes = part.holes.flatMap((hh) => {
+    if (k === 'SPL') return [['v', hh.x, hh.y + p.depth / 2, hh.d]];   // Manafe3 (D7): y from the web's lowest edge, as its contour
     if (isPlate) return [['v', hh.x, hh.y + pw / 2, hh.d]];
     if (k === 'C') {
       if (hh.face === 'web') return [['v', hh.x, p.d / 2 - hh.y, hh.d]];
@@ -177,31 +213,85 @@ export function writeNc1(part, info) {
   return lines.join('\r\n') + '\r\n';
 }
 
-/** A strict reader for what writeNc1 writes (and the common subset others write): { header, blocks }. */
+/** The most text, lines and rows readNc1 takes from one file (input may be hostile). */
+export const NC_LIMITS = Object.freeze({ bytes: 64 * 1024 * 1024, lines: 2000000, rows: 500000 });
+const BLOCK = /^([A-Z]{2})(?:[ \t].*)?$/;            // a block opens on two capitals at column 1 (data lines are indented or start with a face letter)
+const NUM = /^([+-]?(?:\d+\.?\d*|\.\d+))([a-z]*)$/;  // a number, then the letters some files put after it (flags: the slot's l, references)
+
+/** One data line: { face, nums } as before, + flags (the letters after numbers, by index) and text (words that are not numbers) when the line has them. */
+function dataRow(l) {
+  const toks = l.trim().match(/'[^']*'|\S+/g) || [];
+  let face = null;
+  if (toks.length && /^[vohu]$/.test(toks[0])) face = toks.shift();
+  else if (toks.length && /^[vohu][+-]?[\d.]/.test(toks[0])) { face = toks[0][0]; toks[0] = toks[0].slice(1); }   // the face stuck to the first number: v100.00
+  const nums = [], flags = [], text = [];
+  for (const tk of toks) {
+    const m = text.length ? null : tk.match(NUM);   // after the first word, everything is text (an SI marking's words)
+    if (m) { if (m[2]) flags[nums.length] = m[2]; nums.push(Number(m[1])); } else text.push(tk.replace(/^'|'$/g, ''));
+  }
+  const row = { face, nums };
+  if (flags.length) row.flags = flags;
+  if (text.length) row.text = text.join(' ');
+  return row;
+}
+/** A slot on a BO row (a depth flagged l: the run dx, dy and an angle that turns it counter-clockwise follow), else null. */
+export function slotOf(row) {
+  const i = (row.flags || []).findIndex((f) => f === 'l');
+  return i === 3 && row.nums.length >= 6 ? { dx: row.nums[4], dy: row.nums[5], angle: row.nums[6] || 0 } : null;
+}
+
+/**
+ * Reads an NC1 file: { header, blocks } (+ notes when the reader had to be lenient). It reads what writeNc1 writes, and the
+ * forms real files from other programs use (checked against D.E.V.'s rules, nc1-import-plugin README, from about 14,000 real plate files):
+ *   header: one field to a line, a field may hold spaces (PL1 1/2, a job name), a blank line is an empty field; the length line may carry
+ *     the saw length after a comma (4000.00,3996.00 → length 4000, sawLength 3996); a short header (fewer than the 24 lines, at least
+ *     the 9 up to the length) reads, its missing fields NaN, with a note;
+ *   data lines: the face letter on its own or stuck to the first number (v100.00) or absent (face null); letters after a number are kept
+ *     in row.flags (slotOf reads a slot), words in row.text (SI markings); quoted words keep their spaces;
+ *   blocks: a code may have words after it on its line; anything after EN is ignored with a note; ** lines are comments anywhere.
+ * Still refused: no ST at the start, no EN (a file cut short would lose its last holes without a word), more than NC_LIMITS.
+ * A clean file gives exactly the shape it always did (no notes, no flags, no text): the add-on test compares it byte for byte.
+ */
 export function readNc1(text) {
-  const lines = text.split(/\r?\n/).filter((l) => l.trim() !== '' && !l.startsWith('**'));
-  if (lines[0] !== 'ST') throw new Error(t('nc.read.start'));
+  if (text.length > NC_LIMITS.bytes) throw new Error(t('nc.read.too-big'));
+  // The header is positional: a blank line there is a real, empty field (a shop may leave the drawing or the phase empty), so blank lines
+  // are kept until the first block starts. Dropping them shifted every later field by one, silently.
+  const all = text.split(/\r?\n/);
+  if (all.length > NC_LIMITS.lines) throw new Error(t('nc.read.too-big'));
+  const raw = all.map((l) => l.replace(/[ \t\r]+$/, '')).filter((l) => !l.trimStart().startsWith('**'));
+  const notes = [];
+  let s = 0;
+  while (s < raw.length && raw[s].trim() === '') s++;
+  if (raw[s] === undefined || raw[s].match(BLOCK)?.[1] !== 'ST') throw new Error(t('nc.read.start'));
   const header = [];
-  let i = 1;
-  while (i < lines.length && !/^[A-Z]{2}$/.test(lines[i])) header.push(lines[i++].trim());
-  if (header.length < 20) throw new Error(t('nc.read.fields', { n: header.length, min: 20 }));
+  let h0 = s + 1;
+  while (h0 < raw.length && !BLOCK.test(raw[h0])) header.push(raw[h0++].trim());
+  while (header.length && header[header.length - 1] === '') header.pop();     // blank lines between the header and the first block
+  if (header.length < 9) throw new Error(t('nc.read.fields', { n: header.length, min: 9 }));
+  if (header.length < 20) notes.push(t('nc.read.short-header', { n: header.length }));
+  const [len, saw] = String(header[8]).split(',');
   const h = {
     order: header[0], drawing: header[1], phase: header[2], piece: header[3], steel: header[4], quantity: Number(header[5]),
-    profile: header[6], code: header[7], length: Number(header[8]), height: Number(header[9]), flangeWidth: Number(header[10]),
+    profile: header[6], code: header[7], length: Number(len), height: Number(header[9]), flangeWidth: Number(header[10]),
     flangeThickness: Number(header[11]), webThickness: Number(header[12]), radius: Number(header[13]), kgPerM: Number(header[14]), paintPerM: Number(header[15]),
   };
+  if (saw !== undefined) h.sawLength = Number(saw);
   const blocks = [];
-  let cur = null;
-  for (; i < lines.length; i++) {
-    const l = lines[i];
-    if (/^[A-Z]{2}$/.test(l)) { if (l === 'EN') { blocks.push({ type: 'EN', rows: [] }); cur = null; continue; } cur = { type: l, rows: [] }; blocks.push(cur); continue; }
+  let cur = null, rows = 0, ended = false;
+  for (let i = h0; i < raw.length; i++) {
+    const l = raw[i];
+    if (l.trim() === '') continue;
+    if (ended) { notes.push(t('nc.read.after-en')); break; }
+    const code = l.match(BLOCK)?.[1];
+    if (code) { if (code === 'EN') { blocks.push({ type: 'EN', rows: [] }); cur = null; ended = true; continue; } cur = { type: code, rows: [] }; blocks.push(cur); continue; }
     if (!cur) throw new Error(t('nc.read.outside', { line: l }));
-    const m = l.match(/^\s+([vohu])\s+(.*)$/);
-    if (!m) throw new Error(t('nc.read.bad-line', { block: cur.type, line: l }));
-    const nums = m[2].trim().split(/\s+/).map((s) => Number(s.replace(/[a-z]$/, '')));
-    if (nums.some((n) => !Number.isFinite(n))) throw new Error(t('nc.read.nan', { block: cur.type, line: l }));
-    cur.rows.push({ face: m[1], nums });
+    if (++rows > NC_LIMITS.rows) throw new Error(t('nc.read.too-big'));
+    const row = dataRow(l);
+    const numeric = cur.type === 'BO' || cur.type === 'AK' || cur.type === 'IK' || cur.type === 'KO' || cur.type === 'PU' || cur.type === 'KA';
+    if (numeric && (row.text !== undefined || !row.nums.length)) { notes.push(t('nc.read.skipped', { block: cur.type, line: l.trim() })); continue; }
+    if (row.face === null && numeric) notes.push(t('nc.read.no-face', { block: cur.type, line: l.trim() }));
+    cur.rows.push(row);
   }
   if (!blocks.length || blocks[blocks.length - 1].type !== 'EN') throw new Error(t('nc.read.no-en'));
-  return { header: h, blocks };
+  return notes.length ? { header: h, blocks, notes } : { header: h, blocks };
 }

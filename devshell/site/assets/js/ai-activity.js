@@ -40,7 +40,7 @@ const VERBS = [
 const PAST = { add: 'added', create: 'created', insert: 'inserted', place: 'placed', draw: 'drew', make: 'made', new: 'made', start: 'started', apply: 'applied', run: 'ran', set: 'changed', move: 'moved', rotate: 'rotated', scale: 'scaled', update: 'updated', rename: 'renamed', change: 'changed', edit: 'edited', mirror: 'mirrored', copy: 'copied', offset: 'offset', trim: 'trimmed', extend: 'extended', fillet: 'filleted', accept: 'accepted' };
 const APP_NAMES = { cad: 'CadCraft', bim: 'BimCraft', model: 'ModelCraft', markup: 'MarkupCraft', takeoff: 'TakeoffCraft', civil: 'CivilCraft', detail: 'DetailCraft', part: 'PartCraft', studio: 'Studio' };
 
-const SENT_WHY = { person: "a person's name", contact: 'contact details', account: 'account or company details', licence: 'a licence, key or password', computer: "the computer's identity", email: 'an email address', folder: "a folder with a user's name", deep: 'nested too deep to check' };
+const SENT_WHY = { person: "a person's name", contact: 'contact details', account: 'account or company details', licence: 'a license, key or password', computer: "the computer's identity", email: 'an email address', folder: "a folder with a user's name", deep: 'nested too deep to check' };
 /** The dispatcher's `sent` record (ai-model-only.js sentRecord), bounded: it came over a channel in Studio. */
 function cleanSent(x) {
   if (!x || typeof x !== 'object' || Array.isArray(x)) return null;
@@ -101,8 +101,8 @@ export function createActivityLog(o = {}) {
       client: clean(e.client || '', 80) || null,
       app: clean(e.app || splitTool(e.tool).app || '', 20) || null,
       tool: clean(e.tool, 80),
-      group: ['read', 'edit', 'save', 'export'].includes(e.group) ? e.group : null,
-      outcome: ['ok', 'error', 'refused', 'suggested', 'accepted', 'rejected'].includes(e.outcome) ? e.outcome : 'ok',
+      group: ['read', 'edit', 'save', 'export', 'interface'].includes(e.group) ? e.group : null,
+      outcome: ['ok', 'error', 'refused', 'suggested', 'accepted', 'rejected', 'restored', 'discarded'].includes(e.outcome) ? e.outcome : 'ok',
       preview: e.preview === true || undefined,
       by: e.by === 'assistant' || e.by === 'person' ? e.by : undefined,
       stale: e.stale === true || undefined,
@@ -173,6 +173,8 @@ export function createActivityLog(o = {}) {
       else if (r.outcome === 'suggested') status = 'suggested: waiting for you';
       else if (r.outcome === 'accepted') status = 'you accepted it';
       else if (r.outcome === 'rejected') status = 'you rejected it';
+      else if (r.outcome === 'restored') status = 'brought back: waiting for you' + (r.message ? ' (' + r.message + ')' : '');
+      else if (r.outcome === 'discarded') status = 'kept suggestions discarded' + (r.message ? ' (' + r.message + ')' : '');
       else if (r.outcome === 'refused') status = 'was not allowed';
       else if (r.outcome === 'error') status = "didn't work" + (r.message ? ': ' + r.message : '');
       else status = r.kind === 'read' ? '' : 'done';
@@ -196,7 +198,7 @@ export function createActivityLog(o = {}) {
         if (f.live === true && !r.live) return false;
         if (f.live === false && r.live) return false;
         if (kind === 'reads' && r.kind !== 'read') return false;
-        if (kind === 'changes' && (r.kind === 'read' || r.preview || r.outcome === 'refused' || r.outcome === 'suggested' || r.outcome === 'rejected')) return false;
+        if (kind === 'changes' && (r.kind === 'read' || r.preview || r.outcome === 'refused' || r.outcome === 'suggested' || r.outcome === 'rejected' || r.outcome === 'restored' || r.outcome === 'discarded')) return false;
         if (since !== null && Date.parse(r.time) < since) return false;
         if (until !== null && Date.parse(r.time) > until) return false;
         if (q && !(api.words(r).text.toLowerCase().includes(q) || (r.document || '').toLowerCase().includes(q))) return false;
@@ -226,7 +228,7 @@ export function createActivityLog(o = {}) {
     summary(f = {}) {
       const l = api.list(f), by = {};
       for (const r of l) { const k = r.client || 'An assistant'; (by[k] ||= { client: k, reads: 0, changes: 0, suggestions: 0, refused: 0, errors: 0 }); const b = by[k];
-        if (r.outcome === 'refused') b.refused++; else if (r.outcome === 'error') b.errors++; else if (r.outcome === 'suggested') b.suggestions++; else if (r.kind === 'read' || r.preview) b.reads++; else if (r.outcome !== 'rejected') b.changes++; }
+        if (r.outcome === 'refused') b.refused++; else if (r.outcome === 'error') b.errors++; else if (r.outcome === 'suggested') b.suggestions++; else if (r.kind === 'read' || r.preview) b.reads++; else if (!['rejected', 'restored', 'discarded'].includes(r.outcome)) b.changes++; }
       return Object.values(by).sort((a, b) => b.changes - a.changes || a.client.localeCompare(b.client));
     },
 

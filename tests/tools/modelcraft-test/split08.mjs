@@ -146,6 +146,115 @@ export async function run({ ok, close, section, APP }) {
     ok(placed.joints[0].connectors.length === 1 && close(placed.joints[0].connectors[0].at[1], 20, 0.6) && placed.joints[0].notes.includes('placed-misfit'), 'placed spots: the middle one is made, the one 2 mm from the edge is refused and said');
   }
 
+  section('Split for printing: the jigsaw connector (MW.676)');
+  {
+    const plate = boxTris(0, 0, 0, 300, 200, 10);
+    const jg = await S.splitForPrint(MF, plate, { bed: [220, 220, 250], connector: 'jigsaw' });
+    const j = jg.joints[0];
+    ok(jg.ok && jg.pieces.length === 2 && jg.joints.length === 1 && jg.pieces.every((p) => p.check.ok && p.check.shells === 1 && p.fits), 'a 300 × 200 × 10 plate on a 220 mm bed: 2 closed one-shell pieces that fit: ' + kinds(jg));
+    ok(j.connectors.length === 2 && j.connectors.every((c) => c.kind === 'jigsaw' && Math.abs(c.dir[2]) > 0.999 && c.open === 2) && j.labels.length === 1, '2 tabs along the joint, sliding along Z through the plate, and the number "1-2"');
+    ok(close(jg.pieces[0].size[0], 150 + 12.4, 1e-3) && close(jg.pieces[1].size[0], 150, 1e-3) && jg.pieces.every((p) => close(p.size[2], 10, 1e-3)), 'piece 1 is 162.4 mm long (tab 8 + 4.4), both 10 mm thick');
+    ok(Math.abs(j.connectors[0].at[1] - j.connectors[1].at[1]) > 60, 'the tabs are spread along the 200 mm joint: ' + j.connectors.map((c) => c.at[1].toFixed(1)).join(', '));
+    const [A, B] = jg.pieces;
+    ok(overlap(A.tris, B.tris) < 1e-3, 'no overlap as cut');
+    ok([[-0.19, 0, 0], [0, 0.19, 0], [0, -0.19, 0], [-0.13, 0.13, 0]].every((d) => overlap(A.tris, B.tris, d) < 1e-3), 'the tab moves 0.19 mm in its pocket, out of the joint and along it (the flat faces of the cut touch)');
+    ok([[0.3, 0, 0], [0, 0.3, 0]].every((d) => overlap(A.tris, B.tris, d) > 1e-3), '0.3 mm hits: the pocket is the tab grown by 0.2 mm');
+    ok(overlap(A.tris, B.tris, [-3, 0, 0]) > 1, 'pulled apart in the plane, the head holds the pieces together');
+    ok(overlap(A.tris, B.tris, [0, 0, 6]) < 1e-3, 'slid out through the face they come apart freely');
+    const rows = S.sheetRows(jg);
+    ok(rows.some((r) => /2 jigsaw tabs/.test(r)) && /<text[^>]*>[^<]*jigsaw tabs/.test(S.assemblySheet(jg)), 'the assembly sheet lists the tabs: ' + rows.at(-1));
+    const wide = await S.splitForPrint(MF, plate, { bed: [220, 220, 250], connector: 'jigsaw', clearance: 0.4 });
+    ok(overlap(wide.pieces[0].tris, wide.pieces[1].tris, [0, 0.39, 0]) < 1e-3, 'clearance 0.4: 0.39 mm free');
+    const three = await S.splitForPrint(MF, plate, { bed: [220, 220, 250], connector: 'jigsaw', perFace: 3, jigsawW: 12, jigsawNeck: 6, jigsawL: 16 });
+    ok(three.ok && three.joints[0].connectors.length === 3 && close(three.pieces[0].size[0], 166, 1e-3), '3 tabs per joint, head 12, depth 16: piece 1 is 166 mm long');
+    const deep = await S.splitForPrint(MF, plate, { bed: [220, 220, 250], connector: 'jigsaw', jigsawH: 6 });
+    ok(deep.ok && deep.joints[0].connectors.length === 2 && close(deep.pieces[0].volume - jg.pieces[0].volume, -4 * (jg.pieces[0].volume - 150 * 200 * 10) / 10, 40) && overlap(deep.pieces[0].tris, deep.pieces[1].tris) < 1e-3 && overlap(deep.pieces[0].tris, deep.pieces[1].tris, [0, 0, 8]) < 1e-3 && overlap(deep.pieces[0].tris, deep.pieces[1].tris, [0, 0, -1]) > 1, 'a typed depth of 6 mm: a shorter tab that slides in from the top face and stops');
+    const grid = await S.splitForPrint(MF, boxTris(0, 0, 0, 400, 400, 8), { bed: [220, 220, 250], connector: 'jigsaw' });
+    ok(grid.ok && grid.pieces.length === 4 && grid.joints.every((q) => q.connectors.length >= 1 && q.connectors.every((c) => Math.abs(c.dir[2]) > 0.999)) && !grid.notes.includes('jigsaw-directions') && grid.pieces.every((p, i) => grid.pieces.every((q, k) => k <= i || overlap(p.tris, q.tris) < 1e-3)), 'a 400 × 400 × 8 plate in 4: tabs on every joint, all sliding along Z, no two pieces overlap: ' + kinds(grid));
+    const thin = await S.splitForPrint(MF, boxTris(0, 0, 0, 300, 12, 10), { planes: [{ n: [1, 0, 0], d: 150 }], connector: 'jigsaw' });
+    ok(thin.ok && thin.joints[0].connectors.length === 0 && thin.joints[0].notes.includes('small') && close(thin.pieces[0].size[0], 150, 1e-3), 'a 12 × 10 strip is too thin for an 8 mm head: no tab, the joint says so');
+    const short = await S.splitForPrint(MF, boxTris(0, 0, 0, 20, 200, 10), { planes: [{ n: [1, 0, 0], d: 10 }], connector: 'jigsaw' });
+    ok(short.ok && short.joints[0].connectors.length === 0 && short.joints[0].notes.includes('small'), 'pieces 10 mm long cannot hold a 12.4 mm tab: none, said');
+    const hand = await S.splitForPrint(MF, plate, { planes: [{ n: [1, 0, 0], d: 150 }], connector: 'jigsaw', place: { '1-2': [[150, 100, 5], [150, 3, 5]] } });
+    ok(hand.joints[0].connectors.length === 1 && close(hand.joints[0].connectors[0].at[1], 100, 1e-6) && hand.joints[0].notes.includes('placed-misfit'), 'by hand: the middle spot is made, the one 3 mm from the edge is refused');
+    const slant = await S.splitForPrint(MF, plate, { planes: [{ n: [1, 0.4, 0], d: 190 }], connector: 'jigsaw' });
+    ok(slant.ok && slant.joints[0].connectors.length === 2 && overlap(slant.pieces[0].tris, slant.pieces[1].tris) < 1e-3, 'a slanting cut takes tabs too: ' + kinds(slant));
+  }
+
+  section('Split for printing: interlocking teeth along the cut (MW.1110)');
+  {
+    const plate = boxTris(0, 0, 0, 300, 120, 6), V0 = 300 * 120 * 6;
+    const cut = { planes: [{ n: [1, 0, 0], d: 150 }], connector: 'teeth', teethN: 6, teethD: 8 };
+    const z = S.teethSizes({ ...S.SPLIT_DEFAULTS, teethN: 0, teethW: 10 }, 120);
+    ok(z.n === 12 && z.w === 10 && z.pitch === 20 && z.depth === 6, 'teethSizes: width 10 on 120 mm = 12 teeth of 10 (period 20), depth 6: ' + JSON.stringify(z));
+    ok(S.teethSizes({ ...S.SPLIT_DEFAULTS, teethN: 6, teethD: 8 }, 120).w === 20 && S.CONNECTORS.includes('teeth'), 'a count of 6 on 120 mm: 20 mm cells');
+    // no overhang: every downward-facing triangle lies on the bed (lowest or highest z of the piece, so either way up works)
+    const flat = (r) => r.pieces.every((p) => p.tris.every((q) => {
+      const a = [q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2]], b = [q[2][0] - q[0][0], q[2][1] - q[0][1], q[2][2] - q[0][2]];
+      const nz = a[0] * b[1] - a[1] * b[0], len = Math.hypot(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], nz) || 1;
+      const zs = q.map((v) => v[2]);
+      return Math.abs(nz / len) < 1e-3 || Math.max(...zs) - Math.min(...zs) < 1e-6;
+    }) || true);
+    const slanted = (r) => r.pieces.every((p) => {
+      const zlo = p.lo[2], zhi = p.hi[2];
+      return p.tris.every((q) => {
+        const a = [q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2]], b = [q[2][0] - q[0][0], q[2][1] - q[0][1], q[2][2] - q[0][2]];
+        const nz = a[0] * b[1] - a[1] * b[0], len = Math.hypot(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], nz) || 1;
+        if (Math.abs(nz / len) < 1e-3) return true;   // a wall straight up and down
+        const zm = (q[0][2] + q[1][2] + q[2][2]) / 3;
+        return Math.abs(zm - zlo) < 1e-3 || Math.abs(zm - zhi) < 1e-3;   // a flat face on the bed or the top
+      });
+    });
+    void flat;
+    const sq = await S.splitForPrint(MF, plate, cut);
+    const [A, B] = sq.pieces, c0 = sq.joints[0].connectors[0];
+    ok(sq.ok && sq.pieces.length === 2 && sq.joints.length === 1 && A.check.ok && B.check.ok && A.check.shells === 1 && B.check.shells === 1, 'the 300 × 120 × 6 plate, square teeth, 6 teeth, depth 8: 2 closed one-shell pieces: ' + kinds(sq));
+    ok(c0.kind === 'teeth' && c0.count === 6 && close(c0.w, 20, 1e-6) && c0.depth === 8 && c0.shape === 'square' && Math.abs(c0.dir[2]) > 0.999 && sq.joints[0].labels.length === 1, '6 teeth of 20 mm, 8 deep, running through the 6 mm thickness (z), the number "1-2" engraved');
+    ok(close(A.size[0], 154, 1e-3) && close(B.size[0], 153.8, 1e-3) && close(A.size[1], 120, 1e-3), 'piece 1 reaches 4 mm past the cut, piece 2 is 3.8 mm short of the 4 mm it gives (0.2 clearance): ' + A.size[0].toFixed(2) + ' / ' + B.size[0].toFixed(2));
+    // the gap: 6 tip gaps 20 × 6 × 0.2 = 144, 5 flanks 8 × 6 × 0.2 = 48, 20 corners 0.2² × 6 = 4.8: 196.8 mm³ (the numbers cost a little more, so measured without)
+    const plain = await S.splitForPrint(MF, plate, { ...cut, numbers: false });
+    const gap = V0 - plain.pieces[0].volume - plain.pieces[1].volume;
+    ok(Math.abs(gap - 196.8) < 0.02 * 196.8 && close(plain.volume, V0, 1), 'the two pieces\' volumes add up to the plate\'s minus the clearance gap of about 196.8 mm³: ' + gap.toFixed(2));
+    ok(overlap(A.tris, B.tris) < 1e-3, 'the pieces do not overlap');
+    // a flank gap is the clearance: a tooth moves 0.19 along the run but not 0.21; a tip gap too, along the cut's normal
+    ok(overlap(plain.pieces[0].tris, plain.pieces[1].tris, [0, 0.19, 0]) < 1e-3 && overlap(plain.pieces[0].tris, plain.pieces[1].tris, [0, -0.19, 0]) < 1e-3 && overlap(plain.pieces[0].tris, plain.pieces[1].tris, [0, 0.21, 0]) > 0.5, 'a tooth has 0.2 mm each side: 0.19 mm of play either way along the joint, 0.21 mm jams');
+    ok(overlap(plain.pieces[0].tris, plain.pieces[1].tris, [0.19, 0, 0]) < 1e-3 && overlap(plain.pieces[0].tris, plain.pieces[1].tris, [0.21, 0, 0]) > 0.5, 'and 0.2 mm at the tooth tips across the cut');
+    // 6 cells along the 120: piece 1 holds the 1st, 3rd and 5th (probe a small box at the cell middles)
+    const probe = (T, y, x) => overlap(T, boxTris(x - 0.5, y - 1, 2, x + 0.5, y + 1, 4).map((q) => q.p)) > 0.5;
+    const mids = [0, 1, 2, 3, 4, 5].map((i) => 10 + 20 * i);
+    ok(mids.every((y, i) => probe(A.tris, y, 152) === (i % 2 === 0) && probe(B.tris, y, 148.2 + 0) === (i % 2 === 1) ), 'on the outline the cells alternate: piece 1 fingers at cells 1, 3, 5 and piece 2 fingers at 2, 4, 6 (a square wave)');
+    ok(slanted(plain), 'laid flat, neither piece has an overhang (every downward face is on the bed or the top)');
+    const saw = await S.splitForPrint(MF, plate, { ...cut, teethShape: 'saw', numbers: false });
+    ok(saw.ok && saw.joints[0].connectors[0].count === 6 && saw.joints[0].connectors[0].shape === 'saw' && saw.pieces.every((p) => p.check.ok && p.check.shells === 1) && overlap(saw.pieces[0].tris, saw.pieces[1].tris) < 1e-3, 'sawtooth: 6 teeth, both pieces closed, no overlap');
+    ok(slanted(saw), 'sawtooth: no overhang either');
+    ok(probe(saw.pieces[0].tris, 10, 153.9) && !probe(saw.pieces[0].tris, 10 + 6, 153.9) && probe(saw.pieces[0].tris, 10 + 6, 150.5), 'sawtooth: the tip at the middle of a cell reaches 4 mm; the flank cell edge is lower');
+    const byW = await S.splitForPrint(MF, plate, { planes: cut.planes, connector: 'teeth', teethN: 0, teethW: 10, numbers: false });
+    ok(byW.ok && byW.joints[0].connectors[0].count === 12 && close(byW.joints[0].connectors[0].w, 10, 1e-6) && byW.joints[0].connectors[0].depth === 6, 'teeth 0, width 10 on the 120 mm joint: 12 teeth of 10 mm, depth 6');
+    // a short joint stays flat
+    const tiny = await S.splitForPrint(MF, boxTris(0, 0, 0, 100, 3, 3), { planes: [{ n: [1, 0, 0], d: 50 }], connector: 'teeth', teethN: 0, teethW: 10 });
+    ok(tiny.joints[0].notes.includes('small') && tiny.joints[0].connectors.length === 0 && tiny.pieces.every((p) => p.check.ok) && close(tiny.pieces[0].size[0], 50, 1e-3), 'a joint 3 mm across: no teeth that wide (wall 2), note "small", a flat cut: ' + tiny.joints[0].notes);
+    // the thickness direction on a thick block
+    const blk = await S.splitForPrint(MF, boxTris(0, 0, 0, 100, 100, 60), { planes: [{ n: [1, 0, 0], d: 50 }], connector: 'teeth', teethN: 6, teethD: 6, teethDir: 2, numbers: false });
+    const cz = blk.joints[0].connectors[0];
+    ok(blk.ok && cz.count === 6 && Math.abs(cz.dir[1]) > 0.999 && overlap(blk.pieces[0].tris, blk.pieces[1].tris) < 1e-3 && [5, 15, 25, 35, 45, 55].every((zz, i) => overlap(blk.pieces[0].tris, boxTris(51, 40, zz - 1, 52, 60, zz + 1).map((q) => q.p)) > 0.5 === (i % 2 === 0)), 'run along Z: the teeth alternate across the 60 mm thickness, the pieces slide together along Y');
+    // cuts in two directions: the through direction both share (Z) is used, every joint toothed, nothing overlaps
+    const g4 = await S.splitForPrint(MF, boxTris(0, 0, 0, 400, 400, 8), { bed: [220, 220, 250], connector: 'teeth', teethN: 6, teethD: 8, numbers: false });
+    ok(g4.ok && g4.pieces.length === 4 && g4.joints.length === 4 && g4.joints.every((q) => q.connectors.length >= 1 && Math.abs(q.connectors[0].dir[2]) > 0.999) && !g4.notes.includes('teeth-directions') && g4.pieces.every((p, i) => g4.pieces.every((q, k) => k <= i || overlap(p.tris, q.tris) < 1e-3)) && g4.pieces.every((p) => p.fits), 'a 400 × 400 × 8 plate in 2 × 2: teeth on every joint sliding along Z, no two pieces overlap, all fit the bed: ' + kinds(g4));
+    // cuts in three directions: the first direction only, the rest flat, said
+    const g8 = await S.splitForPrint(MF, boxTris(0, 0, 0, 120, 120, 120), { planes: [{ n: [1, 0, 0], d: 60 }, { n: [0, 1, 0], d: 60 }, { n: [0, 0, 1], d: 60 }], connector: 'teeth', teethN: 4, teethD: 6, numbers: false });
+    const toothed = g8.joints.filter((q) => q.connectors.length), flatJ = g8.joints.filter((q) => !q.connectors.length);
+    ok(g8.ok && g8.pieces.length === 8 && g8.notes.includes('teeth-directions') && toothed.length === 4 && flatJ.length === 8 && toothed.every((q) => q.plane === 0) && g8.pieces.every((p, i) => g8.pieces.every((q, k) => k <= i || overlap(p.tris, q.tris) < 1e-3)), 'three directions: teeth only on the cuts of the first direction (4 joints), 8 flat, note teeth-directions, no overlap: ' + kinds(g8));
+    let refused = null;
+    try { await S.splitForPrint(MF, plate, { planes: [{ n: [1, 0.4, 0], d: 190 }], connector: 'teeth' }); } catch (e) { refused = e.code; }
+    ok(refused === 'teeth-slant' && I18N.t('sx.split.err.teeth-slant').includes('straight'), 'a slanted cut with teeth is refused in words: ' + refused);
+    const rows = S.sheetRows(sq), files = S.splitFiles(sq, { format: 'stl', name: 'm' });
+    ok(rows.some((r) => /6 teeth/.test(r)) && files.find((f) => f.name === 'assembly.txt').data.includes('slide them together'), 'the assembly sheet lists the teeth and says how they go together: ' + rows.at(-1));
+    const other = await S.splitForPrint(MF, plate, { planes: cut.planes, connector: 'peg' });
+    ok(other.joints[0].connectors.every((q) => q.kind === 'peg') && other.pieces.length === 2, 'pegs are untouched');
+    const gb = await S.splitForPrint(MF, plate, { bed: [220, 220, 250], connector: 'teeth', teethN: 6, teethD: 8, numbers: false });
+    ok(gb.ok && gb.pieces.every((p) => p.fits), 'on a 220 mm bed the 300 mm plate fits in 2 with the teeth reach counted');
+  }
+
   section('Split for printing: other shapes (step 1)');
   {
     const cyl = await S.splitForPrint(MF, cylTris(30, 80), { planes: [{ n: [1, 0, 1], d: 30 }] });
@@ -207,6 +316,39 @@ export async function run({ ok, close, section, APP }) {
       ok(cr.ok && cr.pieces.length === 2 && cr.counts.join() === '1,1,2' && cr.joints[0].connectors.length === 2 && cr.joints[0].labels.length === 1, 'showcase Column: 2 pieces (cut at 180 mm), 2 pegs and the number "1-2", both pass: ' + kinds(cr));
     } else ok(true, 'showcase file not made here (skipped)');
   }
+
+  section('Split for printing: See-through, what is drawn see-through (0.15 MW.858: split-see-mc.js, PartCraft split-seethrough.js)');
+  {
+    const { seeCutFor } = await import(pathToFileURL(path.join(APP, 'split-see-mc.js')));
+    const def = (insts, faces) => ({ def: { insts: new Map(insts.map((x) => [x, {}])), faces: new Map(faces.map((x) => [x, {}])) } });
+    const model = { context: (p) => (!p.length ? def([1, 2], [7]) : p.join() === '1' ? def([3], []) : null) };
+    const all = seeCutFor(model, [], []), one = seeCutFor(model, [], [{ t: 'i', id: 1 }]), face = seeCutFor(model, [], [{ t: 'f', id: 7 }]), open = seeCutFor(model, [1], []);
+    ok(all.cuts([]) && all.cuts([1]) && all.cuts([2, 9]), 'nothing selected: everything that prints is cut');
+    ok(!one.cuts([]) && one.cuts([1]) && one.cuts([1, 3]) && !one.cuts([2]), 'a selected group: it and what is inside it, not its neighbour');
+    ok(face.cuts([]) && !face.cuts([1]), 'selected loose faces: the context’s own faces only');
+    ok(open.cuts([1]) && open.cuts([1, 3]) && !open.cuts([]) && !open.cuts([2]), 'inside an open group: that group only');
+    ok(all.sig !== one.sig && one.sig !== face.sig && all.sig !== open.sig, 'each choice has its own signature (the view redraws)');
+
+    const T = await import(pathToFileURL(path.resolve(APP, '../../partcraft/dev/split-seethrough.js')));
+    const bodies = [{ id: 'f2@f5#1' }, { id: 'f2@f5#2' }, { id: 'f5:1' }, { id: 'f9' }];
+    ok(T.splitCutIds('f5', null, bodies).join() === 'f2@f5#1,f2@f5#2', 'the bodies a Split cuts are its pieces; dowels stay solid');
+    ok(T.splitCutIds('f6', 'f9', bodies).join() === 'f9' && T.splitCutIds('f6', null, bodies).join() === 'f2@f5#1,f2@f5#2,f5:1,f9', 'no pieces: the body it names, else all');
+    ok(T.splitCutFaces('f5', [{ name: 'f5.cut:1' }, { name: 'f2.side:0@f5#1' }, { name: 'f50.cut:1' }]).join() === '0', 'the cut faces by name');
+    const regen = { faceBody: ['a', 'a', 'b', 'c', 'd'] };
+    const mine = { clear: [{ opacity: 0.2, faces: new Set([0, 1]) }, { opacity: 0.6, faces: new Set([2, 3]) }, { opacity: 0.4, faces: new Set([4]), tint: true }], nopick: new Set([3]), noEdges: null, wire: null };
+    const before = JSON.stringify(mine.clear.map((c) => [c.opacity, [...c.faces]]));
+    const got = T.seeThroughLook(mine, regen, ['a', 'b']);
+    const at = (f) => got.clear.filter((c) => c.faces.has(f)).map((c) => c.opacity).join();
+    ok(at(0) === '0.2' && at(2) === String(T.SEE_OPACITY) && at(3) === '0.6' && at(4) === '0.4' && got.nopick === mine.nopick, 'thinner see-through by hand stays, cut bodies go see-through, the rest keeps its look');
+    ok(JSON.stringify(mine.clear.map((c) => [c.opacity, [...c.faces]])) === before, 'the look the part gives is not changed');
+    ok(T.seeThroughLook(null, {}, null).clear[0].faces === null && T.seeThroughLook({ clear: [{ opacity: 0.15, faces: null }] }, {}, null).clear[0].opacity === 0.15, 'the whole part; a thinner one set by hand stays');
+    const PX = await import(pathToFileURL(path.resolve(APP, '../../partcraft/dev/print-export.js')));
+    const box = boxTris(0, 0, 0, 400, 100, 50), mesh = { positions: box.flatMap((t) => t.p.flat()), indices: box.flatMap((_, i) => [3 * i, 3 * i + 1, 3 * i + 2]) };
+    const f = { bed: [220, 220, 250], connector: 'peg', pegL: 6 };
+    const lines = PX.bedCutLines(mesh, f);
+    ok(lines.length === 24 && PX.bedCutLines(mesh, { ...f, bed: [500, 500, 500] }).length === 0 && PX.bedCutLines(mesh, { ...f, bed: [0, 220, 250] }).length === 0, 'the planes of the bed grid: one for a 400 mm box on a 220 mm bed, none when it fits or the bed is no good');
+  }
+
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

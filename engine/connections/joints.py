@@ -12,8 +12,10 @@ Joints (from the MODEL — the generator's members, cleats and end walls):
     brace_end         each end of a roof / side-wall / end-wall X-brace (rod or angle)
     cleat             each purlin / girt / eave-strut / gable-girt cleat on its frame member or wind column
 Not joints here (stated): sag rods, ridge ties, flange braces (no analysed force — stability bracing).
-The host of a brace end / cleat is the primary member (column, rafter, end rafter, wind column) whose line passes
-nearest to it (the generator's cleat "host" labels are not used: on an end-rafter wall they still say "rafter").
+The host of a brace end is the primary member (column, rafter, end rafter, wind column) whose line passes nearest to it.
+The host of a cleat is its host_id, set by the generator only where there is steel under the cleat's whole foot, and never
+the nearest member (open item 22, user 2026-12-01). cleat_unsupported() says why a cleat cannot be evaluated: no host, or
+option A's long cleat (designed False).
 
 Forces (LRFD, the strength solve = Direct Analysis Method, Phase 4 step 2):
     frame joints   every LRFD combination, the station AT the joint of every member end that meets there (a station
@@ -71,7 +73,7 @@ CAPACITY_RULE_SOURCE = (
     "own source reads: " + CAPACITY_FRACTION_SOURCE + ".")
 TOL_STATION = 1.0           # mm: a station counts for a joint only this close to it
 SEC_TOL = 50.0              # mm: an eave strut stops 5 mm short of the frame line (10 mm butt gap); its cleat still holds it
-HOST_TOL = 1000.0            # mm: a brace end / cleat farther than this from every primary member has no host
+HOST_TOL = 1000.0            # mm: a brace end farther than this from every primary member has no host
 PRIMARY = ("column", "rafter", "end_rafter", "wind_column")
 END_PLATE_TYPES = ("knee", "ridge", "rafter_splice")
 EVALUATED, NOT_EVALUATED = "EVALUATED", "NOT EVALUATED"
@@ -120,6 +122,21 @@ def _host(p, out: dict) -> tuple[str | None, float]:
             if d < best[1]:
                 best = (m["id"], d)
     return best if best[1] <= HOST_TOL else (None, best[1])
+
+
+def cleat_unsupported(c: dict, mem: dict) -> list[str]:
+    """Why this cleat cannot be evaluated, whatever its loads ([] = it stands on its host): no host_id (no steel under its
+    whole foot, or a file from before host_id), a host that is not in the model, or a cleat marked designed False."""
+    note = [c["note"]] if c.get("note") else []
+    if "host_id" not in c:
+        return ["no host: the cleat is not linked to a member (no host_id)"]
+    if c["host_id"] is None:
+        return ["no host: no steel under the cleat's whole foot (open items 22 and 28)"] + note
+    if c["host_id"] not in mem:
+        return [f"no host: {c['host_id']} is not in the model"] + note
+    if c.get("designed") is False:
+        return note or ["the cleat is NOT DESIGNED"]
+    return []
 
 
 def _mref(m: dict, **kw) -> dict:
@@ -225,12 +242,14 @@ def joint_list(b: BuildingInput, out: dict | None = None) -> list[dict]:
                            **({} if h else {"notes": [f"no primary member within {HOST_TOL:g} mm"]})})
     # cleats
     for k, c in enumerate(out["cleats"]):
-        h, d = _host(c["base"], out)
+        h = mem.get(c.get("host_id"))                            # never the nearest member (open item 22)
+        why = cleat_unsupported(c, mem)
         sec = _cleat_secondaries(c, out)
         joints.append({"id": f"CL{k + 1}", "type": "cleat", "point": [round(v, 3) for v in c["base"]], "line": c["line"],
                        "cleat": c["profile"],
-                       "members": [_mref(m) for m in sec] + ([_mref(mem[h], distance=round(d, 1))] if h else []),
-                       **({} if h else {"notes": [f"no primary member within {HOST_TOL:g} mm"]})})
+                       "members": [_mref(m) for m in sec]
+                       + ([_mref(h, distance=round(_dist_point_segment(c["base"], h["start"], h["end"]), 1))] if h else []),
+                       **({"notes": why} if why else {})})
     return joints
 
 

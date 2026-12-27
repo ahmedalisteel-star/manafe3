@@ -1,13 +1,13 @@
 ---
-title: Detailleer een struktuur saam met Live TeamWork
-summary: Wat in Manafe3 verander terwyl jy in 'n Live TeamWork-sessie vanaf Manafe3 Desktop is: almal se lede, verbindings en voetings in een model, jou eie ontdoening, en aansluiting vanaf 'n blaaier op dieselfde netwerk.
+title: Detailleer een struktuur saam met TeamWork
+summary: Wat in Manafe3 verander terwyl jy in 'n TeamWork-sessie vanaf Manafe3 Desktop is: almal se lede, verbindings en voetings in een model, jou eie ontdoening, en aansluiting vanaf 'n blaaier op dieselfde netwerk.
 keywords: live, live teamwork, studio live, saam, samewerk, sessie, deel live, aansluit, lede, verbindings, kursor, aanwyser, sien mekaar, name, kleur, keuse, ontdoen, gasheer
 from: 22b1de62
 ---
 
 ## Wat jy sal leer
 
-Wat gebeur met 'n model terwyl verskeie mense dit terselfdertyd detailleer. Manafe3 Desktop begin en sluit by die Live TeamWork-sessie aan (Deel, Sluit aan); hierdie bladsy gaan oor die model self.
+Wat gebeur met 'n model terwyl verskeie mense dit terselfdertyd detailleer. Manafe3 Desktop begin en sluit by die TeamWork-sessie aan (Deel, Sluit aan); hierdie bladsy gaan oor die model self.
 
 ## Almal werk terselfdertyd
 

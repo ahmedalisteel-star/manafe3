@@ -8,7 +8,7 @@
  *   size: GA views fit the drawing area left by the frame and the title block band; assembly drawings grow their view
  *   rooms with the sheet's height (paper.k) and keep the dimension gaps and text sizes as they are, so a bigger sheet
  *   draws at a larger standard scale. The part list's columns are as wide as their contents.
- *   sheet = { id, kind: 'plan'|'elevation'|'anchor'|'assembly', number, title, w, h, items, dims, labels, scale }
+ *   sheet = { id, kind: 'plan'|'elevation'|'anchor'|'field'|'assembly', number, title, w, h, items, dims, labels, scale }
  *   The anchor bolt plan (0.4 D18) comes after the GA plans and elevations when the model has base plates.
  *
  * Nothing here is stored: the set is made again from the model every time it is asked for, and each
@@ -37,13 +37,29 @@
  * Not drawn: hidden-line removal (outlines overlap), bolts (listed, their holes drawn).
  */
 import { textWidth } from './pdf.js';
-import { toWorld, toLocal, dot, add, mul, endX } from './geom.js';
+import { toWorld, toLocal, dot, add, sub, mul, len, endX } from './geom.js';
 import { faceThickness, getProfile } from './profiles.js';
 import { stairGeometry } from './stair.js';   // 0.10 SU.1814c: the stair sheet reads the generator's layout
 import { crc32 } from './zip.js';
 import { cloudBase } from './issues.js';
 import { paperOf, DEFAULT_PAPER } from './paper.js';
 import { t } from './i18n.js';
+import { webSpan, buStations, endWindows, inWindow, clipSeg, weldPlace, wholeWeb, alongPiece } from './manafe3/bu-sheet.js';   // Manafe3 (F3)
+import { buildingOfMember } from './manafe3/peb-building.js';   // Manafe3 (F3)
+import { weldNotes, otherWelds } from './manafe3/welds.js';   // Manafe3 (F2 weld rows)
+import { f1SheetNotes, f1AsmNotes } from './manafe3/f1-outputs.js';   // Manafe3 (F1 step 6): the first GA sheet's notes; (F1 follow-up) an assembly sheet's flags
+import { boltSheet, anchorPlan, slotLine, slotWay } from './manafe3/bolt-sheet.js';   // Manafe3 (IFC fabrication data)
+import { fitSheet, plateSheets, sizeOf, corners as cutCorners, drawAngles } from './manafe3/fab-sheet.js';   // Manafe3 (imported buildings): the shop floor's sheets
+import { notesSheet } from './manafe3/notes-sheet.js';   // Manafe3 (IFC fabrication data): the general notes
+import { fixLines } from './manafe3/complete.js';   // Manafe3 (complete.js)
+import { assumedSheet, proposalSheet } from './manafe3/complete-sheet.js';   // Manafe3 (complete.js)
+import { isoView, isoLines } from './manafe3/iso.js';   // Manafe3 (imported buildings): the 3D views
+import { fieldTypes } from './field-details.js';
+import { viewOf } from './solidview.js';
+import { worldCorners, worldLoops } from './plate.js';   // FX.852
+import { paintArea } from './report.js';
+import { assemblyNotes } from './prep-draw.js';   // FX.1153 / FX.1154
+import { elevDepthOf } from './elevdepth.js';   // DC.132: the depth of an elevation, each side of its grid line
 
 /** The sheet being drawn on (drawingSet sets it for one set, then puts A3 back). */
 export const SHEET = { w: 420, h: 297, key: 'A3', k: 1 };
@@ -52,8 +68,11 @@ export const SCALES = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 
 export const pickScale = (size, room) => SCALES.find((n) => size / n <= room) || SCALES[SCALES.length - 1];
 const ratio = (n) => '1:' + n;
 const fmt = (v) => String(Math.round(v));
-const PLAN_BAND = 1000, ELEV_BAND = 1000;
+const PLAN_BAND = 1000;   // an elevation's depth is a setting now (elevdepth.js, DC.132)
 let AREA = { x0: 15, x1: 405, y0: 58, y1: 270 };        // drawing area above the title block band
+let FIXED = null;   // Manafe3 (complete.js): assembly ids → what was completed on their pieces, for their sheets
+let F1NOTES = null;   // Manafe3 (changed file, MANAFE3-CHANGES.md; F1 step 6): the first GA sheet's notes (manafe3/f1-outputs.js)
+const F1NOTES_W = 135, F1WRAP = 62;                       // mm of the sheet kept for them; characters per line
 /**
  * Manafe3 (changed file, field fixes 18, 19, 24): the drawing set's settings, kept in the model (state.m3drawings) and
  * passed as drawingSet(…, { m3 }); without them every sheet is as upstream draws it.
@@ -154,27 +173,76 @@ function sheetBuilder() {
       S.dimV(Y(vals[0]), Y(vals[vals.length - 1]), vals.length > 2 ? x + step : x, from, vals[vals.length - 1] - vals[0], view);
     },
     label(s, x, y, h = 2.2, o = {}) { S.T(s, x, y, h, o); labels.push(s); S.taken.push(textBox(s, x, y, h, o)); },
-    /** Places a label at the first candidate [x, y, o] that overlaps no label placed before (else the first). */
-    labelFree(s, cands, h = 2.2) {
-      const free = cands.find(([x, y, o]) => { const b = textBox(s, x, y, h, o); return !S.taken.some((t) => overlap(t, b)); }) || cands[0];
-      S.label(s, free[0], free[1], h, free[2]);
+    /**
+     * Places a label at the first candidate [x, y, o] clear of the labels placed before and of the lines drawn. With none,
+     * and `at` (points of what it names), it goes to the nearest clear place with a leader line to one of them: within LEADER_NEAR,
+     * or within LEADER_MAX when every candidate is on another label. Else the first candidate clear of labels, or the first.
+     */
+    labelFree(s, cands, h = 2.2, at = null) {
+      const clear = (b) => !S.taken.some((t) => overlap(t, b));
+      const open = cands.filter(([x, y, o]) => clear(textBox(s, x, y, h, o)));
+      const free = open.find(([x, y, o]) => !linesAt(S, s, x, y, h, o));
+      const led = !free && at ? leaderSpot(S, s, h, at, true, open.length ? LEADER_NEAR : LEADER_MAX) || (open.length ? null : leaderSpot(S, s, h, at, false, LEADER_MAX)) : null;
+      if (led) {
+        const { at: p0, end } = led;
+        S.C(p0, 0.4, { w: 0.18, fill: true });
+        S.P([p0, end], { w: 0.18 });
+        S.label(s, led.x, led.y, h, led.o);
+        // later labels keep off the leader too
+        const n = Math.ceil(led.r / 3), k = (i) => [p0[0] + (end[0] - p0[0]) * i / n, p0[1] + (end[1] - p0[1]) * i / n];
+        for (let i = 0; i < n; i++) { const [p, q] = [k(i), k(i + 1)]; S.taken.push({ x0: Math.min(p[0], q[0]), x1: Math.max(p[0], q[0]), y0: Math.min(p[1], q[1]), y1: Math.max(p[1], q[1]) }); }
+        return;
+      }
+      const [x, y, o] = free || open[0] || cands[0];
+      S.label(s, x, y, h, o);
     },
+    /**
+     * The marks of what stands at one place (paper x, top), written above y (its own top, or the member's when it stands inside it):
+     * over the place, or beside it when side is −1 or 1 (a weld's arrow comes from the other side); further off where that spot is
+     * taken. Away from its place a mark gets a leader line.
+     */
+    marksAt(marks, { x, top, y = top, side = 0 }, h = 2.2, o = {}) {
+      const s = marks.join(', '), opt = { align: 'center', ...o }, w = textWidth(s, h, opt.bold), x0 = x + side * (w / 2 + 1);
+      const ats = [0, 1, 2, 3, 4].flatMap((i) => [0, 4, -4, 8, -8, 12, -12].map((dx) => [x0 + dx, y + 2 + i * (h + 1.4)]));
+      const [lx, ly] = ats.find((p) => S.open(textBox(s, p[0], p[1], h, opt))) || ats[0];
+      if (lx !== x0 || ly > top + 2.1) {
+        const u = ly - 0.6, at = Math.min(Math.max(x, lx - w / 2), lx + w / 2);
+        S.P([[x, top], [at, u]], { w: 0.18 });
+        S.P([[lx - w / 2, u], [lx + w / 2, u]], { w: 0.18 });
+      }
+      S.T(s, lx, ly, h, opt);
+      labels.push(...marks);
+      S.taken.push(textBox(s, lx, ly, h, opt));
+    },
+    /** Is this box on the sheet, under its heading, and off everything placed before? */
+    open: (b) => onSheet(b) && !S.taken.some((t) => overlap(t, b)),
     taken: [],
     welds: [],
-    /** An AWS fillet weld symbol with its arrow at tip (paper mm); dir 1 = the reference line runs right, −1 left. */
-    weldSymbol(tip, size, { allAround = false, dir = 1 } = {}) {
-      const kx = tip[0] + dir * 5, ky = tip[1] + 6;                      // the leader's knee = the reference line's start
+    /** An AWS fillet weld symbol with its arrow at tip (paper mm); dir 1 = the reference line runs right, −1 left, the other way or higher where that spot is taken. */
+    weldSymbol(tip, size, { allAround = false, dir: want = 1, both = false, site = false, cjp = false } = {}) {   // Manafe3 (F2 weld rows): + both sides, a field weld, a groove weld (CJP in the tail), a blank size
+      const box = (d, up) => ({ x0: tip[0] + Math.min(d * 5, d * 19) - 0.5, x1: tip[0] + Math.max(d * 5, d * 19) + 0.5, y0: tip[1] + up - 3.2, y1: tip[1] + up + (both || site ? 4.2 : 0.5) });
+      const ways = [6, 9.5, 13, 16.5, 20].flatMap((up) => [[want, up], [-want, up]]);
+      const spot = (f, d, u) => ({ x0: tip[0] + d * 5 * f, x1: tip[0] + d * 5 * f, y0: tip[1] + u * f, y1: tip[1] + u * f });   // a point of the leader
+      const through = (d, u) => [0.2, 0.4, 0.6, 0.8].some((f) => S.taken.some((t) => overlap(t, spot(f, d, u))));
+      const open = ways.filter(([d, u]) => S.open(box(d, u)));
+      const [dir, up] = open.find(([d, u]) => !through(d, u)) || open[0] || ways[0];
+      const kx = tip[0] + dir * 5, ky = tip[1] + up;                     // the leader's knee = the reference line's start
       S.P([tip, [kx, ky]], { w: 0.18 });
       const a = Math.atan2(ky - tip[1], kx - tip[0]), ah = 1.6, aw = 0.55;   // a filled arrowhead at the joint
       S.P([tip, [tip[0] + ah * Math.cos(a) - aw * Math.sin(a), tip[1] + ah * Math.sin(a) + aw * Math.cos(a)], [tip[0] + ah * Math.cos(a) + aw * Math.sin(a), tip[1] + ah * Math.sin(a) - aw * Math.cos(a)]], { w: 0.18, closed: true, fill: true });
       const rx = kx + dir * 14;
       S.P([[kx, ky], [rx, ky]], { w: 0.18 });
       const t0 = Math.min(kx, rx) + 6;                                   // fillet: upright leg on the left, below the line (arrow side)
-      S.P([[t0, ky], [t0, ky - 2.6], [t0 + 2.6, ky]], { w: 0.18, closed: true });
-      S.T(String(size), t0 - 0.8, ky - 2.4, 2, { align: 'right' });
-      S.taken.push({ x0: Math.min(kx, rx) - 0.5, x1: Math.max(kx, rx) + 0.5, y0: ky - 3.2, y1: ky + 0.5 });
+      if (cjp) S.T('CJP', t0 - 1, ky - 2.4, 2);   // Manafe3: no groove shape is given, so none is drawn (AWS A2.4: CJP says the rest)   // i18n-ignore
+      else {
+        S.P([[t0, ky], [t0, ky - 2.6], [t0 + 2.6, ky]], { w: 0.18, closed: true });
+        S.T(size == null ? '?' : String(size), t0 - 0.8, ky - 2.4, 2, { align: 'right' });
+        if (both) { S.P([[t0, ky], [t0, ky + 2.6], [t0 + 2.6, ky]], { w: 0.18, closed: true }); S.T(size == null ? '?' : String(size), t0 - 0.8, ky + 0.5, 2, { align: 'right' }); }
+      }
+      if (site) { S.P([[kx, ky], [kx, ky + 3.8]], { w: 0.18 }); S.P([[kx, ky + 3.8], [kx + dir * 2.2, ky + 3], [kx, ky + 2.2]], { w: 0.18, closed: true, fill: true }); }
+      S.taken.push(box(dir, up));
       if (allAround) S.C([kx, ky], 1.2, { w: 0.18 });
-      S.welds.push({ x: tip[0], y: tip[1], size, allAround });
+      S.welds.push({ x: tip[0], y: tip[1], size, allAround, ...(cjp ? { cjp } : {}), ...(both ? { both } : {}), ...(site ? { site } : {}) });
     },
   };
   return S;
@@ -187,7 +255,62 @@ function textBox(s, x, y, h, o = {}) {
   const pts = [[dx, -0.25 * h], [dx + w, -0.25 * h], [dx + w, h], [dx, h]].map(([u, v]) => [x + u * c - v * sn, y + u * sn + v * c]);
   return { x0: Math.min(...pts.map((p) => p[0])) - 0.4, x1: Math.max(...pts.map((p) => p[0])) + 0.4, y0: Math.min(...pts.map((p) => p[1])) - 0.4, y1: Math.max(...pts.map((p) => p[1])) + 0.4 };
 }
+/** Inside the frame and under the sheet's heading. */
+const onSheet = (b) => b.x0 > 11 && b.x1 < SHEET.w - 11 && b.y1 < SHEET.h - 26;
 const overlap = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+
+const LEADER_NEAR = 20, LEADER_MAX = 40;   // mm on the paper
+/** True when the segment p–q meets the box. */
+function crossesBox(p, q, b) {
+  let t0 = 0, t1 = 1;
+  for (const [v, d, lo, hi] of [[p[0], q[0] - p[0], b.x0, b.x1], [p[1], q[1] - p[1], b.y0, b.y1]]) {
+    if (Math.abs(d) < 1e-9) { if (v <= lo || v >= hi) return false; continue; }
+    const m = (lo - v) / d, n = (hi - v) / d;
+    t0 = Math.max(t0, Math.min(m, n)); t1 = Math.min(t1, Math.max(m, n));
+  }
+  return t1 > t0;
+}
+/** True when a line or circle of the sheet runs through the letters of a label put at x, y, or within pad mm of them. */
+function linesAt(S, s, x, y, h, o = {}, pad = 0) {
+  // in the label's own axes, the letters alone: no descender or padding, so a label may stand close to its part
+  const w = textWidth(s, h, o.bold), a = o.rot || 0, c = Math.cos(a), sn = Math.sin(a), dx = o.align === 'center' ? -w / 2 : o.align === 'right' ? -w : 0;
+  const L = ([px, py]) => [(px - x) * c + (py - y) * sn, (y - py) * -c - (px - x) * sn], box = { x0: dx - pad, x1: dx + w + pad, y0: -pad, y1: 0.72 * h + pad };
+  const R = w + h + pad;
+  for (const it of itemsNear(S, x, y, R)) {
+    if (it.k === 'circle') { const q = L(it.c), near = Math.hypot(Math.max(box.x0 - q[0], 0, q[0] - box.x1), Math.max(box.y0 - q[1], 0, q[1] - box.y1)), far = Math.hypot(Math.max(q[0] - box.x0, box.x1 - q[0]), Math.max(q[1] - box.y0, box.y1 - q[1])); if (near < it.r && far > it.r) return true; continue; }
+    if (crossesBox(L(it.p), L(it.q), box)) return true;
+  }
+  return false;
+}
+const CELL = 20;   // mm
+/** The line segments { p, q } and circles drawn so far whose box comes within R of x, y. They are kept by paper cells, filled as the sheet grows. */
+function itemsNear(S, x, y, R) {
+  const at = (v) => Math.floor(v / CELL), ix = S.index || (S.index = { done: 0, cells: new Map() });
+  const put = (o, x0, y0, x1, y1) => { o.box = [x0, y0, x1, y1]; for (let i = at(x0); i <= at(x1); i++) for (let j = at(y0); j <= at(y1); j++) { const k = i + ',' + j; if (!ix.cells.has(k)) ix.cells.set(k, []); ix.cells.get(k).push(o); } };
+  for (; ix.done < S.items.length; ix.done++) {
+    const it = S.items[ix.done];
+    if (it.k === 'circle') put({ k: 'circle', c: it.c, r: it.r }, it.c[0] - it.r, it.c[1] - it.r, it.c[0] + it.r, it.c[1] + it.r);
+    else if (it.k === 'path') it.pts.forEach((p, i) => { const q = it.pts[i + 1] || (it.closed ? it.pts[0] : null); if (q) put({ k: 'line', p, q }, Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])); });
+  }
+  const out = new Set();
+  for (let i = at(x - R); i <= at(x + R); i++) for (let j = at(y - R); j <= at(y + R); j++) for (const o of ix.cells.get(i + ',' + j) || []) if (o.box[0] <= x + R && o.box[2] >= x - R && o.box[1] <= y + R && o.box[3] >= y - R) out.add(o);
+  return out;
+}
+/**
+ * The shortest leader from one of the points `ats` to a place for a level label: the label and the leader clear of the
+ * taken boxes, and with clearLines the label clear of the lines drawn. Null when there is none within reach.
+ */
+function leaderSpot(S, s, h, ats, clearLines, reach) {
+  const far = reach + textWidth(s, h) + 2, taken = S.taken.filter((t) => ats.some((q) => t.x0 < q[0] + far && t.x1 > q[0] - far && t.y0 < q[1] + far && t.y1 > q[1] - far));
+  for (let r = 5; r <= reach; r += 1.5) for (const at of ats) for (let i = 0; i < 24; i++) {
+    const a = (i + 0.5) * Math.PI / 12, end = [at[0] + r * Math.cos(a), at[1] + r * Math.sin(a)], right = end[0] >= at[0];
+    const x = end[0] + (right ? 0.6 : -0.6), y = end[1] - 0.36 * h, o = right ? {} : { align: 'right' }, b = textBox(s, x, y, h, o);
+    if (b.x0 < AREA.x0 || b.x1 > AREA.x1 || b.y0 < AREA.y0 || b.y1 > AREA.y1 || taken.some((t) => overlap(t, b) || (crossesBox(at, end, t) && !overlap(t, { x0: at[0] - 0.01, x1: at[0] + 0.01, y0: at[1] - 0.01, y1: at[1] + 0.01 })))) continue;
+    if (clearLines && linesAt(S, s, x, y, h, o, 0.7)) continue;   // the margin keeps it from fitting inside another part
+    return { x, y, o, at, end, r };
+  }
+  return null;
+}
 
 /** Unique sorted values (within tol). */
 export function uniq(vals, tol = 0.5) {
@@ -274,6 +397,7 @@ function drawHidden(S, pts, style, closed, occluders, hidden) {
 }
 
 function boxCorners(part, t0 = 0, t1 = part.length) {
+  if (part.outline && t0 < 1e-3 && t1 > part.length - 1e-3) return worldCorners(part);   // FX.852: the plate's own corners
   const w = part.profile.width / 2, d = part.profile.depth / 2, out = [];
   // a plane-cut end (mitre) puts each corner on its cut face
   const at = (t, u, v) => (part.endCuts?.start && Math.abs(t) < 1e-9 ? endX(part, 'start', u, v) : part.endCuts?.end && Math.abs(t - part.length) < 1e-9 ? endX(part, 'end', u, v) : t);
@@ -285,7 +409,7 @@ function boxCorners(part, t0 = 0, t1 = part.length) {
 export function holeGeom(part, h) {
   const p = part.profile, f = part.frame;
   let u = 0, v = 0, axis;
-  if (h.face === 'web') { v = h.y; if (p.kind === 'C') u = -p.bf / 2 + p.tw / 2; if (p.kind === 'L') u = -p.b / 2 + p.t / 2; axis = f.u; }   // a channel's web is at −u; an angle's leg along v too
+  if (h.face === 'web') { v = h.y; if (p.kind === 'CFC') u = -p.B / 2 + p.t / 2; if (p.kind === 'C') u = -p.bf / 2 + p.tw / 2; if (p.kind === 'L') u = -p.b / 2 + p.t / 2; axis = f.u; }   // a channel's web is at −u (Manafe3: a lipped one's too); an angle's leg along v too
   else if (h.face === 'plate') { u = h.y; axis = f.v; }
   else { u = h.y; const t = faceThickness(p, h.face); v = (h.face === 'top' ? 1 : -1) * (p.depth / 2 - t / 2); axis = f.v; }
   return { c: toWorld(f, h.x, u, v, part.voff), axis, t: faceThickness(p, h.face === 'plate' ? 'web' : h.face), d: h.d };
@@ -360,7 +484,12 @@ function gaContent(state, built, marks, view) {
       for (const loop of part.profile.loops) prims.push({ kind: 'loop', pts: loop.map(([u, v]) => P(toWorld(part.frame, tm, u, v, part.voff))), style: STYLE.outline, part, tag, section: true, depth });
       continue;
     }
-    const pts = hull(boxCorners(part, r[0], r[1]).map(P));
+    if (part.outline && Math.abs(dot(part.frame.v, view.N)) > 0.99) {   // FX.852: seen face on: the true outline (and its cutouts)
+      for (const loop of worldLoops(part)) prims.push({ kind: 'loop', pts: loop.map(P), style: STYLE.outline, part, tag, depth });
+      continue;
+    }
+    const tapered = OPT.lightMarks && part.profile.kind === 'SPL' && Math.abs(dot(part.frame.u, view.N)) > 0.99 && r[1] - r[0] > part.length - 1e-6;   // Manafe3 (imported buildings): a tapered web seen face on: its outline, not its box
+    const pts = tapered ? part.profile.outline.map(([x, v]) => P(toWorld(part.frame, x, 0, v))) : hull(boxCorners(part, r[0], r[1]).map(P));
     const a = P(toWorld(part.frame, r[0], 0, 0, part.voff)), b = P(toWorld(part.frame, r[1], 0, 0, part.voff));
     const across = hullWidth(pts, a, b);
     if (across / view.scaleHint < 0.8) prims.push({ kind: 'line', pts: [a, b], style: STYLE.thick, part, tag, along: [a, b], depth });   // too thin to outline: one heavy line
@@ -377,7 +506,7 @@ function gaContent(state, built, marks, view) {
     const f = ft.f, rot = (f.rotation || 0) * Math.PI / 180, c = Math.cos(rot), s = Math.sin(rot);
     const zs = [f.top - f.H, f.top];
     if (view.kind === 'plan') { if (f.top < view.lo || f.top - f.H > view.hi) continue; }
-    else if (Math.abs(dot([f.x, f.y, 0], view.A) - (view.lo + view.hi) / 2) > ELEV_BAND + Math.max(f.L, f.B) / 2) continue;
+    else if (Math.abs(dot([f.x, f.y, 0], view.A) - (view.lo + view.hi) / 2) > (view.hi - view.lo) / 2 + Math.max(f.L, f.B) / 2) continue;   // DC.132: half the elevation's depth
     const corners = [];
     for (const z of zs) for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) corners.push([f.x + c * a * f.L / 2 - s * b * f.B / 2, f.y + s * a * f.L / 2 + c * b * f.B / 2, z]);
     prims.push({ kind: 'loop', pts: hull(corners.map(P)), style: STYLE.footing, footing: f, tag: view.kind === 'plan' ? marks.footingMark?.get(f.id) || '' : '' });
@@ -415,30 +544,34 @@ function drawPrims(S, prims, M, s) {
     if (pr.part) S.region('part:' + pr.part.id, q); else if (pr.footing) S.region('footing:' + pr.footing.id, q);
   });
   // one label per main part (its first prim), and per footing
-  const done = new Set();
+  const done = new Set(), boxes = mapped.map(bb);
   for (const pr of prims) {
     if (!pr.tag) continue;
     const key = pr.part ? pr.part.id : pr.footing.id;
     if (done.has(key)) continue;
     done.add(key);
-    const text = pr.part ? pr.tag + ' ' + pr.part.profileName : pr.tag;
+    const text = pr.part && !(OPT.lightMarks && ['CFC', 'CFZ'].includes(pr.part.profile.kind)) ? pr.tag + ' ' + pr.part.profileName : pr.tag;   // Manafe3: lightMarks (imported buildings): a purlin's or girt's mark alone
     if (pr.along) {
       const a = M(pr.along[0]), b = M(pr.along[1]);
       let ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
       if (ang > Math.PI / 2 + 1e-6) ang -= Math.PI; else if (ang <= -Math.PI / 2 + 1e-6) ang += Math.PI;
-      // half the paper width of the part across its axis, then 1.2 mm clear; either side, then along it
-      const half = pr.part ? Math.max(pr.part.profile.width, pr.part.profile.depth) / 2 / s : 0;
-      const nx = -Math.sin(ang), ny = Math.cos(ang), tx = Math.cos(ang), ty = Math.sin(ang), off = Math.min(half, 6) + 1.2;
+      // half the width the part is drawn with across its axis, then 1.2 mm clear; either side, then along it
+      const nx = -Math.sin(ang), ny = Math.cos(ang), tx = Math.cos(ang), ty = Math.sin(ang);
+      const half = pr.part ? Math.max(...prims.flatMap((q, i) => (q.part === pr.part ? mapped[i] : [])).map((q) => Math.abs((q[0] - a[0]) * nx + (q[1] - a[1]) * ny))) : 0;
+      const off = Math.min(half, 6) + 1.2;
       const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
       const cands = [];
       for (const along of [0, 0.25, -0.25, 0.4, -0.4]) for (const side of [off, -(off + 2.2), off + 3, -(off + 5.2)]) {
         cands.push([(a[0] + b[0]) / 2 + tx * along * len + nx * side, (a[1] + b[1]) / 2 + ty * along * len + ny * side, { align: 'center', rot: ang }]);
       }
-      S.labelFree(text, cands);
+      // a leader points at the part where no other part runs, so braces that cross are told apart
+      const ats = [0, 0.25, -0.25, 0.4, -0.4].map((k) => [(a[0] + b[0]) / 2 + tx * k * len, (a[1] + b[1]) / 2 + ty * k * len]);
+      const alone = ats.filter((q) => !prims.some((o, i) => o.part && o.part !== pr.part && boxes[i][0] < q[0] + 1 && boxes[i][2] > q[0] - 1 && boxes[i][1] < q[1] + 1 && boxes[i][3] > q[1] - 1 && mapped[i].some((p, j) => j + 1 < mapped[i].length + (o.kind === 'loop' ? 1 : 0) && crossesBox(p, mapped[i][(j + 1) % mapped[i].length], { x0: q[0] - 1, x1: q[0] + 1, y0: q[1] - 1, y1: q[1] + 1 }))));
+      S.labelFree(text, cands, 2.2, alone.length ? alone : ats);
     } else {
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       for (const p of pr.pts.map(M)) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
-      S.labelFree(text, [[x1 + 1, y1 + 0.8, {}], [x0 - 1, y1 + 0.8, { align: 'right' }], [x1 + 1, y0 - 3, {}], [x0 - 1, y0 - 3, { align: 'right' }], [x1 + 1, y1 + 4, {}], [x0 - 1, y0 - 6, { align: 'right' }]]);
+      S.labelFree(text, [[x1 + 1, y1 + 0.8, {}], [x0 - 1, y1 + 0.8, { align: 'right' }], [x1 + 1, y0 - 3, {}], [x0 - 1, y0 - 3, { align: 'right' }], [x1 + 1, y1 + 4, {}], [x0 - 1, y0 - 6, { align: 'right' }]], 2.2, [[(x0 + x1) / 2, (y0 + y1) / 2]]);
     }
   }
 }
@@ -450,10 +583,12 @@ function gridBubble(S, c, label) {
 }
 
 /** Fit: the scale and the paper origin for a view bbox with paper margins m = {l, r, b, t}. */
+/** Manafe3 (imported buildings): the plans and elevations may use the in-between scales too, so a long building fills its sheet. */
+const GA_SCALES = [...SCALES, 40, 75, 125, 150].sort((a, b) => a - b);
 function fit(bbox, m) {
   const W = bbox.x1 - bbox.x0, H = bbox.y1 - bbox.y0;
   const roomW = AREA.x1 - AREA.x0 - m.l - m.r, roomH = AREA.y1 - AREA.y0 - m.b - m.t;
-  const s = OPT.sheets[CUR]?.scale || SCALES.find((n) => W / n <= roomW && H / n <= roomH) || SCALES[SCALES.length - 1];   // Manafe3: a scale chosen for the sheet wins
+  const s = OPT.sheets[CUR]?.scale || (OPT.lightMarks ? GA_SCALES : SCALES).find((n) => W / n <= roomW && H / n <= roomH) || SCALES[SCALES.length - 1];   // Manafe3: a scale chosen for the sheet wins
   const ox = AREA.x0 + m.l + (roomW - W / s) / 2 - bbox.x0 / s, oy = AREA.y0 + m.b + (roomH - H / s) / 2 - bbox.y0 / s;
   return { s, M: ([x, y]) => [ox + x / s, oy + y / s] };
 }
@@ -462,18 +597,33 @@ const grow = (b, x0, y0, x1, y1) => ({ x0: Math.min(b.x0, x0), y0: Math.min(b.y0
 export function planSheet(state, built, marks, level, i) {
   const lv = [...state.levels].sort((a, b) => a.z - b.z), k = lv.findIndex((l) => l.name === level.name);
   const below = k > 0 ? Math.min(PLAN_BAND, (level.z - lv[k - 1].z) / 2) : PLAN_BAND;
-  const above = k < lv.length - 1 ? Math.min(PLAN_BAND, (lv[k + 1].z - level.z) / 2) : PLAN_BAND;
+  const roof = fromFile(state) && k > 0 && k === lv.length - 1;   // Manafe3 (imported buildings): the top level's plan shows all the steel above it
+  const above = k < lv.length - 1 ? Math.min(PLAN_BAND, (lv[k + 1].z - level.z) / 2) : roof ? Math.max(PLAN_BAND, ...built.parts.map((p) => Math.max(p.start[2], p.end[2]) + 500 - level.z)) : PLAN_BAND;
   const view = { kind: 'plan', ...VIEW_DIR.plan(), A: [0, 0, 1], lo: level.z - below, hi: level.z + above, scaleHint: 1e-9 };
   let { prims, bbox } = gaContent(state, built, marks, view);
   if (!prims.length) return null;
+  const f1 = i === 0 && F1NOTES?.length ? F1NOTES : null, area0 = AREA;   // Manafe3 (F1 step 6): a notes column on the first GA sheet
+  if (f1) AREA = { ...AREA, x1: AREA.x1 - F1NOTES_W };
   const gx = state.grids.x, gy = state.grids.y;
   let bb = bbox;
   if (gx.length) bb = grow(bb, Math.min(...gx.map((g) => g.at)), bb.y0, Math.max(...gx.map((g) => g.at)), bb.y1);
   if (gy.length) bb = grow(bb, bb.x0, Math.min(...gy.map((g) => g.at)), bb.x1, Math.max(...gy.map((g) => g.at)));
   const { s, M } = fit(bb, { l: gy.length ? 34 : 6, r: gy.length ? 18 : 6, b: gx.length ? 18 : 6, t: gx.length ? 34 : 6 });
+  AREA = area0;
   prims = gaContent(state, built, marks, { ...view, scaleHint: s }).prims;
   const S = sheetBuilder();
   frameOfSheet(S);
+  if (f1) {   // Manafe3 (F1 step 6)
+    const nx = AREA.x1 - F1NOTES_W + 6;
+    let ny = AREA.y1 - 4;
+    S.T('NOTES (F1, NOT FOR ISSUE)', nx, ny, 2.6, { bold: true });   // i18n-ignore: Manafe3 words
+    for (const n of f1) {
+      const words = String(n).split(' '), lines = [''];
+      for (const w of words) { if ((lines[lines.length - 1] + ' ' + w).trim().length > F1WRAP) lines.push(''); lines[lines.length - 1] = (lines[lines.length - 1] + ' ' + w).trim(); }
+      ny -= 2;
+      lines.forEach((l, k) => { ny -= 3.6; S.T((k ? '  ' : '- ') + l, nx, ny, 2.1); });
+    }
+  }
   const [px0, py0] = M([bb.x0, bb.y0]), [px1, py1] = M([bb.x1, bb.y1]);
   // grids
   for (const g of gx) {
@@ -498,7 +648,8 @@ export function elevationSheet(state, built, marks, grid, axis, i) {
   const isY = axis === 'y';                                   // a lettered grid: the line y = at
   const dir = isY ? VIEW_DIR.elevY() : VIEW_DIR.elevX();
   const A = isY ? [0, 1, 0] : [1, 0, 0];
-  const view = { kind: 'elevation', ...dir, A, lo: grid.at - ELEV_BAND, hi: grid.at + ELEV_BAND, scaleHint: 1e-9 };
+  const depth = elevDepthOf(state, grid);   // DC.132: this elevation's own depth, else the project's, else 1000 mm
+  const view = { kind: 'elevation', ...dir, A, lo: grid.at - depth, hi: grid.at + depth, scaleHint: 1e-9 };
   let { prims, bbox } = gaContent(state, built, marks, view);
   if (!prims.some((p) => p.part)) return null;
   const cross = isY ? state.grids.x : state.grids.y;          // grids that cross this one, along R
@@ -528,7 +679,9 @@ export function elevationSheet(state, built, marks, grid, axis, i) {
   drawPrims(S, prims, M, s);
   const from = isY ? t('sheet.elev.from-y') : t('sheet.elev.from-x');
   S.T(t('sheet.elev.title', { grid: grid.label }) + '  ' + ratio(s), AREA.x0 + 2, AREA.y1 + 8, 3.5, { bold: true });
-  S.T(t('sheet.elev.sub', { grid: grid.label, from, band: fmt(ELEV_BAND) }), AREA.x0 + 2, AREA.y1 + 3.5, 2);
+  if (fromFile(state)) S.items[S.items.length - 1].m3line = true;   // Manafe3 (imported buildings): oneOfEachFrame() rewrites this line
+  S.T(t('sheet.elev.sub', { grid: grid.label, from, band: fmt(depth) }), AREA.x0 + 2, AREA.y1 + 3.5, 2);
+  if (fromFile(state)) S.items[S.items.length - 1].m3line = true;
   return { id: 'elevation:' + axis + ':' + grid.label, kind: 'elevation', title: t('sheet.elev.title', { grid: grid.label }), scale: ratio(s), S, sortKey: i };
 }
 
@@ -540,28 +693,42 @@ export function elevationSheet(state, built, marks, grid, axis, i) {
  * Local coordinates [x, u, v]: x along the main part from its cut start, (u, v) from its section center.
  */
 export function assemblyGeometry(built, marks, mainId) {
-  const main = built.byId.get(mainId);
+  const whole = wholeWeb(built.byId.get(mainId), built.parts.filter((p) => p.id !== mainId && marks.asmOf.get(p.id) === mainId));   // Manafe3 (imported assemblies): a web in several plates
+  const main = whole.main;
   const subs = built.parts.filter((p) => p.id !== mainId && marks.asmOf.get(p.id) === mainId);
   const f = main.frame;
-  const loc = (w) => { const l = toLocal(f, w, main.voff); return [l.x, l.u, l.v]; };
-  const dir = (a) => [dot(a, f.x), dot(a, f.u), dot(a, f.v)];
-  const boxes = subs.map((p) => ({ part: p, pts: boxCorners(p).map(loc), mark: marks.partMark.get(p.id), center: loc(toWorld(p.frame, p.length / 2, 0, 0, p.voff)) }));
+  // FX.852: a plate that is the main part of a built-up member (or has its own outline) is drawn with its face to the front:
+  // the view's (x, u, v) is the plate's (x, −v, u)
+  const face = main.type === 'plate' && !main.conn && !!(main.outline || (subs.length && main.asmAs));
+  const loc = (w) => { const l = toLocal(f, w, main.voff); return face ? [l.x, -l.v, l.u] : [l.x, l.u, l.v]; };
+  const dir = (a) => (face ? [dot(a, f.x), -dot(a, f.v), dot(a, f.u)] : [dot(a, f.x), dot(a, f.u), dot(a, f.v)]);
+  const boxes = subs.filter((p) => !whole.webs.includes(p)).map((p) => ({ part: p, pts: boxCorners(p).map(loc), mark: marks.partMark.get(p.id), ...(whole.main.profile.kind === 'SPL' && p.profile.kind === 'I' ? { edges: [-1, 1].map((s) => [0, p.length].map((x) => loc(toWorld(p.frame, x, 0, s * (p.profile.depth / 2 - p.profile.tf), p.voff)))) } : {}), center: loc(toWorld(p.frame, p.length / 2, 0, 0, p.voff)) }));
   const holes = [];
-  for (const p of [main, ...subs]) for (const h of p.holes) { const g = holeGeom(p, h); holes.push({ part: p, c: loc(g.c), a: dir(g.axis), t: g.t, d: g.d }); }
+  for (const p of [main, ...subs]) for (const h of p.holes) { const g = holeGeom(p, h); holes.push({ part: p, c: loc(g.c), a: dir(g.axis), t: g.t, d: g.d, ...(h.sl ? { sl: h.sl, way: dir(slotWay(p, h)) } : {}) }); }
   const conns = new Set(subs.map((p) => p.conn).filter(Boolean));
   const bolts = built.bolts.filter((b) => conns.has(b.conn));
   const ids = new Set([mainId, ...subs.map((p) => p.id)]);
   const welds = built.welds.filter((w) => w.between.every((x) => ids.has(x)));
-  const pd = main.profile;
+  const pd = face ? faceSection(main.profile.t, -main.profile.b / 2, main.profile.b / 2) : main.profile;
   const all = [[0, -pd.width / 2, -pd.depth / 2], [main.length, pd.width / 2, pd.depth / 2], ...boxes.flatMap((b) => b.pts)];
   const ext = [0, 1, 2].map((k) => [Math.min(...all.map((p) => p[k])), Math.max(...all.map((p) => p[k]))]);
-  return { main, subs, boxes, holes, bolts, welds, ext };
+  return { main, subs, boxes, holes, bolts, welds, ext, face, section: pd, webJoints: whole.joints, webs: whole.webs, firstWeb: built.byId.get(mainId) };
 }
+/** A plate's cross-section seen along it, for the face-on assembly views: t wide, from v = lo to hi. */
+const faceSection = (t, lo, hi) => ({ kind: 'PL', width: t, depth: hi - lo, t, loops: [[[-t / 2, lo], [t / 2, lo], [t / 2, hi], [-t / 2, hi]]] });
 
-export function assemblySheet(built, marks, row, i) {
+export function assemblySheet(built, marks, row, i, word = null, iso = false) {   // Manafe3 (imported buildings): word = what the file calls it; iso = with a 3D view
   const G = assemblyGeometry(built, marks, row.ids[0]);
-  const { main, boxes, holes, ext } = G;
-  const p = main.profile, L = main.length;
+  const { main, boxes, holes, ext } = G, noWeld = (w) => !!w.unknown;   // Manafe3 (imported assemblies): the file gives no weld, so no symbol
+  const L = main.length;
+  // Manafe3 (F3): a built-up member's main part is its shaped web (kind SPL): drawn face-on like FX.852's, with its own outline
+  const spl = main.profile.kind === 'SPL', face = G.face || spl;
+  const p = spl ? faceSection(main.profile.t, -main.profile.depth / 2, main.profile.depth / 2) : G.section;
+  // FX.852: a face-on main plate's own corners (x, height), and the heights it has at its two ends
+  const splPts = spl ? main.profile.outline.map(([x, v]) => [x, v - (main.profile.vmin + main.profile.vmax) / 2]) : null;   // Manafe3 (F3)
+  const faceLoops = spl ? [splPts] : face ? worldLoops(main, 0, 3).map((l) => l.map((w) => { const q = toLocal(main.frame, w, main.voff); return [q.x, q.u]; })) : null;
+  const corners = spl ? splPts : face ? (main.outline ? [main.outline.pts, ...(main.outline.inner || [])].flat() : [[0, -p.depth / 2], [L, p.depth / 2]]) : [];
+  const endSpan = spl ? (end) => webSpan(splPts, L, end) : (end) => { const at = corners.filter((q) => (end === 'start' ? q[0] < 0.5 : q[0] > L - 0.5)).map((q) => q[1]); return at.length > 1 ? [Math.min(...at), Math.max(...at)] : [-p.depth / 2, p.depth / 2]; };
   const S = sheetBuilder();
   frameOfSheet(S);
   const [ex, eu, ev] = ext;
@@ -570,16 +737,25 @@ export function assemblySheet(built, marks, row, i) {
   const k = SHEET.k, W = SHEET.w, Hs = SHEET.h;
   const roomX = W - 28 - 62 * k - 68, roomV = 48 * k, roomU = 32 * k;
   // scales: length, then depth / width across where they would be too thin to read
-  const nx = pickScale(ex[1] - ex[0], roomX);
+  const nx = word !== null && !face && p.kind === 'PL' ? pickScale(Math.max((ex[1] - ex[0]) / roomX, (ev[1] - ev[0]) / roomV, (eu[1] - eu[0]) / roomU), 1) : pickScale(ex[1] - ex[0], roomX);   // Manafe3 (imported buildings): a clip of plates is as high and wide as it is long
   let nv = nx, nu = nx;
-  if ((ev[1] - ev[0]) / nx < 20) nv = pickScale(ev[1] - ev[0], roomV);
+  if ((ev[1] - ev[0]) / nx < (word && !face && k > 1 ? 40 : 20)) nv = pickScale(ev[1] - ev[0], roomV);
   if ((eu[1] - eu[0]) / nx < 15) nu = pickScale(eu[1] - eu[0], roomU);
   const X0 = 28, X = (x) => X0 + (x - ex[0]) / nx;
   // front view: x across, v up; on sheets bigger than A3 it hangs from the top (under the assembly's heading)
   const yb = k > 1 ? Hs - 50 - (ev[1] - ev[0]) / nv : Hs - 105 * k, Yf = (v) => yb + (v - ev[0]) / nv;
-  const yt = yb - 24, Yt = (u) => yt - (eu[1] - u) / nu;                 // top view: x across, u up (its top at yt)
+  const yt = yb - (spl ? 32 : 24), Yt = (u) => yt - (eu[1] - u) / nu;                 // top view: x across, u up (its top at yt)
   const band = Math.min(104, yt - roomU - 8);                             // part list and notes start here, going down
   const mainMark = row.main, asmMark = row.mark;
+
+  // Manafe3 (F3): the joints at a built-up member's ends are drawn once more, enlarged, between the top view and the part list; their marks
+  // and weld symbols go there. No room (a small sheet): no details, and the front view carries everything
+  const det = { rows: [], y1: Yt(eu[0]) - 32, y0: band + 9, wide: (W - 125 * k - X0) / 2 };
+  if (spl) {
+    for (const w of endWindows(boxes, L, ext)) det.rows.push({ ...w, n: pickScale(Math.max(5, (w.x1 - w.x0) / (det.wide - 45), (w.v1 - w.v0) / (det.y1 - det.y0 - 42)), 1) });
+    if (det.y1 - det.y0 < 90 || det.rows.some((w) => w.n >= nx)) det.rows = [];
+  }
+  const inDetail = (b) => det.rows.some((w) => inWindow(b, w));
 
   // ---- front view (looking at the web): main outline with copes, flange lines, plates, holes ----
   const cope = (end, side) => main.cuts.find((c) => c.kind === 'cope' && c.end === end && c.side === side);
@@ -592,7 +768,8 @@ export function assemblySheet(built, marks, row, i) {
   if (be) out.push([L - be.length, -h2], [L - be.length, -h2 + be.depth], [L, -h2 + be.depth]); else out.push([xs1(-h2), -h2]);
   if (te) out.push([L, h2 - te.depth], [L - te.length, h2 - te.depth], [L - te.length, h2]); else out.push([xs1(h2), h2]);
   if (ts) out.push([ts.length, h2], [ts.length, h2 - ts.depth], [0, h2 - ts.depth]); else out.push([xs0(h2), h2]);
-  S.P(out.map(([x, v]) => [X(x), Yf(v)]), { ...STYLE.thick, closed: true });
+  if (face) for (const loop of faceLoops) S.P(loop.map(([x, v]) => [X(x), Yf(v)]), { ...STYLE.thick, closed: true });
+  else S.P(out.map(([x, v]) => [X(x), Yf(v)]), { ...STYLE.thick, closed: true });
   S.region('part:' + main.id, out.map(([x, v]) => [X(x), Yf(v)]));
   const inner = p.kind === 'I' || p.kind === 'C' ? p.tf : p.kind === 'RHS' || p.kind === 'CHS' ? p.t : 0;
   if (inner) for (const side of ['top', 'bottom']) {
@@ -610,41 +787,82 @@ export function assemblySheet(built, marks, row, i) {
   const flangeUnder = k0 === 'I' || k0 === 'C' ? p.depth / 2 - p.tf : k0 === 'RHS' || k0 === 'CHS' ? p.depth / 2 - p.t : null;
   const frontOcc = webFar === null ? [] : [out.map(([x, v]) => [X(x), Yf(v)])];
   const behindWeb = (b) => webFar !== null && Math.min(...b.pts.map((q) => q[1])) >= webFar - 0.01;
+  const places = [];   // where the plates' marks go: { x, y, marks, ids }
   for (const b of boxes) {
     const pts = projBox(b, 0, 2, X, Yf);
     drawHidden(S, pts, STYLE.outline, true, behindWeb(b) ? frontOcc : [], STYLE.hidden);
     S.region('part:' + b.part.id, pts);
+    if (inDetail(b)) continue;   // Manafe3 (F3)
     const top = Math.max(...pts.map((q) => q[1])), cx = pts.reduce((s, q) => s + q[0], 0) / pts.length;
-    S.label(b.mark, cx, top + 2, 2.2, { align: 'center' });
+    const at = places.find((q) => Math.abs(q.x - cx) < 1 && Math.abs(q.y - top) < 1);   // a plate on each side of the web: one label for the two
+    if (!at) places.push({ x: cx, y: top, marks: [b.mark], ids: [b.part.id] }); else { at.ids.push(b.part.id); if (!at.marks.includes(b.mark)) at.marks.push(b.mark); }
   }
-  S.label(mainMark, X((ex[0] + ex[1]) / 2), Yf(ev[1]) + 2.5, 2.6, { align: 'center', bold: true });
+  // a plate inside the member's outline has its mark above the member, not over its lines; a welded one leaves the arrow's side free
+  const welded = new Set(G.welds.flatMap((w) => w.between)), xMidPaper = (X(ex[0]) + X(ex[1])) / 2;
+  if (iso) for (const b of boxes.filter((r) => alongPiece(r, L))) {   // Manafe3 (imported buildings): a flange has its thickness and size beside its mark, outside the web
+    const q = places.find((r) => r.ids.includes(b.part.id));
+    if (!q) continue;
+    const text = b.mark + '  ' + sizeOf(b.part);
+    if (b.center[2] > 0 && q.marks.length === 1 && Math.max(...b.pts.map((r) => r[2])) > ev[1] - h2) { q.marks = [text]; continue; }
+    places.splice(places.indexOf(q), 1);
+    S.label(text, X(b.center[0]), Yf(Math.min(b.center[2], ...splPts.filter((r) => Math.abs(r[0] - b.center[0]) < 300).map((r) => r[1]))) - 5.5, 2.2, { align: 'center' });
+  }
+  for (const q of places.sort((a, b) => a.x - b.x)) S.marksAt(q.marks, { x: q.x, top: q.y, y: !face && q.y < Yf(h2) + 0.1 && q.y > Yf(-h2) ? Yf(h2) : q.y, side: !q.ids.some((id) => welded.has(id)) ? 0 : q.x <= xMidPaper ? -1 : 1 });
+  // a face-on main plate carries its mark inside its face (above it sits the flange's)
+  if (face) { const a = main.outline ? corners.filter((q) => q[0] < 0.5).map((q) => q[1]) : [-h2, h2]; S.label(mainMark, X(G.webs.length ? G.webJoints[0][0] * 0.6 : L * 0.7), spl ? Yf(0) + 3 : Yf((Math.min(...a) + (a.length ? Math.max(...a) : h2)) / 2), 2.6, { align: 'center', bold: true }); }
+  else S.marksAt([mainMark], { x: X((ex[0] + ex[1]) / 2), top: Yf(ev[1]) + 0.5 }, 2.6, { bold: true });
+  for (const [x, v0, v1] of G.webJoints) {   // Manafe3 (imported assemblies): where the web changes plate
+    S.P([[X(x), Yf(v0 - main.voff)], [X(x), Yf(v1 - main.voff)]], STYLE.outline);
+    S.dimV(Yf(v0 - main.voff), Yf(v1 - main.voff), X(x) + 6, X(x) + 1, v1 - v0, 'front');
+  }
+  for (const b of boxes) for (const e of b.edges || []) S.P(e.map((q) => [X(q[0]), Yf(q[2])]), STYLE.outline);   // a bracket's flanges
+  G.webs.forEach((w, i) => S.label(marks.partMark.get(w.id), X(G.webJoints[i][0] + w.length * 0.35), Yf(0) + 3, 2.6, { align: 'center', bold: true }));
   drawHoles(S, holes, 0, 2, 1, X, Yf, 1 / nv);
   // weld symbols: at each welded part's joint with the main part (the top corner where they meet), one per part
-  const xMidPaper = (X(ex[0]) + X(ex[1])) / 2;
   for (const w of G.welds) {
     const b = boxes.find((bx) => w.between.includes(bx.part.id));
-    if (!b) continue;
+    if (!b || inDetail(b) || noWeld(w)) continue;   // Manafe3 (F3): + inDetail
     const xs = b.pts.map((q) => q[0]), vs = b.pts.map((q) => q[2]);
     const bx0 = Math.min(...xs), bx1 = Math.max(...xs), bv1 = Math.max(...vs), bv0 = Math.min(...vs);
     let tip;
-    if (bx0 >= -0.5 && bx1 <= L + 0.5) {                         // beside the main part (a tab on a column face): at the face
+    if (face && bx1 - bx0 > L / 2) {                              // a flange along a built-up member: on the flange itself
+      const e = main.outline || spl ? [endSpan('start'), endSpan('end')] : [[-h2, h2], [-h2, h2]];
+      const f = b.center[2] > 0 ? 0.35 : 0.65, side = b.center[2] > 0 ? 1 : 0;
+      tip = [X(L * f), Yf(e[0][side] + (e[1][side] - e[0][side]) * f)];
+    } else if (bx0 >= -0.5 && bx1 <= L + 0.5) {                         // beside the main part (a tab on a column face): at the face
       const above = bv0 >= h2 - 0.5;
       tip = [X((bx0 + bx1) / 2), Yf(above ? h2 : bv1 <= -h2 + 0.5 ? -h2 : Math.min(bv1, h2))];
     } else {                                                       // at an end (end plate, base plate): the end's top corner
       const xc = bx1 <= L / 2 ? Math.max(0, bx1) : Math.min(L, bx0);
       tip = [X(xc), Yf(Math.min(bv1, h2))];
     }
-    S.weldSymbol(tip, w.size, { allAround: !!w.allRound, dir: tip[0] <= xMidPaper ? 1 : -1 });
+    // the same weld at the same spot (a plate on each side of the web) is one symbol; the notes count the places
+    if (S.welds.some((q) => Math.hypot(q.x - tip[0], q.y - tip[1]) < 1 && q.size === w.size && q.allAround === !!w.allRound && !!q.cjp === (w.kind === 'cjp') && !!q.both === !!w.both)) continue;
+    S.weldSymbol(tip, w.size, { allAround: !!w.allRound, dir: tip[0] <= xMidPaper ? 1 : -1, both: !!w.both, site: !!w.site, cjp: w.kind === 'cjp' });
   }
 
   // dimensions: stations along x (holes seen in this or the top view, plate edges), overall below
-  const xs = uniq([ex[0], ex[1], ...boxes.flatMap((b) => { const v = b.pts.map((q) => q[0]); return [Math.min(...v), Math.max(...v)]; }),
-    ...holes.filter((h) => Math.abs(h.a[0]) < 0.5).map((h) => h.c[0])]);
+  const few = (list) => (list.length <= 12 ? list : []);   // a many-cornered outline is dimensioned on its own part drawing
+  const xs = uniq([ex[0], ex[1], ...(spl ? [0, L, ...buStations(boxes.filter((b) => !inDetail(b)), L)] : boxes.flatMap((b) => { const v = b.pts.map((q) => q[0]); return [Math.min(...v), Math.max(...v)]; })),
+    ...holes.filter((h) => !spl && Math.abs(h.a[0]) < 0.5).map((h) => h.c[0]), ...(spl ? [] : few(corners.map((q) => q[0])))], face ? 2 : 0.5);
   S.chainH(xs, X, Yf(ev[0]) - 8, Yf(ev[0]) - 1, -7, 'front');
-  const vsFront = uniq([ev[0], ev[1], ...holes.filter((h) => Math.abs(h.a[1]) > 0.99).map((h) => h.c[2]), ...boxes.flatMap((b) => { const v = b.pts.map((q) => q[2]); return [Math.min(...v), Math.max(...v)]; })]);
-  S.chainV(vsFront, Yf, X(ex[1]) + 8, X(ex[1]) + 1, 7, 'front');
-  const fTitle = nx === nv ? ratio(nx) : t('sheet.view.two-scales', { length: ratio(nx), depth: ratio(nv) });
-  S.T(t('sheet.view.front') + '  ' + fTitle, X0, Yf(ev[1]) + 4 + 5 * Math.min(k, 1), 2.8, { bold: true });
+  // the main plate's own length too, when a flange's square end reaches past it
+  if (face && Math.round(ex[1] - ex[0]) !== Math.round(L)) S.dimH(X(0), X(L), Yf(ev[0]) - (xs.length > 2 ? 22 : 15), Yf(ev[0]) - 1, L, 'front');
+  if (face) {   // the web's depth at each end, and the overall height
+    const a = endSpan('start'), b = endSpan('end');
+    // Manafe3 (F3): the holes of a built-up web are dimensioned from its edges at the end they are nearest
+    const wh = (end) => (spl ? holes.filter((h) => h.part === main && (h.c[0] < L / 2) === (end === 'start')).map((h) => h.c[2]) : []), ha = wh('start'), hb = wh('end');
+    if (ha.length) S.chainV(uniq([...a, ...ha]), Yf, X(ex[0]) - 7, X(0) - 1, -7, 'front'); else S.dimV(Yf(a[0]), Yf(a[1]), X(ex[0]) - 7, X(0) - 1, a[1] - a[0], 'front');
+    if (hb.length) S.chainV(uniq([...b, ...hb]), Yf, X(ex[1]) + 8, X(L) + 1, 7, 'front'); else S.dimV(Yf(b[0]), Yf(b[1]), X(ex[1]) + 8, X(L) + 1, b[1] - b[0], 'front');
+    S.dimV(Yf(ev[0]), Yf(ev[1]), X(ex[1]) + (hb.length ? 22 : 15), X(ex[1]) + 1, ev[1] - ev[0], 'front');
+  } else {
+    const vsFront = uniq([ev[0], ev[1], ...holes.filter((h) => Math.abs(h.a[1]) > 0.99).map((h) => h.c[2]), ...boxes.flatMap((b) => { const v = b.pts.map((q) => q[2]); return [Math.min(...v), Math.max(...v)]; })]);
+    S.chainV(vsFront, Yf, X(ex[1]) + 8, X(ex[1]) + 1, 7, 'front');
+  }
+  const fTitle = t('sheet.view.front') + '  ' + (nx === nv ? ratio(nx) : t('sheet.view.two-scales', { length: ratio(nx), depth: ratio(nv) }));
+  // over the marks and weld symbols that stand where it goes
+  const yTitle = Yf(ev[1]) + 4 + 5 * Math.min(k, 1), over = S.taken.filter((b) => b.x0 < X0 + textWidth(fTitle, 2.8, true) + 3 && b.y1 > yTitle - 2).map((b) => b.y1 + 2.5);
+  S.T(fTitle, X0, Math.max(yTitle, Math.min(Math.max(yTitle, ...over), Hs - 31 * Math.min(k, 1))), 2.8, { bold: true });
 
   // ---- top view (from above the main part's v): flange holes, plate widths ----
   // the top flange's outline (a mitre's ends where its cut face crosses the top of the section)
@@ -656,14 +874,55 @@ export function assemblySheet(built, marks, row, i) {
   const underFlange = (b) => flangeUnder !== null && Math.max(...b.pts.map((q) => q[2])) <= flangeUnder + 0.01;
   for (const b of boxes) { const q = projBox(b, 0, 1, X, Yt); drawHidden(S, q, STYLE.outline, true, underFlange(b) ? topOcc : [], STYLE.hidden); S.region('part:' + b.part.id, q); }
   drawHoles(S, holes, 0, 1, 2, X, Yt, 1 / nu);
-  const usTop = uniq([eu[0], eu[1], ...holes.filter((h) => Math.abs(h.a[2]) > 0.99 && h.part === main).map((h) => h.c[1])]);
+  const usTop = uniq([eu[0], eu[1], ...holes.filter((h) => Math.abs(h.a[2]) > (spl ? 0.9 : 0.99) && (h.part === main || (spl && h.part.length > L / 2))).map((h) => h.c[1])]);
   S.chainV(usTop, Yt, X(ex[1]) + 8, X(ex[1]) + 1, 7, 'top');
+  if (spl) {   // Manafe3 (F3): the holes along the member, a chain of their own: the flanges' (seen here) and the web's
+    const xh = holes.filter((h) => Math.abs(h.a[0]) < 0.5 && (h.part === main || h.part.length > L / 2)).map((h) => h.c[0]);
+    xh.push(...G.webJoints.map((q) => q[0]));   // imported assemblies: where the plates change
+    if (xh.length) S.chainH(uniq([0, L, ...xh]), X, Yt(eu[0]) - 8, Yt(eu[0]) - 1, -7, 'top');
+  }
   S.T(t('sheet.view.top') + (nu === nx ? '' : '  ' + t('sheet.view.width', { scale: ratio(nu) })), X0, Yt(eu[1]) + 2, 2.4, { bold: true });
+
+  if (iso && nx === nv) drawAngles(S, cutCorners(splPts).filter((q) => Math.abs(q.a - 180) > 10), ([x, v]) => [X(x), Yf(v)], { all: true });   // Manafe3 (imported buildings): the angles it is cut to
+
+  // ---- Manafe3 (F3): the enlarged ends ----
+  det.rows.forEach((w, i) => {
+    const ox = X0 + i * det.wide + 22, dx = (x) => ox + (x - w.x0) / w.n, vm = (w.v0 + w.v1) / 2, ym = (det.y0 + det.y1) / 2 - 1, dv = (v) => ym + (v - vm) / w.n;
+    const line = (loop, st) => loop.forEach((a, j) => { const c = clipSeg(a, loop[(j + 1) % loop.length], w); if (c) S.P(c.map((q) => [dx(q[0]), dv(q[1])]), st); });
+    line(splPts, STYLE.outline);
+    const at = boxes.filter((b) => { const v = b.pts.map((q) => q[0]); return Math.max(...v) >= w.x0 && Math.min(...v) <= w.x1; });
+    for (const b of at) line(hull(b.pts.map((q) => [q[0], q[2]])), STYLE.outline);
+    drawHoles(S, holes.filter((h) => h.c[0] >= w.x0 && h.c[0] <= w.x1), 0, 2, 1, dx, dv, 1 / w.n);
+    const cut = w.end === 'start' ? w.x1 : w.x0;   // the break: a thin chain line across the member
+    S.P([[dx(cut), dv(w.v0) - 3], [dx(cut), dv(w.v1) + 3]], STYLE.center);
+    const web = endSpan(w.end), mid = (dx(w.x0) + dx(w.x1)) / 2, own = at.filter((b) => inWindow(b, w)), spots = [];
+    for (const b of own) {   // marks: plates on both sides of the web share one
+      const q = hull(b.pts.map((r) => [dx(r[0]), dv(r[2])])), top = Math.max(...q.map((r) => r[1])), x = q.filter((r) => r[1] > top - 0.6).reduce((s, r, _, l) => s + r[0] / l.length, 0);
+      const same = spots.find((r) => Math.abs(r.x - x) < 1 && Math.abs(r.top - top) < 1);
+      if (!same) spots.push({ x, top, marks: [b.mark] }); else if (!same.marks.includes(b.mark)) same.marks.push(b.mark);
+    }
+    for (const q of spots.sort((a, b) => a.x - b.x)) S.marksAt(q.marks, { x: q.x, top: q.top, y: Math.max(q.top, dv(w.v1) + 1), side: 0 });
+    const done = [];
+    for (const r of G.welds) {
+      const b = own.find((bx) => r.between.includes(bx.part.id));
+      if (!b || noWeld(r)) continue;
+      const vs = b.pts.map((q) => q[2]), xs = b.pts.map((q) => q[0]), edge = Math.min(...xs) >= L - 0.5 ? Math.min(...xs) : Math.max(...xs) <= 0.5 ? Math.max(...xs) : (Math.min(...xs) + Math.max(...xs)) / 2;
+      const p0 = weldPlace(r, b, web, w.end) || [edge, Math.min(...vs) > web[1] - 1 ? Math.min(...vs) : Math.min(Math.max(...vs), web[1])], tip = [dx(p0[0]), dv(p0[1])];
+      const key = [r.size, r.kind, !!r.both, !!r.allRound].join('|');
+      if (done.some((q) => q.key === key && Math.hypot(q.tip[0] - tip[0], q.tip[1] - tip[1]) < 1.5)) continue;
+      done.push({ key, tip });
+      S.weldSymbol(tip, r.size, { allAround: !!r.allRound, dir: tip[0] <= mid ? 1 : -1, both: !!r.both, site: !!r.site, cjp: r.kind === 'cjp' });
+    }
+    const st = uniq([w.end === 'start' ? 0 : L, ...(w.end === 'start' ? [w.x0] : [w.x1]), ...buStations(own, L), ...splPts.map((q) => q[0]).filter((x) => x > w.x0 && x < w.x1)], 2);
+    S.chainH(st, dx, dv(w.v0) - 9, dv(w.v0) - 1, -7, 'detail');
+    S.T((w.end === 'start' ? 'Detail at the start (x = 0)  ' : `Detail at the end (x = ${fmt(L)})  `) + ratio(w.n), ox, det.y1 + 1, 2.6, { bold: true });   // i18n-ignore: Manafe3 words
+  });
 
   // ---- end views: one per end that carries plates (or one section view) ----
   const ends = [];
   const half = L / 2;
-  const at = (end) => boxes.filter((b) => (end === 'start' ? b.center[0] < half : b.center[0] >= half));
+  const long = (b) => face && alongPiece(b, L) && (!b.part.builtUp || !spl || b.pts.some((q) => (b.center[0] < half ? L - q[0] : q[0]) < 1000));   // a flange shows at both ends
+  const at = (end) => boxes.filter((b) => (!spl || long(b) || b.pts.some((q) => (end === 'start' ? q[0] : L - q[0]) < 1000)) && (long(b) || (end === 'start' ? b.center[0] < half : b.center[0] >= half)));   // Manafe3 (F3): a built-up member's end view shows its last metre
   if (at('start').length) ends.push('start');
   if (at('end').length) ends.push('end');
   if (!ends.length) ends.push('section');
@@ -674,14 +933,18 @@ export function assemblySheet(built, marks, row, i) {
     const bx = end === 'section' ? [] : at(end);
     const hs = holes.filter((h) => h.part !== main && bx.some((b) => b.part === h.part));
     const mir = end === 'start' ? -1 : 1;                                    // seen from −x: u runs right to left
-    const pts = [...p.loops[0].map(([u, v]) => [mir * u, v]), ...bx.flatMap((b) => b.pts.map((q) => [mir * q[1], q[2]]))];
+    // a built-up member's end view shows that end only: the web's depth there and each flange where it crosses it
+    const sec = face && end !== 'section' ? faceSection(main.profile.t, ...endSpan(end)) : p;
+    const atEnd = (b) => { if (!long(b)) return b.pts; const xs = b.pts.map((q) => q[0]), x = end === 'start' ? Math.min(...xs) : Math.max(...xs); return b.pts.filter((q) => Math.abs(q[0] - x) < Math.abs(Math.max(...xs) - Math.min(...xs)) / 4); };
+    const pts = [...sec.loops[0].map(([u, v]) => [mir * u, v]), ...bx.flatMap((b) => atEnd(b).map((q) => [mir * q[1], q[2]]))];
     const ux0 = Math.min(...pts.map((q) => q[0])), ux1 = Math.max(...pts.map((q) => q[0])), vy0 = Math.min(...pts.map((q) => q[1])), vy1 = Math.max(...pts.map((q) => q[1]));
     const ne = pickScale(Math.max((ux1 - ux0) / (62 * SHEET.k), (vy1 - vy0) / (56 * SHEET.k)), 1);
     const cx = W - 58 * SHEET.k, cy = slots[k];
     const U = (u) => cx + (u - (ux0 + ux1) / 2) / ne, V = (v) => cy + (v - (vy0 + vy1) / 2) / ne;
-    for (const loop of p.loops) S.P(loop.map(([u, v]) => [U(mir * u), V(v)]), { ...STYLE.outline, closed: true });
+    for (const loop of sec.loops) S.P(loop.map(([u, v]) => [U(mir * u), V(v)]), { ...STYLE.outline, closed: true });
+    if (spl) for (const b of bx) if (b.part.outline?.inner && Math.abs(dot(b.part.frame.u, main.frame.x)) < 0.2) for (const loop of worldLoops(b.part, 0, 3).slice(1)) S.P(loop.map((w) => { const q = toLocal(main.frame, w, main.voff); return [U(mir * q.u), V(q.v)]; }), { ...STYLE.outline, closed: true });   // Manafe3 (F3): a clip's slots
     for (const b of bx) {
-      const q = hull(b.pts.map((r) => [U(mir * r[1]), V(r[2])]));
+      const q = hull(atEnd(b).map((r) => [U(mir * r[1]), V(r[2])]));
       S.P(q, { ...STYLE.thick, closed: true });
     }
     drawHoles(S, hs.map((h) => ({ ...h, c: [h.c[0], mir * h.c[1], h.c[2]], a: [h.a[0], mir * h.a[1], h.a[2]] })), 1, 2, 0, U, V, 1 / ne);
@@ -689,22 +952,29 @@ export function assemblySheet(built, marks, row, i) {
     S.chainH(uniq([ux0, ux1, ...seen.map((h) => mir * h.c[1])]), U, V(vy0) - 7, V(vy0) - 1, -6.5, 'end');
     S.chainV(uniq([vy0, vy1, ...seen.map((h) => h.c[2])]), V, U(ux0) - 7, U(ux0) - 1, -6.5, 'end');
     const name = end === 'section' ? t('sheet.view.section') : end === 'start' ? t('sheet.view.end-start') : t('sheet.view.end-end', { x: fmt(L) });
-    S.T(name + '  ' + ratio(ne), cx, V(vy1) + 4, 2.3, { bold: true, align: 'center' });
+    const cf = word !== null && end === 'section' && (p.kind === 'CFC' || p.kind === 'CFZ');
+    if (cf) {   // Manafe3 (imported buildings): the size of a cold-formed section on the drawing, not only in its name
+      const u0 = p.kind === 'CFC' ? -p.B / 2 : -p.t / 2, tip = u0 + p.B, xr = Math.max(U(mir * tip), U(mir * u0));
+      S.dimH(U(mir * u0), U(mir * tip), V(vy1) + 6, V(vy1) + 1, p.B, 'section');
+      S.dimV(V(p.H / 2 - p.D), V(p.H / 2), U(ux1) + 7, xr + 1, p.D, 'section');
+      S.T('t = ' + +p.t.toFixed(2), U(mir * u0) + 3, V(0), 2.6, { bold: true });
+    }
+    S.T(name + '  ' + ratio(ne), cx, V(vy1) + (spl ? 9 : cf ? 12 : 4), 2.3, { bold: true, align: 'center' });
   });
 
   // ---- part list, loose bolts, welds ----
   const groups = new Map();
-  for (const q of [main, ...G.subs]) {
+  for (const q of [built.byId.get(main.id), ...G.subs]) {   // Manafe3 (imported assemblies): the main web's own plate, not the whole outline
     const m = marks.partMark.get(q.id);
     if (!groups.has(m)) groups.set(m, { mark: m, n: 0, part: q });
     groups.get(m).n++;
   }
-  const rowsT = [['part', 'qty', 'profile', 'length', 'material', 'kg-each', 'kg'].map((k) => t('sheet.parts.col.' + k))];
-  let total = 0;
-  for (const g of groups.values()) { total += g.n * g.part.weight; rowsT.push([g.mark, String(g.n), g.part.profileName, fmt(g.part.length), g.part.material, g.part.weight.toFixed(1), (g.n * g.part.weight).toFixed(1)]); }
-  rowsT.push([t('sheet.asm.title', { mark: asmMark }), '', '', '', '', '', total.toFixed(1)]);
+  const rowsT = [['part', 'qty', 'profile', 'length', 'material', 'kg-each', 'kg', 'paint'].map((k) => t('sheet.parts.col.' + k))];
+  let total = 0, paint = 0;   // paint: gross surface, as in the phase report (m²)
+  for (const g of groups.values()) { const m2 = g.n * paintArea(g.part); total += g.n * g.part.weight; paint += m2; rowsT.push([g.mark, String(g.n), g.part.profileName, fmt(g.part.length), g.part.material, g.part.weight.toFixed(1), (g.n * g.part.weight).toFixed(1), m2.toFixed(2)]); }
+  rowsT.push([t('sheet.asm.title', { mark: asmMark }), '', '', '', '', '', total.toFixed(1), paint.toFixed(2)]);
   // columns as wide as their contents (2.2 mm text), 3 mm apart; numbers right-aligned
-  const right = new Set([1, 3, 5, 6]);
+  const right = new Set([1, 3, 5, 6, 7]);
   const widths = rowsT[0].map((_, ci) => Math.max(...rowsT.map((r, ri) => textWidth(r[ci] || '', 2.2, ri === 0 || ri === rowsT.length - 1))));
   widths[0] = Math.max(widths[0], 8);
   const colX = [];
@@ -712,40 +982,55 @@ export function assemblySheet(built, marks, row, i) {
   widths.forEach((wd, ci) => { colX.push(right.has(ci) ? cxx + wd : cxx); cxx += wd + 3; });
   const listRight = cxx - 3;
   let y = band;
+  const bl = new Map();
+  for (const b of G.bolts) { const k = [b.kind, b.d, b.length, b.grade].join('|'); bl.set(k, (bl.get(k) || 0) + 1); }
+  const rowH = Math.min(4.6, (band - 3 - 21 - (bl.size ? 7 : 0)) / (rowsT.length + bl.size));   // Manafe3 (changed file, 2026-12-26): a long part list closes up instead of running off the sheet
+  const under = rowH < 4.6 ? rowH * 0.28 : 1.3;
   S.T(t('sheet.parts.title', { count: row.count }), 22, y + 2, 2.6, { bold: true });
   y -= 3;
   rowsT.forEach((r, ri) => {
-    y -= 4.6;
+    y -= rowH;
     r.forEach((c, ci) => {
       const xx = colX[ci];
       S.T(c, xx, y, 2.2, { bold: ri === 0 || ri === rowsT.length - 1, align: right.has(ci) ? 'right' : 'left' });
     });
-    if (ri === 0 || ri === rowsT.length - 2) S.P([[20, y - 1.3], [listRight, y - 1.3]], STYLE.thin);
+    if (ri === 0 || ri === rowsT.length - 2) S.P([[20, y - under], [listRight, y - under]], STYLE.thin);
   });
-  const bl = new Map();
-  for (const b of G.bolts) { const k = [b.kind, b.d, b.length, b.grade].join('|'); bl.set(k, (bl.get(k) || 0) + 1); }
   if (bl.size) {
     y -= 7;
     S.T(t('sheet.loose.title'), 22, y, 2.4, { bold: true });
-    for (const [k, n] of bl) { y -= 4.4; const [kind, d, len, grade] = k.split('|'); S.T(t(kind === 'ANCHORBOLT' ? 'sheet.loose.rod' : 'sheet.loose.bolt', { n, d, length: len, grade }), 22, y, 2.2); }
+    for (const [k, n] of bl) { y -= Math.min(4.4, rowH); const [kind, d, len, grade] = k.split('|'); S.T(t(kind === 'ANCHORBOLT' ? 'sheet.loose.rod' : 'sheet.loose.bolt', { n, d, length: len, grade }), 22, y, 2.2); }
   }
-  let ny = band;
-  const notesX = W - 165;
-  S.T(t('sheet.notes'), notesX, ny + 2, 2.6, { bold: true });
-  const notes = [];
+  const notes = [...f1AsmNotes([main, ...G.subs], marks.partMark)];   // Manafe3 (changed file, F1 follow-up 2026-12-03): NOT ATTACHED / NOT DESIGNED parts (0.16 merge: the notes block placed by upstream)
+  if (FIXED) notes.push(...FIXED(row.ids).map((q) => q + '.'));   // Manafe3 (complete.js)
   const count = (list) => { const m = new Map(); for (const x of list) m.set(x, (m.get(x) || 0) + 1); return m; };
   const to = ' ' + t('sheet.weld.to') + ' ';
-  for (const [weld, n] of count(G.welds.map((w) => t('sheet.weld', { size: w.size, where: w.where.toLowerCase(), between: w.between.map((id) => marks.partMark.get(id)).join(to) }))))
+  for (const [weld, n] of count(G.welds.filter((w) => !w.m3).map((w) => t('sheet.weld', { size: w.size, where: w.where.toLowerCase(), between: w.between.map((id) => marks.partMark.get(id)).join(to) }))))
     notes.push(t('sheet.weld.note', { weld, n }));
+  notes.push(...weldNotes(G.welds, marks.partMark, row.ids.length > 1 ? otherWelds(built.welds, marks.asmOf, row.ids) : []));   // Manafe3 (F2 weld rows; F3: one steel, but a check may fail on some of the pieces only)
   // holes per part, said once per part mark
   const perPart = new Map();
-  for (const h of holes) { const k = h.part.id + '|' + h.d; perPart.set(k, (perPart.get(k) || 0) + 1); }
-  for (const note of new Set([...perPart].map(([k, n]) => { const [id, d] = k.split('|'); return t(id === main.id ? 'sheet.holes' : 'sheet.holes.each', { n, d, mark: marks.partMark.get(id) }); }))) notes.push(note);
+  for (const h of holes) { const k = h.part.id + '|' + h.d + '|' + (h.sl || ''); perPart.set(k, (perPart.get(k) || 0) + 1); }
+  for (const note of new Set([...perPart].map(([k, n]) => { const [id, d, sl] = k.split('|'); if (sl) return `${n} slots ${+Number(d).toFixed(1)} x ${+Number(sl).toFixed(1)} long in each ${marks.partMark.get(id)}.`; return t(id === main.id ? 'sheet.holes' : 'sheet.holes.each', { n, d: +Number(d).toFixed(1), mark: marks.partMark.get(id) }); }))) notes.push(note);
+  notes.push(...assemblyNotes([main, ...G.subs].map((q) => ({ part: q, mark: marks.partMark.get(q.id) }))));   // FX.1153 / FX.1154
   notes.push(t('sheet.dims-from'));
-  for (const n of notes) { ny -= 4.4; S.T(n, notesX, ny, 2.1); }
+  // above the title block (its top is at 52); what does not fit starts in a column of its own to the left, beside the part list
+  const notesX = W - 165, colW = Math.max(...notes.map((n) => textWidth(n, 2.1))) + 6;
+  const foot = OPT.title ? 72 : 55;   // Manafe3 (0.16 merge): 3 mm over the title block, which is taller with the job's fields (top at 69)
+  const perCol = Math.max(1, Math.floor((band - foot) / 4.4)), wanted = Math.ceil(notes.length / perCol);
+  const cols = Math.max(1, Math.min(wanted, 1 + Math.floor((notesX - listRight - 6) / colW)));
+  const x0 = notesX - (cols - 1) * colW, each = Math.max(perCol, Math.ceil(notes.length / cols));
+  const pitch = Math.min(4.4, Math.max(2.3, (band - foot) / each));
+  S.T(t('sheet.notes'), x0, band + 2, 2.6, { bold: true });
+  notes.forEach((n, i) => S.T(n, x0 + Math.floor(i / each) * colW, band - pitch * (i % each + 1), 2.1));
+  if (iso) {   // Manafe3 (imported buildings): the assembly in 3D, between the part list and the notes
+    const room = { x0: X0 + 112, x1: x0 - 8, y0: 24, y1: band - 4 }, f = main.frame, ax = (a, b, c) => [0, 1, 2].map((q) => f.x[q] * a + f.u[q] * b + f.v[q] * c);
+    drawIso(S, [main, ...boxes.map((b) => b.part), ...G.webs], room, { w: 0.18 }, { dir: ax(-0.45, -1, 0.5), up: f.v });
+    S.T('3D view (not to scale)', room.x0, band, 2.8, { bold: true });   // i18n-ignore: Manafe3 words
+  }
 
   S.T(t('sheet.asm.title', { mark: asmMark }), 22, Hs - 18, 4.2, { bold: true });
-  S.T(t('sheet.asm.sub', { role: main.role, profile: main.profileName, length: fmt(L), n: G.subs.length, count: row.count }), 22, Hs - 24, 2.6);
+  S.T(t('sheet.asm.sub', { role: word || main.role, profile: main.profileName, length: fmt(L), n: G.subs.length, count: row.count }), 22, Hs - 24, 2.6);
   return { id: 'assembly:' + asmMark, kind: 'assembly', title: t('sheet.asm.title', { mark: asmMark }), scale: nx !== nv ? ratio(nx) + ' / ' + ratio(nv) : ratio(nx), S, sortKey: i, asm: G };
 }
 
@@ -824,6 +1109,7 @@ function drawHoles(S, holes, i, j, k, Fi, Fj, r) {
     const c = [Fi(h.c[i]), Fj(h.c[j])];
     if (Math.abs(a[k]) > 0.99) {
       const rr = Math.max(0.5, h.d / 2 * r);
+      if (h.way) S.P(slotLine(h.sl, h.d).map(([x, y]) => [c[0] + (x * h.way[i] - y * h.way[j]) * r, c[1] + (x * h.way[j] + y * h.way[i]) * r]), { w: 0.3, closed: true }); else   // Manafe3 (IFC fabrication data): a slot
       S.C(c, rr, { w: 0.3 });
       S.P([[c[0] - rr - 1, c[1]], [c[0] + rr + 1, c[1]]], STYLE.center);
       S.P([[c[0], c[1] - rr - 1], [c[0], c[1] + rr + 1]], STYLE.center);
@@ -840,14 +1126,146 @@ function drawHoles(S, holes, i, j, k, Fi, Fj, r) {
 
 
 // ---------------------------------------------------------------------------------------------
+// Field connections
+
+/** A field fillet weld (AWS A2.4): the flag at the knee stands for site work. Arrow at tip, reference line to the right (dir 1) or left. */
+function fieldWeld(S, tip, size, dir) {
+  const k = [tip[0] + dir * 7, tip[1] + 9], x0 = Math.min(k[0], k[0] + dir * 14), a = Math.atan2(9, dir * 7), ca = Math.cos(a), sa = Math.sin(a);
+  S.P([tip, k, [k[0] + dir * 14, k[1]]], { w: 0.18 });
+  S.P([tip, [tip[0] + 1.6 * ca - 0.55 * sa, tip[1] + 1.6 * sa + 0.55 * ca], [tip[0] + 1.6 * ca + 0.55 * sa, tip[1] + 1.6 * sa - 0.55 * ca]], { w: 0.18, closed: true, fill: true });
+  for (const sg of [1, -1]) {   // both sides of the plate; the upright leg always on the left
+    S.P([[x0 + 7, k[1]], [x0 + 7, k[1] + sg * 2.6], [x0 + 9.6, k[1]]], { w: 0.18 });
+    S.T(String(size), x0 + 6.2, sg > 0 ? k[1] + 0.8 : k[1] - 2.6, 2, { align: 'right' });
+  }
+  S.P([k, [k[0], k[1] + 5.5]], { w: 0.18 });
+  S.P([[k[0], k[1] + 5.5], [k[0] + dir * 3, k[1] + 4.5], [k[0], k[1] + 3.5]], { w: 0.18, fill: true, closed: true });
+  S.taken.push({ x0: x0 - 0.5, x1: x0 + 14.5, y0: k[1] - 3.2, y1: k[1] + 6 });
+}
+
+/** One view of a connection at (cx, cy) on the sheet, at 1:n: its lines, its members' marks, and the bolts' dimensions. */
+function detailView(S, g, v, cx, cy, n, marks, main) {
+  const mx = (v.win[0] + v.win[1]) / 2, my = (v.win[2] + v.win[3]) / 2, X = (x) => cx + (x - mx) / n, Y = (y) => cy + (y - my) / n;
+  const M = (p) => [X(p[0]), Y(p[1])], loc = (p) => { const q = sub(p, g.o); return [dot(q, v.R), dot(q, v.U)]; };
+  const { lines, cut, breaks } = viewOf(g.solids, { o: g.o, ...v });
+  for (const l of lines) S.P(l.map(M), STYLE.outline);
+  const [rx0, rx1, ry0, ry1] = [X(v.win[0]), X(v.win[1]), Y(v.win[2]), Y(v.win[3])];
+  for (const p of [...g.parts, ...g.plates]) S.region('part:' + p.id, [[rx0, ry0], [rx1, ry0], [rx1, ry1], [rx0, ry1]]);   // a change of any of them clouds the detail
+  for (const l of cut) S.P(l.map(M), STYLE.thick);
+  for (const [a, b] of breaks.map((q) => q.map(M))) {   // a break line: past the member both ways, a zigzag in the middle
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]), e = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], q = (d, o) => [a[0] + e[0] * d - e[1] * o, a[1] + e[1] * d + e[0] * o];
+    S.P([q(-1.5, 0), q(L / 2 - 1, 0), q(L / 2 - 0.4, 1.4), q(L / 2 + 0.4, -1.4), q(L / 2 + 1, 0), q(L + 1.5, 0)], STYLE.thin);
+  }
+  // bolts seen end on: their center lines, and the rows with the edges of the plate they go through
+  const on = g.bolts.filter((b) => Math.abs(dot(b.axis, v.N)) > 0.99), faced = g.plates.filter((p) => Math.abs(dot(p.frame.v, v.N)) > 0.99);
+  for (const b of on) { const [x, y] = M(loc(b.head)), r = Math.max(1.4, b.d / n + 0.6); S.P([[x - r, y], [x + r, y]], STYLE.center); S.P([[x, y - r], [x, y + r]], STYLE.center); }
+  let low = Y(v.win[2]), left = X(v.win[0]);
+  if (on.length && g.type !== 'gusset') {
+    const at = on.map((b) => loc(b.head)), near = faced.filter((p) => { const q = worldCorners(p).map(loc); return at.some(([x, y]) => x > Math.min(...q.map((c) => c[0])) && x < Math.max(...q.map((c) => c[0])) && y > Math.min(...q.map((c) => c[1])) && y < Math.max(...q.map((c) => c[1]))); });
+    const edge = near.flatMap((p) => worldCorners(p).map(loc));
+    const xs = uniq([...at.map((q) => q[0]), ...(edge.length ? [Math.min(...edge.map((q) => q[0])), Math.max(...edge.map((q) => q[0]))] : [])], 1), ys = uniq([...at.map((q) => q[1]), ...(edge.length ? [Math.min(...edge.map((q) => q[1])), Math.max(...edge.map((q) => q[1]))] : [])], 1);
+    if (xs.length > 1) { S.chainH(xs, X, low - 4, low - 1, -5, 'field'); low -= xs.length > 2 ? 9 : 4; }
+    if (ys.length > 1) { S.chainV(ys, Y, left - 4, left - 1, -5, 'field'); left -= ys.length > 2 ? 9 : 4; }
+  }
+  if (main) for (const p of g.parts) {   // each member's mark and section where the window cuts it
+    const a = loc(toWorld(p.frame, 0, 0, 0, p.voff)), b = loc(toWorld(p.frame, p.length, 0, 0, p.voff)), d = [b[0] - a[0], b[1] - a[1]], L = Math.hypot(...d);
+    if (L < 1) continue;
+    const ks = [0, 1].flatMap((i) => [v.win[2 * i], v.win[2 * i + 1]].map((w) => (Math.abs(d[i]) > 1e-6 ? (w - a[i]) / d[i] : null))).filter((k) => k !== null && k > 0 && k < 1).map((k) => [a[0] + d[0] * k, a[1] + d[1] * k]).filter((q) => q[0] > v.win[0] - 1 && q[0] < v.win[1] + 1 && q[1] > v.win[2] - 1 && q[1] < v.win[3] + 1);
+    if (!ks.length) continue;
+    // beyond the cut: over it at the top, beside it on the right; on the left, over the member, clear of the dimensions
+    const text = (marks.partMark.get(p.id) || '') + ' ' + p.profileName, [x1, y1] = [X(v.win[1]), Y(v.win[3])];
+    const ends = ks.map(M), top = ends.find((q) => q[1] > y1 - 1), right = ends.find((q) => q[0] > x1 - 1), q = right && Math.abs(d[0]) > Math.abs(d[1]) ? right : top || right || ends[0];
+    S.labelFree(text, q === right ? [[q[0] + 2, q[1] - 0.8, {}], [q[0] + 2, q[1] + 3, {}], [q[0] + 2, q[1] - 4.6, {}]] : q === top ? [[q[0], q[1] + 2.2, { align: 'center' }]] : [[q[0], Math.min(y1 + 2, q[1] + p.profile.depth / 2 / n + 4.5 + 18 * Math.abs(d[1] / d[0])), {}], [q[0], Y(v.win[2]) - 4, {}]]);
+  }
+  return { X, Y, loc, left, low };
+}
+
+/** The field connections, one detail of each kind, as many to a sheet as fit. */
+export function fieldSheets(state, built, marks) {
+  const types = fieldTypes(state, built, marks);
+  if (!types.length) return [];
+  const aw = AREA.x1 - AREA.x0, ah = AREA.y1 - AREA.y0, cols = Math.max(1, Math.floor(aw / 180)), rows = Math.max(1, Math.floor(ah / 100)), cw = aw / cols, ch = ah / rows, per = cols * rows;
+  const pages = Math.ceil(types.length / per), out = [];
+  for (let k = 0; k < pages; k++) {
+    const S = sheetBuilder(), scales = new Set(), title = t('sheet.field.title') + (pages > 1 ? ' ' + (k + 1) + ' / ' + pages : '');
+    frameOfSheet(S);
+    S.T(title, AREA.x0 + 2, AREA.y1 + 8, 3.5, { bold: true });
+    S.T(t('sheet.field.sub'), AREA.x0 + 2, AREA.y1 + 3.5, 2);
+    types.slice(k * per, (k + 1) * per).forEach((g, i) => {
+      const x0 = AREA.x0 + (i % cols) * cw, y1 = AREA.y1 - 2 - Math.floor(i / cols) * ch, views = [g.main, g.side].filter(Boolean);
+      const notes = [];
+      const bolts = new Map();
+      for (const b of g.bolts) { const q = [b.d, b.length, b.grade].join('|'); bolts.set(q, (bolts.get(q) || 0) + 1); }
+      for (const [q, n] of bolts) { const [d, length, grade] = q.split('|'); notes.push(t('sheet.loose.bolt', { n, d, length, grade })); }
+      for (const size of new Set(g.fieldWelds.map((w) => w.size))) notes.push(t('sheet.field.weld', { size }));
+      const pl = new Map();
+      for (const p of g.plates) { const m = marks.partMark.get(p.id) + '  ' + p.profileName + ' x ' + fmt(p.length) + '  ' + p.material; pl.set(m, (pl.get(m) || 0) + 1); }
+      for (const [m, n] of pl) notes.push(n + ' × ' + m);
+      const wide = views.reduce((w, v) => w + v.win[1] - v.win[0], 0), high = Math.max(...views.map((v) => v.win[3] - v.win[2]));
+      const foot = 3.4 * Math.min(5, notes.length) + 5, n = SCALES.find((q) => wide / q <= cw - 10 - 18 * views.length && high / q <= ch - 26 - foot) || SCALES[SCALES.length - 1];
+      scales.add(n);
+      const name = 'D' + (k * per + i + 1), where = g.places.map((p) => p.a + '–' + p.b + (p.n > 1 ? ' ×' + p.n : ''));
+      let list = '', shown = 0;
+      for (const w of where) { const next = list + (shown ? ', ' : '') + w; if (shown && textWidth(next, 2.1) > cw - 60) break; list = next; shown++; }
+      if (shown < where.length) list += ' ' + t('sheet.field.more', { n: where.length - shown });
+      S.C([x0 + 6, y1 - 4.5], 4, { w: 0.35 });
+      S.T(name, x0 + 6, y1 - 5.4, 2.6, { bold: true, align: 'center' });
+      S.T(t('sheet.field.' + g.type) + '  ' + ratio(n), x0 + 12, y1 - 4, 3, { bold: true });
+      S.T(t('sheet.field.places', { n: g.count }) + ': ' + list, x0 + 12, y1 - 8, 2.1);
+      let x = x0 + 4;
+      const free = (cw - 8 - 18 * views.length - wide / n) / (views.length + 1), cy = y1 - 13 - (ch - 26 - foot) / 2;
+      views.forEach((v, j) => {
+        x += free + 16;
+        const w = (v.win[1] - v.win[0]) / n, r = detailView(S, g, v, x + w / 2, cy, n, marks, j === 0);
+        if (j && v.cut) S.T(t('sheet.field.section'), x + w / 2, cy + (v.win[3] - v.win[2]) / 2 / n + 2, 2.1, { align: 'center', bold: true });
+        else if (j) S.T(t('sheet.view.top'), x + w / 2, cy + (v.win[3] - v.win[2]) / 2 / n + 2, 2.1, { align: 'center', bold: true });
+        if (!j) for (const wd of g.fieldWelds) {   // the arrow on the plate's edge where the brace runs over it
+          const brace = g.parts.find((p) => wd.between.includes(p.id)), plate = g.plates.find((p) => wd.between.includes(p.id));
+          if (!brace || !plate) continue;
+          const e = [brace.start, brace.end].sort((a, b) => len(sub(a, g.o)) - len(sub(b, g.o)))[0], q = r.loc(e), side = brace.profile.depth / 2, dir = r.loc(add(brace.frame.o, mul(brace.frame.x, brace.length)));
+          const b0 = r.loc(brace.frame.o), L = Math.hypot(dir[0] - b0[0], dir[1] - b0[1]) || 1, nrm = [-(dir[1] - b0[1]) / L, (dir[0] - b0[0]) / L], sg = nrm[1] >= 0 ? 1 : -1;
+          const far = len(sub(brace.start, g.o)) < len(sub(brace.end, g.o)) ? 1 : -1, along = [(dir[0] - b0[0]) / L * far * 40, (dir[1] - b0[1]) / L * far * 40];
+          fieldWeld(S, [r.X(q[0] + along[0] + sg * nrm[0] * side), r.Y(q[1] + along[1] + sg * nrm[1] * side)], wd.size, nrm[0] * sg <= 0 ? -1 : 1);
+        }
+        x += w;
+      });
+      let y = y1 - ch + 4 + foot - 5;
+      notes.slice(0, 5).forEach((s, j) => { S.T(s, x0 + 4, y, 2.1); y -= 3.4; if (j === 4 && notes.length > 5) S.T('…', x0 + 4, y + 1, 2.1); });
+    });
+    out.push({ id: 'field:' + (k + 1), kind: 'field', title, scale: scales.size === 1 ? ratio([...scales][0]) : t('sheet.field.scales'), S, sortKey: k, field: types.slice(k * per, (k + 1) * per).map((g) => ({ type: g.type, count: g.count, places: g.places })) });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
 // Anchor bolt plan (0.4 D18)
+
+const DIAG_ROOM = 24;   // mm on the paper: a bay's diagonals are drawn from this length up, so their figure fits beside the marks
+
+/**
+ * The diagonals a layout is squared with: { bays: [{ x0, y0, x1, y1, d }], overall: { from, to, d } }, from and to
+ * naming opposite corners as A/1; null with fewer than two grids each way. Grids are square to each other, so the
+ * two diagonals of a bay are the same length: one figure says both.
+ */
+export function anchorDiagonals(grids) {
+  const byAt = (list) => [...list].sort((a, b) => a.at - b.at), gx = byAt(grids.x), gy = byAt(grids.y);
+  if (gx.length < 2 || gy.length < 2) return null;
+  const bays = [];
+  for (let i = 1; i < gx.length; i++) for (let j = 1; j < gy.length; j++) {
+    const [x0, x1, y0, y1] = [gx[i - 1].at, gx[i].at, gy[j - 1].at, gy[j].at];
+    if (x1 - x0 > 0.5 && y1 - y0 > 0.5) bays.push({ x0, y0, x1, y1, d: Math.hypot(x1 - x0, y1 - y0) });
+  }
+  const [a, b, c, d] = [gx[0], gx[gx.length - 1], gy[0], gy[gy.length - 1]];
+  return { bays, overall: { from: c.label + '/' + a.label, to: d.label + '/' + b.label, d: Math.hypot(b.at - a.at, d.at - c.at) } };
+}
 
 /**
  * The anchor bolt plan: every base plate in plan with its column's section and its rods, the grids with chained
  * dimensions, a typical detail per rod pattern at a larger scale (rod spacing, edge distances, the column's center
  * lines), and two schedules: anchor rods by mark (quantity, diameter, length, projection above the plate, embedment,
  * grade) and base plates by grid (plate mark and size, pattern, rods, top of plate). Rod groups are set out from the
- * grid intersection their column stands on; a group off it says by how much. Null when there are no base plates.
+ * grid intersection their column stands on; a group off it says by how much. Each bay carries its diagonals, drawn
+ * and figured where there is room, and a note gives the one from corner to corner: equal diagonals mean a square
+ * layout. Null when there are no base plates.
  */
 export function anchorSheet(state, built, marks, i) {
   const conns = state.connections.filter((c) => c.type === 'baseplate');
@@ -894,7 +1312,8 @@ export function anchorSheet(state, built, marks, i) {
   let ty = AREA.y1 - 2;
   // typical pattern details, then the schedules
   // pattern details get what the schedules leave (at most 70 mm tall each, none under 30)
-  const tablesH = (rodRows.length + bpRows.length) * 4.4 + 2 * 9 + 10;
+  const diags = anchorDiagonals(state.grids);
+  const tablesH = (rodRows.length + bpRows.length) * 4.4 + 2 * 9 + (diags ? 16.4 : 10);   // the notes under them: two lines, four with diagonals
   const detW = Math.max(tableW, 70), detH = Math.min(70, (AREA.y1 - AREA.y0 - 6 - tablesH) / patMark.size - 10);
   for (const [k, pm] of patMark) {
     const g = groups.find((x) => patKey(x) === k);
@@ -922,6 +1341,11 @@ export function anchorSheet(state, built, marks, i) {
   ty = drawTable(bpRows, wB, t('dwg.anchor.plates'), ty);
   S.T(t('dwg.anchor.note1'), tx0, ty, 1.9);
   S.T(t('dwg.anchor.note2'), tx0, ty - 3.2, 1.9);
+  if (diags) {
+    const { from, to, d } = diags.overall;
+    S.T(t('dwg.anchor.note3'), tx0, ty - 6.4, 1.9);
+    S.T(t('dwg.anchor.note4', { from, to, d: fmt(d) }), tx0, ty - 9.6, 1.9);
+  }
 
   // the plan: plates, column sections, rods, grids with chained dimensions
   const pts = groups.flatMap((g) => boxCorners(g.plate).map((w) => [w[0], w[1]]));
@@ -948,6 +1372,15 @@ export function anchorSheet(state, built, marks, i) {
     const q = pl.map(M), x1 = Math.max(...q.map((v) => v[0])), y1 = Math.max(...q.map((v) => v[1])), x0 = Math.min(...q.map((v) => v[0])), y0 = Math.min(...q.map((v) => v[1]));
     S.labelFree(patMark.get(patKey(g)) + off, [[x1 + 1, y1 + 0.8, {}], [x0 - 1, y1 + 0.8, { align: 'right' }], [x1 + 1, y0 - 3, {}], [x0 - 1, y0 - 3, { align: 'right' }]]);
   }
+  // the bays' diagonals, last: their figures keep clear of the pattern marks
+  for (const b of diags ? diags.bays : []) {
+    const [a, c] = [M([b.x0, b.y0]), M([b.x1, b.y1])], len = Math.hypot(c[0] - a[0], c[1] - a[1]);
+    if (len < DIAG_ROOM) continue;
+    const at = (p, q, k) => [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k];
+    for (const [p, q] of [[a, c], [[a[0], c[1]], [c[0], a[1]]]]) S.P([at(p, q, 0.08), at(p, q, 0.92)], STYLE.center);
+    const rot = Math.atan2(c[1] - a[1], c[0] - a[0]), off = [-Math.sin(rot) * 0.7, Math.cos(rot) * 0.7];
+    S.labelFree(fmt(b.d), [0.72, 0.28, 0.64, 0.36].map((k) => { const q = at(a, c, k); return [q[0] + off[0], q[1] + off[1], { align: 'center', rot }]; }));
+  }
   const lowest = Math.min(...groups.map((g) => g.top));
   S.T(t('dwg.anchor.title') + '  ' + ratio(s), AREA.x0 + 2, AREA.y1 + 8, 3.5, { bold: true });
   S.T(t('dwg.anchor.sub', { z: (lowest >= 0 ? '+' : '') + fmt(lowest) }), AREA.x0 + 2, AREA.y1 + 3.5, 2);
@@ -964,9 +1397,11 @@ export function modelRef(state) {
 /** Every GA plan and elevation, then every assembly drawing, with title blocks. */
 export function drawingSet(state, built, marks, { date = '', paper = DEFAULT_PAPER, hiddenLines = true, titleBlock: ptb = null, m3 = null } = {}) {   // ptb: the project's title block (0.10); m3: Manafe3's drawing settings
   OPT = m3 ? cleanDrawingSettings(m3) : UPSTREAM;   // Manafe3 (field fixes 18, 19, 24)
+  FIXED = state.m3complete ? (ids) => fixLines(state, built.parts.filter((p) => p.member && ids.includes(marks.asmOf.get(p.id))).map((p) => p.member)) : null;   // Manafe3 (complete.js)
+  F1NOTES = f1SheetNotes(state, built, marks);   // Manafe3 (F1 step 6)
   usePaper(paper);
   HIDDEN = hiddenLines;
-  try { return makeSet(state, built, marks, date, ptb, paper); } finally { OPT = UPSTREAM; CUR = null; usePaper(DEFAULT_PAPER); HIDDEN = true; }
+  try { return makeSet(state, built, marks, date, ptb, paper); } finally { OPT = UPSTREAM; CUR = null; usePaper(DEFAULT_PAPER); HIDDEN = true; F1NOTES = null; FIXED = null; }
 }
 /** The sheet's content hash (issues.js): CRC-32 of what is drawn, before the title block and revision table. */
 function contentHash(items) {
@@ -987,7 +1422,7 @@ export function partPrints(built, marks) {
   const detail = new Map(), ga = new Map();
   for (const p of built.parts) {
     const body = [p.profileName, p.material, p.start.map(r), p.end.map(r), r(p.rotation || 0), r(p.voff || 0), r(p.length)];
-    detail.set('part:' + p.id, crc([...body, p.holes.map((h) => [h.face, r(h.x), r(h.y), r(h.d)]), (p.cuts || []).map((c) => [c.kind, c.end, c.side, r(c.length), r(c.depth)])]));
+    detail.set('part:' + p.id, crc([...body, p.holes.map((h) => [h.face, r(h.x), r(h.y), r(h.d), ...(h.sl ? [r(h.sl), r(h.sa)] : [])]), (p.cuts || []).map((c) => [c.kind, c.end, c.side, r(c.length), r(c.depth)])]));
     ga.set('part:' + p.id, crc([...body, marks.asmOf.get(p.id) === p.id ? marks.asmMark.get(p.id) || '' : '']));
   }
   for (const ft of built.footings || []) { const { id, ...f } = ft.f; const v = crc([f, marks.footingMark?.get(id) || '']); detail.set('footing:' + id, v); ga.set('footing:' + id, v); }
@@ -1057,23 +1492,137 @@ function revisionTable(S, log) {
   });
 }
 
+const memberLength = (state, part) => { const m = state.members.find((q) => q.id === part.member); return m ? len(sub(m.end, m.start)) : 0; };
+/** Manafe3 (imported buildings): frame lines with the same steel and marks on them share one sheet, which names them all. */
+function oneOfEachFrame(raw) {
+  const first = new Map();
+  for (let i = 0; i < raw.length; i++) {
+    const r = raw[i];
+    if (r.kind !== 'elevation') continue;
+    const label = r.id.split(':').slice(2).join(':'), key = r.id.split(':')[1] + contentHash(r.S.items.filter((it) => !(it.k === 'text' && it.m3line)));
+    const f = first.get(key);
+    if (!f) { first.set(key, { r, labels: [label] }); continue; }
+    f.labels.push(label); raw.splice(i--, 1);
+  }
+  for (const { r, labels } of first.values()) if (labels.length > 1) {
+    const also = `Grid lines ${labels.join(', ')}`;   // i18n-ignore: Manafe3 words
+    r.title = also; r.S.items.find((it) => it.m3line).s = also + '  ' + r.scale;
+  }
+}
+
+/** Manafe3 (F2 batch 1): the upstream assembly sheet of the column "Connection parts…" detailed, as a PREVIEW: stamped NOT FOR
+ *  ISSUE (built-up assembly sheets proper are Phase 6; the web is drawn by its bounding box). */
+export const M3_IFC_STAMP = 'NOT FOR ISSUE - as modelled in the imported IFC file; bolts, holes and weld sizes are not in it and are not shown';   // Manafe3 (imported assemblies)
+export const M3_PREVIEW_STAMP = 'PREVIEW - NOT FOR ISSUE (connection parts and welds from the engine; its checks are not verified)';
+function m3Preview(sh, stamp = M3_PREVIEW_STAMP) {
+  if (!sh) return sh;
+  sh.S.T(stamp, 16, 14, SHEET.k > 1 ? 4 : 2.8, { bold: true });   // bottom left, clear of the heading and the part list   // i18n-ignore: Manafe3 words
+  sh.title = (sh.title || '') + ' - PREVIEW, NOT FOR ISSUE';   // i18n-ignore: Manafe3 words
+  sh.m3preview = true;
+  return sh;
+}
+
+/** Manafe3 (IFC fabrication data): the stamp of a file that has holes and weld sizes, and what its shop sheets say is still missing. */
+export const M3_IFC_FAB_STAMP = 'NOT FOR ISSUE - holes, bolts and plate welds are as the imported IFC file gives them; Manafe3 has not checked the design';   // i18n-ignore: Manafe3 words
+const FAB_MISSING = 'NOT IN THE IFC FILE: the weld between web and flanges. Get it from the designer before welding. CONFIRM what is marked ASSUMED.';   // i18n-ignore: Manafe3 words
+const M3_IFC_HOLES_STAMP = 'NOT FOR ISSUE - holes are as the imported IFC file gives them; weld sizes are not in it. Manafe3 has not checked the design';   // i18n-ignore: Manafe3 words
+const WELDS_MISSING = 'NOT IN THE IFC FILE: weld sizes. Get them from the designer before welding.';   // i18n-ignore: Manafe3 words
+const webWeldLine = (state, main) => { const w = state.members.find((q) => q.id === main.member)?.m3wf; return w ? `Weld web to flanges: ${w.cjp ? 'complete penetration' : w.s + ' both sides'}, full length (ASSUMED by Manafe3, see the sheet "Assumptions and open points")` : FAB_MISSING; };   // Manafe3 (complete.js); i18n-ignore
+const hasFab = (state) => state.members.some((m) => m.holes?.length), hasWelds = (state) => state.members.some((m) => m.m3fwelds);
+const DONE_STAMP = 'NOT FOR ISSUE - from the imported IFC file, completed by Manafe3: see the sheet "Assumptions and open points". Manafe3 has not checked the design';   // i18n-ignore: Manafe3 words
+const ifcStamp = (state) => (state.m3complete ? DONE_STAMP : !hasFab(state) ? M3_IFC_STAMP : hasWelds(state) ? M3_IFC_FAB_STAMP : M3_IFC_HOLES_STAMP);
+/** A plate's welds from the file in a few words: "8 both sides at flanges, 6 both sides at web". */
+function weldShort(rows) {
+  const where = (w) => (rows.length < 2 ? '' : /flange/i.test(w.where) ? ' at flanges' : /web/i.test(w.where) ? ' at web' : '');   // i18n-ignore: Manafe3 words
+  return [...new Set(rows.map((w) => `${w.size}${w.around ? ' all round' : w.both ? ' both sides' : ' one side'}${w.site ? ' FIELD' : ''}${where(w)}${/ASSUMED/.test(w.status) ? ' (ASSUMED)' : ''}`))].join(', ');   // i18n-ignore: Manafe3 words
+}
+/** Manafe3 (imported buildings): a model read from another program's IFC with built-up members in it. */
+const fromFile = (state) => state.members.some((q) => q.bu?.fileSizes);
+/** Manafe3 (imported buildings): the parts in a 3D view, at most `room` = { x0, y0, x1, y1 } on the paper. Returns the scale. */
+function drawIso(S, parts, room, style = { w: 0.13 }, opts = {}) {
+  const v = isoView(parts, opts), W = v.bbox.x1 - v.bbox.x0, H = v.bbox.y1 - v.bbox.y0;
+  const s = Math.max(W / (room.x1 - room.x0), H / (room.y1 - room.y0));   // not to scale: it fills its room
+  const ox = (room.x0 + room.x1) / 2 - (v.bbox.x0 + v.bbox.x1) / 2 / s, oy = (room.y0 + room.y1) / 2 - (v.bbox.y0 + v.bbox.y1) / 2 / s;
+  for (const l of isoLines(v, s)) S.P(l.map(([x, y]) => [ox + x / s, oy + y / s]), style);
+  return s;
+}
+function isoSheet(state, built) {
+  const S = sheetBuilder();
+  frameOfSheet(S);
+  drawIso(S, built.parts.filter((p) => !p.hardware), { x0: AREA.x0 + 4, y0: AREA.y0 + 2, x1: AREA.x1 - 4, y1: AREA.y1 - 2 });
+  S.T('3D view of the model', AREA.x0 + 2, AREA.y1 + 8, 3.5, { bold: true });   // i18n-ignore: Manafe3 words
+  S.T('Seen from the front left corner, above; hidden lines left out. Not to scale.', AREA.x0 + 2, AREA.y1 + 3.5, 2);   // i18n-ignore: Manafe3 words
+  return { id: 'view3d', kind: 'plan', title: '3D view', scale: '-', S, sortKey: -1 };   // i18n-ignore: Manafe3 words
+}
+/** Manafe3 (imported buildings): what the file calls the members of an assembly mark: "Purlin", "Girt", … (its names without numbers and codes). */
+function fileWords(state, built, row) {
+  const seen = new Set(), known = [[/purlin/i, 'Purlin'], [/girt/i, 'Girt'], [/eave (strut|tie)/i, 'Eave strut'], [/bracing/i, 'Bracing'], [/strut/i, 'Strut'], [/joist/i, 'Joist'], [/runway|crane beam/i, 'Crane runway beam'], [/crane bracket/i, 'Crane bracket'], [/rafter/i, 'Rafter'], [/gable post/i, 'Gable post'], [/mezz(anine)? column/i, 'Mezzanine column'], [/mezz(anine)? beam/i, 'Mezzanine beam'], [/column/i, 'Column']];   // i18n-ignore: Manafe3 words
+  const byId = new Map(state.members.map((m) => [m.id, m.name || '']));
+  for (const id of row.ids) { const n = byId.get(built.byId.get(id)?.member) || '', w = known.find(([re]) => re.test(n)); seen.add(w ? w[1] : ''); }
+  return seen.size && !seen.has('') ? [...seen].sort().join(' / ') : null;
+}
+
 function makeSet(state, built, marks, date, ptb = null, setPaper = DEFAULT_PAPER) {   // Manafe3: setPaper (field fix 19)
+  const file = fromFile(state);   // Manafe3 (imported buildings)
+  if (file && OPT !== UPSTREAM) OPT = { ...OPT, lightMarks: true };
   const ref = modelRef(state);
   const raw = [];
   // Manafe3 (field fix 19): each sheet on its own paper — chosen for it, else GA sheets on the GA paper (A1), else the set's
-  const on = (id, ga, make) => { CUR = id; usePaper(OPT.sheets[id]?.paper || (ga && OPT.gaPaper) || setPaper); const s = make(); if (s) { s.paper = SHEET.key; raw.push(s); } };
+  const on = (id, ga, make) => { CUR = id; usePaper(OPT.sheets[id]?.paper || (typeof ga === 'string' ? ga : ga && OPT.gaPaper) || setPaper); const s = make(); if (s) { s.paper = SHEET.key; raw.push(s); } };
+  if (file) on('view3d', true, () => isoSheet(state, built));
+  if (file && hasFab(state)) on('notes', 'A1', () => { const S = sheetBuilder(); frameOfSheet(S); notesSheet(S, { W: SHEET.w, H: SHEET.h, state, built, holes: built.parts.flatMap((p) => (p.holes || []).map((h) => holeGeom(p, h))) }); return { id: 'notes', kind: 'plan', title: 'General notes', scale: '-', S, sortKey: 0 }; });   // Manafe3 (IFC fabrication data); i18n-ignore
+  if (state.m3complete) {   // Manafe3 (complete.js): what was assumed, and a sheet for each proposal
+    const o = () => ({ W: SHEET.w, H: SHEET.h, state, built, markOf: (id) => { const p = built.parts.find((q) => q.member === id); return p ? marks.asmMark.get(marks.asmOf.get(p.id)) || marks.partMark.get(p.id) : null; } });
+    const one = (id, title, draw) => on(id, 'A2', () => { const S = sheetBuilder(); frameOfSheet(S); draw(S); return { id, kind: 'plan', title, scale: '-', S, sortKey: 0 }; });
+    one('assumed', 'Assumptions and open points', (S) => assumedSheet(S, o()));   // i18n-ignore: Manafe3 words
+    for (const p of state.m3complete.proposals) one('proposal:' + p.id, `Proposal ${p.id}${p.approved ? '' : ', NOT APPROVED'}`, (S) => proposalSheet(S, p, o()));   // i18n-ignore: Manafe3 words
+  }
   [...state.levels].sort((a, b) => a.z - b.z).forEach((lv, i) => on('plan:' + lv.name, true, () => planSheet(state, built, marks, lv, i)));
   for (const g of state.grids.y) on('elevation:y:' + g.label, true, () => elevationSheet(state, built, marks, g, 'y'));
   for (const g of state.grids.x) on('elevation:x:' + g.label, true, () => elevationSheet(state, built, marks, g, 'x'));
+  if (file) oneOfEachFrame(raw);
+  if (file && built.bolts.some((b) => b.loose)) {   // Manafe3 (IFC fabrication data): the anchor rods and the bolts of the file
+    const list = built.bolts.filter((b) => b.loose).map((b) => ({ ...b, ...state.bolts.find((q) => q.id === b.loose) }));
+    const one = (id, title, draw) => on(id, 'A1', () => { const S = sheetBuilder(); frameOfSheet(S); return draw(S, list, { W: SHEET.w, H: SHEET.h, state, built, marks }) ? { id, kind: 'plan', title, scale: '-', S, sortKey: 0 } : null; });
+    one('anchor-rods', 'Anchor rods', anchorPlan); one('bolts', 'Bolt list', boltSheet);   // i18n-ignore: Manafe3 words
+  }
   on('anchor', true, () => anchorSheet(state, built, marks, raw.length));
+  // Manafe3 (0.16 merge): upstream's field connection detail sheets, on the set's paper
+  { CUR = 'field'; usePaper(setPaper); for (const s of fieldSheets(state, built, marks)) { s.paper = SHEET.key; raw.push(s); } }
   const nGa = raw.length;
-  const builtUpLeftOut = [];   // Manafe3 (changed file): assembly drawings of built-up members come in Phase 6
-  for (const a of marks.assemblies) { if (built.byId.get(a.ids[0])?.builtUp) { builtUpLeftOut.push(a.mark); continue; } on('assembly:' + a.mark, false, () => assemblySheet(built, marks, a)); }
+  const builtUpLeftOut = [];   // Manafe3 (changed file): the built-up members of a building without connection parts
+  const m3pv = new Set(Object.keys(state.m3conn || {}));   // Manafe3 (F3): the buildings with their connection parts: every built-up member's sheet, on A2 (A1 when longer than 9 m)
+  const shopFloor = (a) => {   // Manafe3 (imported buildings): how it goes together, and its plates to cut (manafe3/fab-sheet.js)
+    const G = assemblyGeometry(built, marks, a.ids[0]), name = fileWords(state, built, a) || 'Assembly', id = 'assembly:' + a.mark;   // i18n-ignore: Manafe3 words
+    const o = () => ({ W: SHEET.w, H: SHEET.h, markOf: (q) => marks.partMark.get(q), name, mark: a.mark, count: a.count, ...fab }), sheet = (S, key, title) => ({ id: id + ':' + key, kind: 'assembly', title: `${name} ${a.mark} - ${title}`, scale: '-', S, sortKey: 0 });
+    const of = (k) => state.members.find((q) => q.id === built.byId.get(k)?.member), tags = a.ids.map((k) => of(k)?.m3tag).filter(Boolean);
+    const says = [...new Set([a.ids[0], ...G.subs.map((q) => q.id)].map((k) => of(k)?.m3say).filter(Boolean)), ...(FIXED ? FIXED(a.ids) : [])];
+    const byPart = new Map();
+    for (const w of built.welds) if (w.m3 && !w.unknown && w.size) { const k = w.between[1]; if (!byPart.has(k)) byPart.set(k, []); byPart.get(k).push(w); }
+    const fab = hasFab(state) ? { weldOf: (k) => (byPart.has(k) ? weldShort(byPart.get(k)) : ''), missing: !hasWelds(state) ? WELDS_MISSING : G.main.profile.kind === 'SPL' ? webWeldLine(state, G.main) : '', says, tags } : { tags: [] };
+    const kept = OPT; OPT = { ...OPT, dimText: Math.max(OPT.dimText, 3.2) };   // read at arm's length
+    if (G.main.profile.kind === 'SPL') on(id + ':fit', 'A1', () => { const S = sheetBuilder(); frameOfSheet(S); fitSheet(S, G, o()); return sheet(S, 'fit', 'fit-up'); });   // i18n-ignore: Manafe3 words
+    const rows = new Map();
+    for (const p of [built.byId.get(a.ids[0]), ...G.subs]) { const m = marks.partMark.get(p.id), r = rows.get(m); if (r) r.n++; else rows.set(m, { part: p, mark: m, n: 1 }); }
+    usePaper(G.main.profile.kind === 'SPL' ? 'A1' : 'A3');
+    plateSheets(() => { const S = sheetBuilder(); frameOfSheet(S); return S; }, [...rows.values()], o()).forEach((S, k) => on(id + ':plates' + (k ? k + 1 : ''), SHEET.key, () => sheet(S, 'plates' + (k ? k + 1 : ''), 'plates')));   // i18n-ignore: Manafe3 words
+    OPT = kept;
+  };
+  for (const a of marks.assemblies) {
+    const bu = built.byId.get(a.ids[0]);
+    if (bu?.builtUp && m3pv.has(buildingOfMember(state.members.find((q) => q.id === bu.member)))) { on('assembly:' + a.mark, bu.length > 9000 ? 'A1' : 'A2', () => m3Preview(assemblySheet(built, marks, a))); continue; }   // Manafe3 (F2 batch 1)
+    if (bu?.builtUp && state.members.find((q) => q.id === bu.member)?.bu?.fileSizes) { on('assembly:' + a.mark, a.length > 9000 || memberLength(state, bu) > 9000 ? 'A1' : 'A2', () => m3Preview(assemblySheet(built, marks, a, 0, fileWords(state, built, a), true), ifcStamp(state))); shopFloor(a); continue; }   // Manafe3 (imported assemblies): as in the file
+    if (bu?.builtUp) { builtUpLeftOut.push(a.mark); continue; }
+    const read = state.members.some((q) => q.m3ifc) && a.ids.some((id) => built.parts.some((p) => p.attachTo === id && state.members.find((q) => q.id === p.member)?.m3ifc));   // Manafe3 (imported assemblies)
+    on('assembly:' + a.mark, read && a.members.length > 8 ? 'A1' : false, () => { const sh = assemblySheet(built, marks, a, 0, file ? fileWords(state, built, a) || '' : null); return read ? m3Preview(sh, ifcStamp(state)) : sh; });
+    if (read) shopFloor(a);
+  }
   for (const st of state.stairs || []) if (st.gen && built.byId.has(st.id + '.f1stringerL')) on('stair:' + st.id, false, () => stairSheet(state, built, marks, st, raw.length));   // 0.10 SU.1814c (Manafe3: through on(), the sheet's paper)
+  if (file) for (const r of raw) if (!r.m3preview) { usePaper(r.paper); m3Preview(r, ifcStamp(state)); }   // Manafe3 (imported buildings): every sheet says what it is
   const printSets = partPrints(built, marks);
   const sheets = raw.map((r, k) => {
     usePaper(r.paper); CUR = r.id;   // Manafe3: the title block on the sheet's own paper
-    const number = OPT.sheets[r.id]?.number || (r.kind === 'assembly' ? 'A-' + r.id.slice('assembly:'.length) : r.kind === 'stair' ? 'ST-' + (marks.asmMark.get(r.id.slice('stair:'.length) + '.f1stringerL') || r.id.slice('stair:'.length)) : 'GA-' + String(k + 1).padStart(2, '0'));
+    const number = OPT.sheets[r.id]?.number || (r.kind === 'assembly' ? 'A-' + r.id.slice('assembly:'.length).replace(':', '-') : r.kind === 'stair' ? 'ST-' + (marks.asmMark.get(r.id.slice('stair:'.length) + '.f1stringerL') || r.id.slice('stair:'.length)) : 'GA-' + String(k + 1).padStart(2, '0'));
     const hash = contentHash(r.S.items);
     const log = (state.issues || []).filter((x) => x.sheet === r.id);
     const rev = log.length ? log[log.length - 1].rev : (OPT.title?.revision || '');   // Manafe3: the title block's revision when none is issued
@@ -1084,7 +1633,7 @@ function makeSet(state, built, marks, date, ptb = null, setPaper = DEFAULT_PAPER
     const clouds = base ? revisionClouds(r.S, allPrints, base) : [];
     titleBlock(r.S, { title: r.title, subtitle: r.kind === 'assembly' ? t('sheet.sub.assembly') : r.kind === 'stair' ? t('sheet.sub.stair') : t('sheet.sub.ga'), number: (rev || ptb?.revision) ? t('dwg.rev.number', { number, rev: rev || ptb.revision }) : number, project: ptb ? [ptb.project, ptb.client && `${ptb.labels?.client || ''}: ${ptb.client}`, ptb.drawnBy && `${ptb.labels?.drawn_by || ''}: ${ptb.drawnBy}`].filter(Boolean) : null, scale: r.scale, model: state.name, ref, date, sheet: t('sheet.tb.sheet-of', { n: k + 1, total: raw.length }) + '  ' + SHEET.key.replace('-', ' ') });
     revisionTable(r.S, log);
-    return { id: r.id, kind: r.kind, number, title: r.title, scale: r.scale, w: SHEET.w, h: SHEET.h, paper: SHEET.key, items: r.S.items, dims: r.S.dims, labels: r.S.labels, asm: r.asm, rods: r.rods, welds: r.S.welds, hash, rev, prints, clouds };
+    return { id: r.id, kind: r.kind, number, title: r.title, scale: r.scale, w: SHEET.w, h: SHEET.h, paper: SHEET.key, items: r.S.items, dims: r.S.dims, labels: r.S.labels, asm: r.asm, rods: r.rods, field: r.field, welds: r.S.welds, hash, rev, prints, clouds };
   });
   return { sheets, ref, gaCount: nGa, paper: SHEET.key, builtUpLeftOut };
 }

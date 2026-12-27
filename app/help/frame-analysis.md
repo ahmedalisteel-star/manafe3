@@ -1,9 +1,9 @@
 ---
-title: Analyse the frame
+title: Analyze the frame
 summary: Forces, reactions and deflections of the beams, columns and braces as drawn, under load cases and combinations you set. An analysis aid, not a code check; the design checks are a separate step.
 section: tasks
 order: 40
-keywords: analysis, structural analysis, frame analysis, stiffness method, loads, load case, combination, dead load, live load, self weight, own weight, reactions, bending moment, shear, axial force, deflection, deflected shape, supports, pinned, fixed, release, report, pdf, csv, craftscript, frame3d
+keywords: total force, share a load, tank, equipment weight, several beams, analysis, structural analysis, frame analysis, stiffness method, loads, load case, combination, dead load, live load, self weight, own weight, reactions, bending moment, shear, axial force, deflection, deflected shape, supports, pinned, fixed, release, report, pdf, csv, craftscript, frame3d
 ---
 
 The {{ui:Analysis}} tab at the bottom finds the forces in every beam, column and brace of the model, the reactions at the column bases and how far the members bend, for the loads you give it.
@@ -22,6 +22,21 @@ The table lists each member's largest axial force N, shears Vz and Vy, bending m
 
 Every load, case and setting is one undo step ({{key:Mod+Z}}) and is saved in the model file.
 
+## One total force over several members
+
+This is in the lab build.
+
+A tank, a unit or a stack of goods that stands on several members can be typed as one number. In the Loads block choose the {{ui:Load}} {{ui:Total force over members}}, select the members, type the {{ui:Total force (kN)}}, choose a {{ui:Direction}} (down, or along X, Y or Z of the model) and how it is {{ui:Shared}}:
+
+- {{ui:By length}}: one line load, the total divided by the lengths added together, on every member. A longer member gets more.
+- {{ui:Equally}}: every member gets the same force, spread over its own length.
+
+For example, 24 kN on beams of 3, 4 and 5 m: by length they get 6, 8 and 10 kN (2 kN/m each); equally they get 8 kN each (2.667, 2 and 1.6 kN/m). The table under the form shows each member's length, share and line load, and the sum; press {{ui:Add load}}.
+
+The load stays one line in the list, with {{ui:Edit}} and {{ui:Delete}}: change the number and the shares follow. While editing you can remove a member in the table, or select members and press {{ui:Add the selected members}}, then {{ui:Save load}}. The shares are worked from the members as they are each time: if a member's length changes they change, and if a member is deleted the others carry the whole total, which the list and the report say. {{key:Mod+Z}} brings it back. If none of the members is left, the load is not applied.
+
+This is statics by a simple rule, **not by stiffness**: a stiffer member does not take more, and where the thing actually rests is not looked at. Each share is spread evenly over the member's whole length, along the true length of a sloping member. If that does not describe your case, give each member its own load. The report lists the total, the rule, each member's share and a check that the shares add up to the total. An edition of the app from before this feature opens the file without the total load and gives no message: check the loads there before relying on its results. If you save the model there, the total load is no longer in the file.
+
 ## Load cases and combinations
 
 The analysis starts with three: **Dead** (the members' own weight, from their drawn sections and 7850 kg/m³), **Live** (empty) and **Dead + live**. Add cases of your own (wind, snow …) and combinations: a combination adds the cases up with the factors you type. The analysis is linear, so each case is solved once and combinations are sums. Type the factors yourself, or choose a design code and let {{ui:Make combinations}} write the code's ([Check steel members to a design code](topic:design-checks)).
@@ -32,7 +47,8 @@ The analysis starts with three: **Dead** (the members' own weight, from their dr
 - A member is split where another member's end lands on it, so a beam framing into a column at mid-height joins the column there.
 - **Column bases**: fixed (the start) or pinned (held in place and against twisting, free to turn). A base plate always makes a support.
 - **Beam ends**: an end plate is rigid, a shear tab is pinned. {{ui:Beam ends with no connection}} sets the rest. **Braces** are pinned at both ends.
-- Select one member to give its ends, or a column's base, a rule of its own.
+- Select one member, or several (a whole floor of beams), to give their ends, or the bases of columns, a rule of their own. A field reads **Mixed** when the picked members differ and changes nothing until you choose; a choice is written to every picked member in one undo step (in the lab build).
+- A point load's distance from the start of its member can be typed: select the member and change the field beside the load in the list under the Loads block (in the lab build).
 - Steel everywhere: E = 200 GPa, G = 77 GPa.
 
 If the frame can move without bending anything — a mechanism, such as pinned bases with no bracing in one direction — the run stops and says where and which way; hold it there with a support, a rigid joint or a brace.
@@ -57,8 +73,8 @@ The direct stiffness method, linear and first order unless you tick Second order
 
 {{ui:Response spectrum}} reads each mode off a spectrum you give (a table of period and acceleration, or the ASCE 7 shape from SDS, SD1 and TL; the {{ui:Use the Seismic block values}} button copies those from the Seismic block) and combines the modes by CQC, SRSS, the ten percent rule or an absolute sum, then puts the X, Y and Z directions together (100 % + 30 % or SRSS). It gives the base shear, storey drifts, member end forces and a mode table that warns when the modes used carry less than 90 % of the mass. You can scale the results by a factor or up to a base shear you type; the block never computes that base shear itself. Results have no sign.
 
-{{ui:Time history}} runs a ground acceleration by modal superposition (exact for the record's straight lines between points) or by direct integration (Newmark average acceleration with Rayleigh damping). The input is a made-up sine or pulse (always labelled synthetic), a record you paste, or a text file you open (time and acceleration, one acceleration per line with a step, or a PEER-style file with a DT= header; in g or m/s²). It gives the roof displacement and base shear against time, the drift of each level, and the envelope of the member end forces. Models with a very long record keep it for the session only.
+{{ui:Time history}} runs a ground acceleration by modal superposition (exact for the record's straight lines between points) or by direct integration (Newmark average acceleration with Rayleigh damping). The input is a made-up sine or pulse (always labeled synthetic), a record you paste, or a text file you open (time and acceleration, one acceleration per line with a step, or a PEER-style file with a DT= header; in g or m/s²). It gives the roof displacement and base shear against time, the drift of each level, and the envelope of the member end forces. Models with a very long record keep it for the session only.
 
-{{ui:Pushover}} pushes the roof sideways in small steps (pattern like the first mode, or uniform), with plastic hinges at the ends of members that have an I shape. A hinge yields at the plastic moment, which falls as the axial force grows (worked out from the drawn shape, fillets ignored); hardening is optional, P-delta is optional, and a gravity combination can be applied first. It gives the capacity curve (base shear against roof displacement), the first hinge, and the state and plastic rotation of each hinge. {{ui:Run the nonlinear time history}} runs the same hinges under the Time history block's record on small models. Hinges form at member ends only (put a node where one should form inside a span); a member released at both ends gets none, and yielding and buckling of braces are not modelled; slabs and walls stay elastic; no acceptance criteria are given. Not a code check; your engineer reviews the results. The settings are saved with the model, and the report carries the tables.
+{{ui:Pushover}} pushes the roof sideways in small steps (pattern like the first mode, or uniform), with plastic hinges at the ends of members that have an I shape. A hinge yields at the plastic moment, which falls as the axial force grows (worked out from the drawn shape, fillets ignored); hardening is optional, P-delta is optional, and a gravity combination can be applied first. It gives the capacity curve (base shear against roof displacement), the first hinge, and the state and plastic rotation of each hinge. {{ui:Run the nonlinear time history}} runs the same hinges under the Time history block's record on small models. Hinges form at member ends only (put a node where one should form inside a span); a member released at both ends gets none, and yielding and buckling of braces are not modeled; slabs and walls stay elastic; no acceptance criteria are given. Not a code check; your engineer reviews the results. The settings are saved with the model, and the report carries the tables.
 
 Not built yet: buckling analysis, a missing-mass correction for the response spectrum, record scaling, acceptance criteria for hinges (dynamic response is there, above), area and wind loads made for you (earthquake forces on floors are in [Check concrete members and make seismic loads](topic:concrete-and-seismic)), member offsets, tension-only braces. See [Not built yet](topic:not-built-yet).

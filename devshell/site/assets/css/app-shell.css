@@ -82,6 +82,9 @@ body.app-shell > main { flex: 1 1 auto; min-height: 0; }
   .app-bar-area { flex: 0 0 auto; }
   .app-bar > .app-bar-btn, .app-bar > .app-bar-fs, .app-bar-more > summary { min-width: 2.75rem; min-height: 2.75rem; justify-content: center; padding: .2rem .45rem; }
   .app-bar-more { display: block; }
+  body.shell-bar-next > .app-bar > :is(.app-bar-btn, .app-bar-fs) { display: none !important; }   /* phone hamburger: listed in the menu (app-bar.inc mirror()) */
+  body.shell-bar-next .app-bar-more > summary .app-bar-more-dots { display: none; }
+  body.shell-bar-next .app-bar-more > summary .app-bar-more-burger { display: inline-block; font-size: 1.35rem; }
   .app-bar-more > summary {
     display: inline-flex; align-items: center; list-style: none; cursor: pointer;
     color: var(--ink); border: var(--pen-1) solid var(--ink); border-radius: var(--radius);
@@ -117,9 +120,14 @@ body.app-shell > main { flex: 1 1 auto; min-height: 0; }
 
 /* ---- 0.6 DF.28: Interface size (app-settings.js s.ui; only builds with the 0.6 layout tools set the class). The root font
    size of tokens.css × the size, so every rem of the bars, toolbars, panels and dialogs scales; the drawing keeps its own zoom. ---- */
-html.shell-ui-sized { font-size: calc(clamp(100%, 0.75rem + 0.2083vw, 125%) * var(--shell-ui, 1)); }
+/* --cc-vw: the screen's width, not the window's; 1.25vw: never more than the window can hold (tokens.css). The interface-size setting is
+   held the same way: an interface set to 120 % on a wide screen made a 1280 px window 19 px and 67rem (the owner, 2026-12-09: "not
+   really"). The setting takes full effect where the window can carry it; a setting under 100 % is never held; never under 16 px for it. */
+html.shell-ui-sized { font-size: min(calc(clamp(100%, min(0.75rem + 0.2083 * var(--cc-vw, 1vw), 1.25vw), 125%) * var(--shell-ui, 1)), max(100%, 1.25vw)); }
 /* Bigger bars must overflow, not wrap, so app-phone.js's measure switches the app bar to its narrow "More" layout. */
 html.shell-ui-sized .app-bar-links a { white-space: nowrap; }
+/* MW.1211: a native check box and radio button are 13 px whatever the root size is; they take the interface size too (measured by tools/shell-test/browser-ui-auto.mjs). */
+html.shell-ui-sized :is(input[type="checkbox"], input[type="radio"]) { width: calc(13px * var(--shell-ui, 1)); height: calc(13px * var(--shell-ui, 1)); }
 
 /* ---- Screen modes (assets/js/app-shell.js): normal → full screen → full screen with the bars hidden ---- */
 .app-bar-fs {
@@ -303,18 +311,12 @@ body.shell-resizing, body.shell-resizing * { cursor: col-resize !important; user
   width: min(32rem, calc(100vw - 2rem));
   max-height: calc(100dvh - 2.5rem);
   padding: 0;
-  color: var(--ink);
-  background: var(--sheet-2);
-  border: var(--pen-2) solid var(--ink);
-  border-radius: var(--radius);
 }
-.shell-settings::backdrop { background: color-mix(in srgb, var(--ink) 35%, transparent); }
 .shell-dlg { display: flex; flex-direction: column; max-height: calc(100dvh - 2.5rem); margin: 0; }
-.shell-dlg-head, .shell-dlg-foot { display: flex; align-items: center; gap: .75rem; padding: .65rem 1rem; }
-.shell-dlg-head { justify-content: space-between; border-bottom: var(--pen-1) solid var(--line); }
-.shell-dlg-head h2 { margin: 0; font-size: var(--fs-md); font-weight: 700; font-stretch: 112%; }
-.shell-dlg-foot { justify-content: space-between; flex-wrap: wrap; border-top: var(--pen-1) solid var(--line); }
-.shell-dlg-body { padding: .9rem 1rem; overflow: auto; min-height: 0; display: grid; gap: 1rem; font-size: var(--fs-sm); }
+.shell-dlg-head { justify-content: space-between; }
+.shell-dlg-head h2 { margin: 0; }
+.shell-dlg-foot { justify-content: space-between; }
+.shell-dlg-body { overflow: auto; min-height: 0; display: grid; gap: 1rem; font-size: var(--fs-sm); }
 .shell-tabs { display: flex; gap: .25rem; padding: .5rem 1rem 0; border-bottom: var(--pen-1) solid var(--line); }
 .shell-tabs[hidden] { display: none; }
 .shell-tabs [role="tab"] { margin-bottom: -1px; padding: .4rem .8rem; font: inherit; font-size: var(--fs-sm); font-weight: 600; color: var(--ink-2); background: transparent; border: var(--pen-1) solid transparent; border-bottom: 0; border-radius: var(--radius) var(--radius) 0 0; cursor: pointer; }
@@ -354,8 +356,8 @@ body.shell-resizing, body.shell-resizing * { cursor: col-resize !important; user
 .shell-version code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .shell-ver-more summary { display: flex; align-items: center; gap: .3rem; list-style: none; cursor: pointer; color: var(--action, var(--ink-2)); white-space: nowrap; }
 .shell-ver-more summary::-webkit-details-marker { display: none; }
-.shell-ver-more summary .bi { font-size: .7em; transition: transform .15s; }
-.shell-ver-more[open] summary .bi { transform: rotate(180deg); }   /* the one flip-line: closed = up, open = down (owner UI rule) */
+.shell-ver-more summary .bi { font-size: .7em; transition: transform .15s; transform: rotate(var(--af-caret-closed)); }   /* the one caret pair (tokens.css): right while closed, down while open */
+.shell-ver-more[open] summary .bi { transform: rotate(var(--af-caret-open)); }
 .shell-ver-pop { position: absolute; right: 0; top: 100%; z-index: 20; display: grid; gap: .45rem; min-width: 12rem; max-width: min(26rem, calc(100vw - 3rem)); padding: .55rem .75rem; background: var(--sheet-2); border: var(--pen-1) solid var(--line); border-radius: var(--radius); box-shadow: var(--sc-shadow, 0 .4rem 1.2rem color-mix(in srgb, var(--ink) 18%, transparent)); }
 .shell-ver-pop code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .shell-version-list { display: flex; flex-wrap: wrap; gap: .25rem .9rem; margin: 0; padding: 0; list-style: none; }
@@ -371,13 +373,12 @@ body.shell-resizing, body.shell-resizing * { cursor: col-resize !important; user
 .shell-settings.shell-settings-wide { width: min(46rem, calc(100vw - 2rem)); }
 .shell-settings-wide .shell-dlg-body { font-size: .8125rem; }
 .shell-settings-wide .shell-set legend { font-size: var(--fs-sm); font-weight: 700; font-stretch: 112%; text-transform: none; letter-spacing: 0; color: var(--ink); margin-bottom: .25rem; }   /* same as a panel title (.cc-h) */
-.shell-settings-wide .shell-dlg-body .select-cc { min-height: 2rem; padding: .25rem 2rem .25rem .6rem; font-size: .8125rem; background-position: calc(100% - 1rem) 50%, calc(100% - .625rem) 50%; }
+.shell-settings-wide .shell-dlg-body .select-cc { min-height: 2rem; padding: .25rem 2rem .25rem .6rem; font-size: .8125rem; }
 .shell-settings-wide .shell-pane { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1.5rem; align-items: start; }
 .shell-settings-wide .shell-pane > :not(fieldset), .shell-settings-wide .shell-pane > .shell-set-wide { grid-column: 1 / -1; }
 .shell-settings-wide .shell-seg { gap: .25rem; }
 .shell-settings-wide .shell-seg label { gap: .3rem; padding: .3rem .4rem; line-height: 1.2; }
 .shell-settings-wide .shell-row { grid-template-columns: minmax(0, 1fr); gap: .25rem; }   /* label over its control */
-.shell-settings-wide .shell-dlg-body .btn-sm-cc { min-height: 2rem; padding: .3rem .65rem; font-size: .8125rem; }
 .shell-settings-wide .shell-btns { display: flex; flex-wrap: wrap; gap: .4rem; }
 @media (max-width: 45rem) {
   .shell-settings-wide .shell-pane { grid-template-columns: minmax(0, 1fr); }
@@ -440,8 +441,7 @@ body.shell-tb-nogroups:not(.shell-arranging) .shell-tb > [role="group"] > [class
 .shell-env { display: grid; gap: .5rem; }
 .shell-env-row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 .shell-env-row .select-cc { flex: 1 1 12rem; min-width: 0; width: auto; }
-.shell-env-name { flex: 1 1 12rem; min-width: 0; padding: .3rem .5rem; font: inherit; color: var(--ink); background: var(--sheet); border: var(--pen-1) solid var(--line); border-radius: var(--radius); }
-.shell-env-name::placeholder { color: var(--placeholder); }
+.shell-env-name { flex: 1 1 12rem; min-width: 0; }
 .shell-set[hidden], .shell-check[hidden] { display: none; }
 
 /* Arrange the toolbar: every tool and group name is a drag handle; clicks do nothing. */
@@ -524,15 +524,15 @@ body.app-shell > main > aside.shell-pinned {
   position: absolute; z-index: 44; grid-area: auto; box-sizing: border-box; overflow: auto;
   background: var(--sheet-2); border: var(--pen-2) solid var(--ink); visibility: hidden;
 }
-body.app-shell > main > aside.shell-pinned[data-shell-dock="left"] { left: 0; transform: translateX(-100%); }
-body.app-shell > main > aside.shell-pinned[data-shell-dock="right"] { right: 0; transform: translateX(100%); }
+body.app-shell > main > aside.shell-pinned[data-shell-dock="left"] { left: var(--shell-tab-gap, 0); transform: translateX(calc(-100% - var(--shell-tab-gap, 0px))); }
+body.app-shell > main > aside.shell-pinned[data-shell-dock="right"] { right: var(--shell-tab-gap, 0); transform: translateX(calc(100% + var(--shell-tab-gap, 0px))); }
 body.app-shell > main > aside.shell-pinned[data-shell-dock="bottom"] { transform: translateY(100%); }
 body.app-shell > main > aside.shell-pinned.is-open { visibility: visible; transform: none; }
 @media (prefers-reduced-motion: no-preference) {
   body.app-shell > main > aside.shell-pinned { transition: transform .16s ease-out, visibility 0s linear .16s; }
   body.app-shell > main > aside.shell-pinned.is-open { transition: transform .16s ease-out, visibility 0s; }
 }
-.shell-pintabs { position: absolute; z-index: 43; display: flex; gap: .15rem; }
+.shell-pintabs { position: absolute; z-index: 43; display: flex; gap: .15rem; touch-action: none; }   /* dragged along their edge (app-panels.js tabDrag) */
 .shell-pintabs[hidden] { display: none; }
 .shell-pintabs[data-shell-dock="left"] { left: 0; flex-direction: column; }
 .shell-pintabs[data-shell-dock="right"] { right: 0; flex-direction: column; }
@@ -570,6 +570,8 @@ body.shell-panel-dragging, body.shell-panel-dragging * { cursor: grabbing !impor
 .shell-panel-menu button { display: flex; align-items: center; gap: .5rem; width: 100%; padding: .35rem .75rem; font: inherit; text-align: left; color: var(--ink); background: transparent; border: 0; border-left: var(--pen-3) solid transparent; }
 .shell-panel-menu button:hover, .shell-panel-menu button:focus { background: var(--sheet); border-left-color: var(--layer); outline: none; }
 .shell-panel-menu .bi { color: var(--layer); }
+.shell-panel-menu .shell-panel-menu-trail { margin-inline-start: auto; padding-inline-start: .75rem; }   /* the chosen row's check sits at the right edge; the left icon says what the row is */
+.shell-panel-menu .shell-panel-menu-sep { height: 0; margin: .25rem .5rem; padding: 0; border-top: var(--pen-1, 1px) solid var(--rule, var(--ink)); opacity: .45; list-style: none; }
 
 /* 0.7 PANEL-COMPACT item 3: panels grouped as tabs in one frame. The tab strip replaces the name in the showing panel's bar. */
 body.app-shell > main > aside.shell-tab-off { display: none !important; }
@@ -681,7 +683,7 @@ body.shell-pw { height: 100vh; height: 100dvh; display: flex; flex-direction: co
 .shell-pw-title .bi { color: var(--layer); }
 /* Owner 2026-11-22 ("the buttons should be small"): the panels window's header buttons are compact, on the title's row */
 .shell-pw-bar { gap: .4rem; padding: .3rem .6rem; }
-.shell-pw-bar :is(.btn-plot, .btn-line) { min-height: 0; padding: .25rem .6rem; gap: .3rem; font-size: var(--fs-xs, .8rem); font-weight: 600; font-stretch: 100%; border-width: var(--pen-1); white-space: nowrap; }
+.shell-pw-bar :is(.btn-plot, .btn-line) { gap: .3rem; font-weight: 600; font-stretch: 100%; white-space: nowrap; }   /* its size: the compact button, site.css */
 .shell-pw-orphan { display: none; margin: 0; padding: .5rem .75rem; font-size: var(--fs-sm); color: var(--sheet); background: var(--layer-red); }
 body.shell-pw-lost .shell-pw-orphan { display: block; }
 body.shell-pw > main.shell-pw-main {
@@ -710,6 +712,12 @@ body.shell-pw.shell-zoomed > main > aside { zoom: var(--shell-panel-zoom, 1); }
 
 /* Recover your work? (assets/js/app-autosave.js, 0.4 item 1.1) — the Settings dialog's frame, one row per copy. */
 .shell-recover { width: min(36rem, calc(100vw - 2rem)); }
+/* The list is a card at the corner that does not block the page, in every app (the owner, 2026-12-08). A plain panel, not a <dialog>: the apps
+   hold their keys back while a dialog is open. Above the app's own bars and panels, below menus and anything modal. Its text is a dialog's
+   size (the dialog rules below reach only dialog[open]); its buttons are the compact button (btn-xs-cc, site.css). */
+.shell-recover-float { position: fixed; inset: auto 1rem 1rem auto; margin: 0; z-index: 1035; max-height: calc(100vh - 2rem); overflow: auto; box-shadow: var(--card-shadow, 0 .5rem 2rem rgb(0 0 0 / .3)); font-size: .75rem; line-height: 1.4; }
+.shell-recover-float .shell-dlg-head h2 { font-size: .875rem; line-height: 1.3; }
+.shell-recover-float .shell-dlg-body { font-size: .75rem; }
 .shell-recover-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; border-top: var(--pen-1) solid var(--line); }
 .shell-recover-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .35rem 1rem; padding: .6rem 0; border-bottom: var(--pen-1) solid var(--line); }
 .shell-recover-what { display: grid; gap: .1rem; min-width: 0; }
@@ -749,6 +757,11 @@ html.cc-touch .shell-unit-star { min-width: 2.75rem; }
 
 /* Recent files on an app's start screen ([data-recent-files], assets/js/host.js mountRecent; 0.4 item 1.4). */
 .shell-recent { display: grid; gap: .5rem; width: min(32rem, 100%); text-align: start; }
+/* Owner 2026-11-28: a start card that lets the mouse through to the drawing (ModelCraft .mc-hint, PartCraft .pc-hint: pointer-events none) left the list
+   unclickable, with the drawing's crosshair hiding the pointer over it; and the heading sat on the buttons above it. The list always takes the mouse and
+   keeps a gap from what comes before it, in every app. */
+.shell-recent:not(:first-child) { margin-top: 1rem; }
+[data-recent-files].shell-recent { pointer-events: auto; cursor: default; }
 .shell-recent[hidden] { display: none; }
 .shell-recent-h { margin: 0; font-size: var(--fs-base); font-weight: 700; color: var(--ink); }
 .shell-recent-list { list-style: none; margin: 0; padding: 0; border-top: var(--pen-1) solid var(--line); }
@@ -759,15 +772,54 @@ html.cc-touch .shell-unit-star { min-width: 2.75rem; }
 .shell-recent-name { grid-area: n; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .shell-recent-when { grid-area: w; font-size: var(--fs-sm); color: var(--ink-2); white-space: nowrap; }
 .shell-recent-where { grid-area: p; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--ink-2); }
+/* FX.646: the row being opened: a turning icon and "Opening…" until the app has finished reading the file */
+.shell-recent-open[aria-busy="true"] { cursor: progress; }
+.shell-recent-open[aria-busy="true"] .shell-recent-when { color: var(--action); font-weight: 600; }
+.shell-recent-spin { display: inline-block; animation: app-boot-spin .9s linear infinite; }
+/* "Opening" + three dots that light up one after another (opacity only: the text never moves) */
+.shell-dots > span { opacity: .2; animation: shell-dot 1.2s ease-in-out infinite; }
+.shell-dots > span:nth-child(2) { animation-delay: .2s; }
+.shell-dots > span:nth-child(3) { animation-delay: .4s; }
+@keyframes shell-dot { 0%, 60%, 100% { opacity: .2; } 30% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .shell-dots > span { animation: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .shell-recent-spin { animation-duration: 2.4s; } }
 .shell-recent-msg { grid-column: 1 / -1; margin: 0 0 .4rem; font-size: var(--fs-sm); color: var(--ink-2); }
 .shell-recent-msg:empty { display: none; }
+/* MW.670: the same list as tiles with a small picture of each file (host.js recentPicture); the switch sits on the heading's line */
+.shell-recent-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.shell-recent-views { display: inline-flex; gap: .25rem; }
+.shell-recent-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(8.5rem, 100%), 1fr)); gap: .5rem; padding-top: .5rem; border-top: var(--pen-1) solid var(--line); }
+.shell-recent-tiles .shell-recent-row { position: relative; margin: 0; grid-template-columns: minmax(0, 1fr); align-content: start; border: var(--pen-1) solid var(--line); }
+.shell-recent-tiles .shell-recent-open { grid-template-columns: minmax(0, 1fr); grid-template-areas: "t" "n" "w" "p"; padding: .25rem .25rem .45rem; }
+.shell-recent-thumb { grid-area: t; display: block; aspect-ratio: 4 / 3; overflow: hidden; background: var(--sheet-2); margin-bottom: .25rem; }
+.shell-recent-thumb img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.shell-recent-tiles .shell-recent-open .bi { grid-area: t; place-self: center; font-size: 1.75rem; }
+.shell-recent-tiles .shell-recent-thumb:has(img) ~ .bi:not(.shell-recent-spin) { display: none; }
+.shell-recent-tiles .shell-recent-open[aria-busy="true"] .bi { position: relative; z-index: 1; }
+.shell-recent-tiles .shell-recent-when, .shell-recent-tiles .shell-recent-where { grid-column: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.shell-recent-tiles .shell-recent-rm { position: absolute; inset-block-start: .25rem; inset-inline-end: .25rem; background: var(--sheet); }
+.shell-recent-tiles .shell-recent-msg { padding: 0 .25rem; }
+/* MW.670: the description line under a tile or row, the same height as the box that types it */
+.shell-recent-note, .shell-recent-note-input { grid-column: 1 / -1; width: 100%; min-width: 0; height: 1.75rem; margin: 0 0 .25rem; font: inherit; font-size: var(--fs-sm); text-align: start; }
+.shell-recent-note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 .25rem; color: var(--ink); background: transparent; border: 0; cursor: text; }
+.shell-recent-note-add { color: var(--ink-2); cursor: pointer; }
+.shell-recent-note:hover, .shell-recent-note:focus-visible { text-decoration: underline; }
+@media (pointer: coarse) { .shell-recent-note, .shell-recent-note-input { height: 2.5rem; } }
 .shell-recent-clear { justify-self: start; padding: 0; font: inherit; font-size: var(--fs-sm); color: var(--ink-2); background: none; border: 0; text-decoration: underline; cursor: pointer; }
 .shell-recent-clear:hover { color: var(--ink); }
+.shell-recent-foot { display: flex; flex-wrap: wrap; gap: .25rem 1rem; }   /* MW.1003: Save list beside Clear */
+.shell-recent-said:empty { display: none; }
+/* MW.1208: Open now and Last session before the recent list: the rows of the list, one block each */
+.shell-session { display: grid; gap: .5rem; }
+.shell-session + .shell-session, .shell-session + .shell-recent-head { margin-top: .5rem; }
+.shell-session .shell-recent-head .shell-recent-clear { margin-inline-start: auto; }
+.shell-session-go[aria-current="true"] .shell-recent-name { color: var(--action); }
+.shell-session .shell-recent-row { grid-template-columns: minmax(0, 1fr); }
 
 /* Add-ons' shared UI (assets/js/app-addons.js, 0.4 item A.6): a run of buttons in a toolbar without groups, and a
    section at the end of a side panel. */
 .shell-addon-run { display: inline-flex; align-items: center; gap: .25rem; padding-left: .5rem; margin-left: .25rem; border-left: var(--pen-1) solid var(--line); }
-.shell-addon-section { margin-top: .75rem; padding: .5rem 1rem 0; border-top: var(--pen-1) solid var(--line); }
+.shell-addon-section { margin-top: .75rem; padding: .5rem 1rem 0; border-top: var(--pen-1) solid var(--line); scroll-margin-top: 3rem; }   /* "Show panel" scrolls the section to the top: its heading must not land under the panel's sticky grip (FX.971) */
 .shell-addon-section-h { display: flex; align-items: center; gap: .25rem; margin: 0 0 .4rem; font-size: var(--fs-sm); font-weight: 700; color: var(--ink); }
 .shell-addon-section.is-collapsed .shell-addon-section-h { margin-bottom: .5rem; }
 .shell-addon-section-tog { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: .4rem; padding: .2rem 0; font: inherit; color: inherit; text-align: start; background: none; border: 0; cursor: pointer; }
@@ -797,15 +849,10 @@ html.cc-touch .shell-unit-star { min-width: 2.75rem; }
   max-height: min(34rem, calc(100dvh - 6rem));
   margin: 4.5rem auto auto;
   padding: 0;
-  color: var(--ink);
-  background: var(--sheet-2);
-  border: var(--pen-2) solid var(--ink);
-  border-radius: var(--radius);
   display: flex;
   flex-direction: column;
 }
 .shell-palette:not([open]) { display: none; }
-.shell-palette::backdrop { background: color-mix(in srgb, var(--ink) 25%, transparent); }
 .shell-palette-input { flex: 0 0 auto; width: 100%; padding: .7rem .9rem; font: inherit; font-size: var(--fs-md); color: var(--ink); background: var(--sheet); border: 0; border-bottom: var(--pen-1) solid var(--line); outline: none; }
 .shell-palette-input::placeholder { color: var(--placeholder, var(--ink-2)); }
 .shell-palette-list { flex: 1 1 auto; min-height: 0; overflow: auto; margin: 0; padding: .25rem 0; list-style: none; }
@@ -820,14 +867,25 @@ html.cc-touch .shell-unit-star { min-width: 2.75rem; }
 .shell-palette-foot { margin: 0; padding: 0 .9rem .45rem; font-size: .75rem; color: var(--ink-2); }
 .shell-set.shell-palette-flash { outline: var(--pen-2) solid var(--layer); outline-offset: .3rem; }
 @media (max-width: 30rem) { .shell-palette-opt { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "n k" "g g" "h h"; } }
+.shell-palette-opt { grid-template-columns: minmax(0, 1fr) auto auto auto; grid-template-areas: "n g k p" "h h h h" "m m m m"; }
+.shell-palette-matches { grid-area: m; }
+.shell-palette-pin { grid-area: p; padding: 0 .3rem; font: inherit; line-height: 1.2; color: var(--ink-2); background: none; border: 0; cursor: pointer; }
+.shell-palette-pin[aria-pressed="true"] { color: var(--layer); }
+.shell-palette { position: fixed; }
+.shell-palette-input { padding-right: 2.6rem; }
+.shell-palette-gear { position: absolute; top: .55rem; right: .6rem; padding: .1rem .4rem; font: inherit; color: var(--ink-2); background: none; border: 0; cursor: pointer; }
+.shell-palette-options { padding: .5rem .9rem; border-bottom: var(--pen-1) solid var(--line); font-size: var(--fs-sm); display: grid; gap: .35rem; }
+.shell-palette-options[hidden] { display: none; }
+.shell-palette-opt-row { display: grid; grid-template-columns: auto 1fr; gap: 0 .5rem; }
+.shell-palette-opt-row small { grid-column: 2; color: var(--ink-2); }
+.shell-palette-opt-head { margin: .25rem 0 0; font-weight: 600; }
+.shell-palette-own-list { margin: 0; padding-left: 1.1rem; }
+@media (max-width: 30rem) { .shell-palette-opt { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "n k p" "g g g" "h h h" "m m m"; } }
 
 /* ---- Settings › Assistants and the "assistant connected" button (assets/js/host.js; session agents, docs/AGENTS-SPEC.md §7) ---- */
 .shell-assist-groups { display: grid; gap: .35rem; padding-left: 1.4rem; }
 .shell-assist-groups .shell-check:has(input:disabled) { color: var(--ink-2); cursor: default; }
 .shell-assist-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
-.shell-assist-btn { padding: .25rem .6rem; font: inherit; font-size: var(--fs-sm); color: var(--ink); background: transparent; border: var(--pen-1) solid var(--ink); border-radius: var(--radius); }
-.shell-assist-btn:hover:not(:disabled) { background: var(--sheet-2); }
-.shell-assist-btn:disabled { opacity: .6; }
 .shell-assist-btn[hidden] { display: none; }
 .shell-assist-activity summary { cursor: pointer; font-weight: 600; }
 .shell-assist-log { list-style: none; margin: .4rem 0; padding: 0; max-height: 12rem; overflow: auto; font-size: var(--fs-sm); border-top: var(--pen-1) solid var(--line); }
@@ -837,8 +895,19 @@ html.cc-touch .shell-unit-star { min-width: 2.75rem; }
 .shell-assist-entry[data-outcome="refused"] .shell-assist-outcome,
 .shell-assist-entry[data-outcome="error"] .shell-assist-outcome { color: var(--layer-red); font-weight: 600; }
 .app-bar-assist { border-color: var(--layer-orange); }
-.app-bar-assist .bi { color: var(--layer-orange); }
+.app-bar-assist .app-bar-assist-mark { width: 1.15em; height: 1.15em; vertical-align: -0.2em; color: var(--layer-orange); }
 .app-bar-assist[hidden] { display: none; }
+/* AC.19: the light. A dot on the plug icon; the state is also in the title and the click menu (never colour alone). */
+.app-bar-assist { position: relative; padding-right: 15px; }
+.app-bar-assist-dot { position: absolute; top: 2px; right: 2px; width: 9px; height: 9px; border-radius: 50%; box-sizing: border-box; background: transparent; border: 1.5px solid var(--bs-secondary-color, #8a8f98); }
+/* Three answers (owner 2026-12-17): green = an assistant is connected; red = set up, not connected; grey outline = not set up. */
+.app-bar-assist[data-assist-state="connected"] .app-bar-assist-dot { border: 0; background: var(--layer-green, #2e9e5b); box-shadow: 0 0 0 1px var(--bs-body-bg, #fff); }
+.app-bar-assist:is([data-assist-state="listening"], [data-assist-state="waiting"], [data-assist-state="failed"]) .app-bar-assist-dot { border: 0; background: var(--layer-red, #d33b3b); box-shadow: 0 0 0 1px var(--bs-body-bg, #fff); }
+.app-bar-assist-copy[hidden] { display: none; }
+/* FX.1343: in a layout's own title bar the mark takes that bar's ink (its gray did not show on the dark bar) */
+.app-bar-assist.ws-shell-btn[data-assist-state] .app-bar-assist-mark { color: inherit; }
+.app-bar-assist[data-assist-state="off"] { border-color: transparent; }
+.app-bar-assist:is([data-assist-state="off"], [data-assist-state="listening"], [data-assist-state="waiting"]) .app-bar-assist-mark { color: var(--bs-secondary-color, #8a8f98); }
 
 /* ==== Phones and fold phones (assets/js/app-phone.js; 0.5 Track PH, session `phones`, owner 2026-10-15) ====
  * Every rule below hangs off a class only app-phone.js sets (html.cc-phone, cc-compact, cc-land, cc-tb-closed, cc-tb-bottom,
@@ -849,7 +918,8 @@ html.cc-touch .shell-unit-star { min-width: 2.75rem; }
 html.cc-phone { --shell-bar-h: 3rem; }
 html.cc-compact { --shell-bar-h: 2.75rem; }
 html.cc-phone, html.cc-phone body.app-shell { overflow: clip; }   /* clip: an app's scrollIntoView can't shift the page */
-html.cc-phone body.app-shell { height: var(--cc-vvh, 100dvh) !important; min-height: 0 !important; }
+html.cc-phone body.app-shell { height: var(--cc-vvh, 100dvh) !important; min-height: 0 !important; position: fixed; top: 0; left: 0; width: 100%; max-width: 100%; }   /* fixed: overflow:clip on the root still scrolls programmatically, which pushed the bar under the status bar */
+html.cc-phone .shell-phone-btn-menu { flex: 0 0 auto; min-width: 3.25rem; }
 html.cc-phone body.app-shell > main {
   display: flex !important; flex-direction: column !important; flex-wrap: nowrap !important;
   height: auto !important; min-height: 0 !important; overflow: clip !important;
@@ -1064,6 +1134,27 @@ html.cc-phone .app-bar > .app-bar-mark, :is(html.cc-phone, html.cc-bar-narrow) .
 :is(html.cc-phone, html.cc-bar-narrow) .app-bar-more .space-toggle + .app-bar-more-item { border-top: var(--pen-1) solid var(--line); }
 /* The staff panel's tab (staff-panel.inc; staff and lab testers only) would sit on the bar's first button: above the bar. */
 html.cc-phone .sp-tab { bottom: 3.35rem !important; left: .35rem !important; padding: .2rem .45rem !important; font-size: .75rem !important; opacity: .8; }
+/* Phone hamburger (owner 2026-11-28, phone screenshot: six boxed buttons drawn over "CadCraft", the staff tab over Esc).
+   The bar keeps the app name and one menu button; every bar button is listed in the menu instead (app-bar.inc mirror()),
+   and the staff tab lives there too while its panel is closed. Behind body.shell-bar-next (lab + release ≥ 0.10.1), so older
+   published /use builds keep the bar they shipped with. */
+.app-bar-more-burger { display: none; }
+html.cc-phone body.shell-bar-next > .app-bar > :is(.app-bar-btn, .app-bar-fs) { display: none !important; }
+html.cc-phone body.shell-bar-next .app-bar-more > summary .app-bar-more-dots { display: none; }
+html.cc-phone body.shell-bar-next .app-bar-more > summary .app-bar-more-burger { display: inline-block; font-size: 1.35rem; }
+html.cc-phone body.shell-bar-next .app-bar-more > summary { border-color: var(--line); }
+html.cc-phone body.shell-bar-next .app-bar-more-item[aria-pressed="true"] { border-left-color: var(--layer); }
+html.cc-phone body.shell-bar-next .sp:not([open]) > .sp-tab { display: none !important; }
+/* The phone's bottom bar: a long panel name ("Layers and drawing") wraps to two short lines instead of ending in "…". */
+/* The status row (Grid, Ortho, Snap…, coordinates) folds behind the bottom bar's Status button (app-phone.js statusRow; cc-st-closed). */
+html.cc-phone.cc-st-closed body.shell-bar-next > main > .shell-phone-status { display: none !important; }
+.shell-phone-btn-st[aria-pressed="true"] { box-shadow: inset 0 -3px 0 var(--layer); }
+/* First visit on a phone: the tour and the start card covered each other and most of the drawing. While the tour runs
+   (CadCraft tour.js sets html.cc-tour-on) the card steps aside: the tour walks through the same first commands. */
+html.cc-phone.cc-tour-on body.shell-bar-next [data-hint] { display: none !important; }
+html.cc-phone body.shell-bar-next .shell-phone-btn { padding-inline: .2rem; }
+html.cc-phone body.shell-bar-next .shell-phone-btn .bi { line-height: 1; }   /* icon + two lines fit the 2.75rem bar */
+html.cc-phone body.shell-bar-next .shell-phone-btn-label { white-space: normal; text-align: center; line-height: 1.05; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 /* The status line's own toggles stay one short row on a compact screen. */
 html.cc-compact .shell-phone-status :is(button, select, summary) { min-height: 2.25rem !important; padding-block: .1rem !important; font-size: .75rem; }
 
@@ -1116,8 +1207,7 @@ dialog.shell-dw-dialog:not([open]) { display: none; }
 .shell-ws-pick { position: relative; }   /* FX.83: the layout drop-down; without JS the list simply shows */
 .shell-ws-trigger { display: none; }
 .shell-ws-pick.is-js .shell-ws-trigger { display: flex; align-items: flex-start; gap: .5rem; width: 100%; text-align: left; padding: .4rem .6rem; cursor: pointer;
-  color: var(--ink); background: var(--sheet); border: var(--pen-2) solid var(--ink); border-radius: var(--radius); }
-.shell-ws-trigger:focus-visible { outline: var(--pen-3) solid var(--action); outline-offset: 2px; }
+  }
 .shell-ws-trigger > i.bi-caret-down-fill { margin-left: auto; align-self: stretch; display: flex; align-items: center; flex: 0 0 auto; padding-left: .6rem; border-left: var(--pen-1, 1px) solid var(--ink); color: var(--action); font-size: 1.1rem; }   /* solid caret, always pointing down: the select cue */
 .shell-ws-trigger:hover > i.bi-caret-down-fill { color: var(--ink); }
 .shell-ws-cur { display: flex; align-items: flex-start; gap: .5rem; min-width: 0; }
@@ -1154,6 +1244,44 @@ html[data-cc-ws-boot][data-cc-ws-paint=pro] body>.app-bar .app-bar-name{font-siz
 html[data-cc-ws-boot][data-cc-ws-paint=pro] body>.app-bar :is(.app-bar-area,.app-bar-older,.app-bar-btn,.space-toggle){display:none}
 html[data-cc-ws-boot][data-cc-ws-paint=pro] body>.app-bar .app-bar-boot{--ink-2:var(--pro-title-muted);--action:var(--pro-title-ink)}
 html[data-cc-ws-boot][data-cc-ws-paint=pro] body>.app-bar::after{background:var(--pro-bar);border-bottom-color:var(--pro-line)}
+/* Owner 2026-11-28: the PRO-cad1 frame (core/components/app-prepaint.inc), shown under the bar while the layout's own code is still loading and gone the moment the
+   engine drops data-cc-ws-boot. Sizes are the mounted layout's. Stages while the start-up splash runs (html[data-cc-splash-p], app-boot.js, from the real file count):
+   0 = nothing yet, 1 = the title bar (from 20%), 2 = this frame too (from 40%); no splash = all of it at once. */
+.ws-prepaint{display:none}
+html[data-cc-ws-boot=pro-cad1][data-cc-ws-paint=pro]{--pro-band:#F4F6F8;--pro-panel:#FFFFFF}
+html[data-cc-ws-boot=pro-cad1][data-cc-ws-paint=pro][data-space=model]{--pro-band:#2A323C;--pro-panel:#1E242C}
+@media (prefers-color-scheme: dark){html[data-cc-ws-boot=pro-cad1][data-cc-ws-paint=pro]:not([data-space=paper]){--pro-band:#2A323C;--pro-panel:#1E242C}}
+html[data-cc-ws-boot=pro-cad1][data-cc-ws-paint=pro] .ws-prepaint{display:grid;position:fixed;inset:2rem 0 0 0;z-index:5;pointer-events:none;background:var(--pro-bar);
+  grid-template-columns:15.5rem minmax(0,1fr) 17.5rem;grid-template-rows:1.75rem 5.5625rem 1.75rem minmax(0,1fr) var(--pp-cmd,0rem) 1.5rem;
+  grid-template-areas:"tabs tabs tabs" "ribbon ribbon ribbon" "options options options" "left view right" "cmd cmd cmd" "status status status"}
+html[data-cc-ws-boot=pro-cad1][data-cc-ws-paint=pro] body>.app-bar::after{display:none}
+.ws-prepaint>span{display:block;min-width:0;min-height:0;box-sizing:border-box}
+.ws-prepaint .pp-tabs{grid-area:tabs;background:var(--pro-bar);border-bottom:1px solid var(--pro-line)}
+.ws-prepaint .pp-ribbon{grid-area:ribbon;background:var(--pro-band);border-bottom:1px solid var(--pro-line)}
+.ws-prepaint .pp-options{grid-area:options;background:var(--pro-band);border-bottom:1px solid var(--pro-line)}
+.ws-prepaint .pp-left{grid-area:left;background:var(--pro-panel);border-right:1px solid var(--pro-line)}
+.ws-prepaint .pp-right{grid-area:right;background:var(--pro-panel);border-left:1px solid var(--pro-line)}
+.ws-prepaint :is(.pp-left,.pp-right,.pp-view)>i{display:block;height:1.75rem;background:var(--pro-bar);border-bottom:1px solid var(--pro-line)}
+.ws-prepaint .pp-view{grid-area:view;background-color:var(--sheet)}
+.ws-prepaint .pp-cmd{grid-area:cmd;background:var(--pro-panel);border-top:1px solid var(--pro-line)}
+.ws-prepaint .pp-status{grid-area:status;background:var(--pro-bar);border-top:1px solid var(--pro-line)}
+/* The frame of ANY layout, from what the last start measured (app-prepaint.inc's script; app-boot.js recordFrame): boxes placed where the regions really were. */
+html[data-cc-ws-boot] .ws-prepaint.is-replay{display:block;position:fixed;left:0;right:0;bottom:0;z-index:5;pointer-events:none;overflow:hidden}
+html:not([data-cc-ws-boot]) .ws-prepaint{display:none!important}
+html[data-cc-ws-boot][data-cc-frame] body>.app-bar::after{display:none}
+.ws-prepaint .pp-box{position:absolute;display:block;box-sizing:border-box}
+/* Owner 2026-11-28 ("some apps now paint a grid on the canvas during app startup when the app doesn't use it.. like Partcraft" → "use that for universal .. but make
+   the paint case through more app specific designs"): one frame for every app, and the drawing area painted as that app's empty view looks (app-prepaint.inc data-pp-view):
+   grid = a square grid (CadCraft, BimCraft) · axes = the three axis lines from the origin (ModelCraft) · planes = the three origin planes (PartCraft) · plain = nothing
+   but the view's own colour (the others; the replayed frame carries each app's real colour). .pp-grid is the replayed frame's drawing area. */
+.ws-prepaint[data-pp-view=grid] .pp-view,.ws-prepaint[data-pp-view=grid] .pp-grid{background-image:linear-gradient(var(--grid,rgba(128,140,155,.18)) 1px,transparent 1px),linear-gradient(90deg,var(--grid,rgba(128,140,155,.18)) 1px,transparent 1px);background-size:1.5rem 1.5rem}
+.ws-prepaint[data-pp-view=grid] .pp-view{background-position:0 1.75rem}
+.ws-prepaint[data-pp-view=axes] :is(.pp-view,.pp-grid){background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='240' viewBox='0 0 600 240' fill='none' stroke-width='1.25'%3E%3Cpath d='M300 150 L20 50' stroke='%23d9534f' stroke-opacity='.7' stroke-dasharray='8 6'/%3E%3Cpath d='M300 150 L580 10' stroke='%233f9a4f' stroke-opacity='.8'/%3E%3Cpath d='M300 150 L300 236' stroke='%235b7fd8' stroke-opacity='.75' stroke-dasharray='8 6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:center 60%}
+.ws-prepaint[data-pp-view=planes] :is(.pp-view,.pp-grid){background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='240' viewBox='0 0 260 240' fill='%235b6fe0' fill-opacity='.10' stroke='%235b6fe0' stroke-opacity='.5' stroke-width='1'%3E%3Cpath d='M62,159 L198,237 L198,81 L62,3Z'/%3E%3Cpath d='M198,159 L62,237 L62,81 L198,3Z'/%3E%3Cpath d='M130,42 L265,120 L130,198 L-5,120Z'/%3E%3Cpath d='M130 120 l17 10 M130 120 v-20 M130 120 l-17 10' fill='none' stroke-opacity='.9'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:center}
+/* The same steps in the classic layout, whose real page is in the document from the start: it shows from the second step, as a frame would. */
+html:is([data-cc-splash-p="0"],[data-cc-splash-p="1"]):not([data-cc-ws-boot]) #main{visibility:hidden}
+html[data-cc-splash-p="0"][data-cc-splash-p][data-cc-splash-p] body>.app-bar{visibility:hidden;animation:cc-ws-boot 0s 8s forwards}   /* shows by itself after 8 s if the start script never moves the stage */
+html:is([data-cc-splash-p="0"],[data-cc-splash-p="1"]) .ws-prepaint{visibility:hidden}
 /* 0.7 WS.17: layouts from add-ons and imported files, after the built-ins; an imported one has a remove button at the end */
 .shell-ws-extra { margin-top: .5rem; }
 .shell-ws-opt > .shell-ws-remove { margin-left: auto; padding: 0 .25rem; color: var(--ink-2); }
@@ -1161,7 +1289,9 @@ html[data-cc-ws-boot][data-cc-ws-paint=pro] body>.app-bar::after{background:var(
 
 /* ?embed=1 (lab): the app inside a frame of SuperCad Studio, which has its own bar */
 body.app-embedded > .app-bar { display: none; }
-body.app-embedded .staff-panel, body.app-embedded [data-staff-panel] { display: none; }
+body.app-embedded .staff-panel, body.app-embedded [data-staff-panel], body.app-embedded #staff-panel { display: none; }   /* #staff-panel (details.sp): the real id; the first two never matched it (2026-12-06, a second "Staff" tab inside SuperCad's 3D model view) */
+/* the host window offers the tour once; a frame never pops up its own "New to <app>?" offer or tour step (2026-12-06) */
+body.app-embedded .tour-toast, body.app-embedded .nh-offer { display: none !important; }
 
 /* ---------------------------------------------------------------------------------------------------------------------
    Toolbar rows (0.8 CP.1(d), session shell-08): Settings › General › Toolbar rows. body[data-shell-tb-rows] is "2" or "1" (Wrap = no
@@ -1178,6 +1308,9 @@ html:not(.cc-phone):not(.cc-touch) body[data-shell-tb-rows="2"]:not(:has(.cc[dat
   display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, auto); grid-auto-columns: max-content;
   align-items: start; overflow-x: auto; scrollbar-width: thin; min-width: 0; max-width: 100%;
 }
+/* FX.680: a menu-style ribbon (app-input.css .cc-inbar-ribbon) opens its tab panels as absolutely placed boxes inside the bar: a scrolling bar clipped them
+   (ModelCraft with the ribbon pinned shut on 1 or 2 rows, or Automatic folding to one) and the left panel showed through */
+html:not(.cc-phone):not(.cc-touch) body[data-shell-tb-rows]:not(:has(.cc[data-toolbar-rows])) .shell-tb:has(> .cc-inbar-ribbon) { overflow: visible; }
 
 /* ---- 0.8 Track ID: Settings › Global › Input devices (assets/js/app-devices-ui.js; one card per device) ---- */
 .shell-dev { border: var(--pen-1) solid var(--line); border-radius: var(--radius); margin: .4rem 0; }
@@ -1222,6 +1355,15 @@ html:not(.cc-phone):not(.cc-touch) body[data-shell-tb-rows="2"]:not(:has(.cc[dat
   font-family: bootstrap-icons; content: "\f282" / ""; font-size: .8em; opacity: .65; position: absolute; right: 0; top: 50%; transition: transform .12s; transform: translateY(-50%) rotate(var(--af-caret-closed));
 }
 :is(main details, .shell-fold):not([class*="menu"], [class*="more"], .cc-snapkinds, .sp)[open] > summary:not([class*="tool"], [class*="btn"], [class*="linkbtn"], [class*="tab"])::after { transform: translateY(-50%) rotate(var(--af-caret-open)); }
+/* A fold head with a chevron icon of its own (about twenty add-on panels put one in their summary, for hosts that draw no caret): here the
+   shell draws the caret, so the icon would be a second one (the owner's picture of the circuit add-on, 2026-12-09: "TWO >"). */
+:is(main details, .shell-fold):not([class*="menu"], [class*="more"], .cc-snapkinds, .sp) > summary:not([class*="tool"], [class*="btn"], [class*="linkbtn"], [class*="tab"]) > i[class*="bi-chevron"] { display: none; }
+/* Where the shell draws NO caret for a fold (an add-on's panel shown outside the page body: a panels window, a floating palette), the
+   add-on's own chevron is the caret: drawn as the same down-chevron and turned by the same two angles as a caret the shell draws, so a
+   fold reads the same wherever its panel is shown (the owner, 2026-12-09: "this rotates oddly - not like others"). */
+:is(.shell-pw, .shell-addon-section, .shell-addon-palette, .ws-dock-addon, .ws-dock-palette) details:not([class*="menu"], [class*="more"]) > summary:not([class*="tool"], [class*="btn"], [class*="linkbtn"], [class*="tab"]) > i[class*="bi-chevron"]::before { content: "\f282"; }
+:is(.shell-pw, .shell-addon-section, .shell-addon-palette, .ws-dock-addon, .ws-dock-palette) details:not([class*="menu"], [class*="more"]) > summary:not([class*="tool"], [class*="btn"], [class*="linkbtn"], [class*="tab"]) > i[class*="bi-chevron"] { font-size: .8em; opacity: .65; transition: transform .12s; transform: rotate(var(--af-caret-closed)) !important; }
+:is(.shell-pw, .shell-addon-section, .shell-addon-palette, .ws-dock-addon, .ws-dock-palette) details[open]:not([class*="menu"], [class*="more"]) > summary:not([class*="tool"], [class*="btn"], [class*="linkbtn"], [class*="tab"]) > i[class*="bi-chevron"] { transform: rotate(var(--af-caret-open)) !important; }
 :is(main details, .shell-fold):not([class*="menu"], [class*="more"], .cc-snapkinds, .sp) > summary:has(> :is(.af-lock, .bc-lock)):not([class*="tool"], [class*="btn"], [class*="linkbtn"], [class*="tab"]) { padding-right: 3.1rem; }
 :is(main details, .shell-fold):not([class*="menu"], [class*="more"], .cc-snapkinds, .sp) > summary > :is(.af-lock, .bc-lock) { position: absolute; right: 1.35rem; top: 50%; transform: translateY(-50%); margin: 0; }
 summary:has(> .af-lock):not(:is(main details > summary)) { display: block; position: relative; list-style: none; padding-right: 3.1rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -1242,18 +1384,20 @@ body.shell-lab .shell-x, body.shell-lab main :is(.mc-x, .bc-forget) { padding: 0
 body.shell-lab :is(.shell-x, main .mc-x, main .bc-forget) .bi, body.shell-lab :is(.shell-x, main .mc-x, main .bc-forget) .bi::before { display: block; line-height: 1; vertical-align: 0; }
 
 /* ---- About <app> (core/components/app-about.inc, assets/js/app-about.js): every app, every layout ---- */
-.about-dialog { width: min(34rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); overflow-y: auto; padding: 1rem 1.25rem 1.25rem; border: 1px solid var(--rule, #888); border-radius: var(--radius, 2px); background: var(--sheet, #fff); color: var(--ink, #111); }
-.about-dialog::backdrop { background: rgba(0, 0, 0, .45); }
-.about-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .75rem; }
+.about-dialog { width: min(34rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); overflow-y: auto; padding: 0; }
+/* window.ccConfirm (app-shell.js; owner 2026-11-28): a yes/no question in the app's own dialog, in place of the browser's confirm() box */
+.cc-confirm { width: min(26rem, calc(100vw - 2rem)); padding: 1.125rem 1.25rem 1rem; }
+.cc-confirm-text { margin: 0 0 1rem; font-size: .9375rem; line-height: 1.45; white-space: pre-line; }
+.cc-confirm-row { display: flex; justify-content: flex-end; gap: .5rem; }
+.about-brand h2 { margin: 0; }
 .about-brand { display: flex; align-items: center; gap: .6rem; min-width: 0; }
-.about-brand h2 { margin: 0; font-size: 1.125rem; }
 .about-mark { display: inline-flex; flex: 0 0 auto; } .about-mark > * { width: 1.75rem; height: 1.75rem; }
 .about-facts { display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1rem; margin: 0 0 1rem; font-size: .875rem; }
 .about-facts dt { color: var(--muted, #666); } .about-facts dd { margin: 0; overflow-wrap: anywhere; }
 .about-sub { margin: 1rem 0 .5rem; padding-top: .75rem; border-top: 1px solid var(--rule, #ccc); font-size: 1rem; }
 .about-form { display: flex; flex-direction: column; gap: .75rem; }
 .about-form label { display: flex; flex-direction: column; gap: .2rem; font-size: .8125rem; }
-.about-form input[type=text], .about-form input[type=email], .about-form textarea { width: 100%; font: inherit; padding: .4rem .5rem; }
+.about-form input[type=text], .about-form input[type=email], .about-form textarea { width: 100%; }
 .about-row { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
 @media (max-width: 30rem) { .about-row { grid-template-columns: 1fr; } }
 .about-shots { display: flex; flex-direction: column; gap: .4rem; padding: .625rem; border: 1px dashed var(--rule, #888); border-radius: var(--radius, 2px); }
@@ -1261,17 +1405,36 @@ body.shell-lab :is(.shell-x, main .mc-x, main .bc-forget) .bi, body.shell-lab :i
 .about-pick { display: inline-flex !important; flex-direction: row !important; align-items: center; gap: .4rem; align-self: flex-start; cursor: pointer; font-weight: 600; }
 .about-hint { color: var(--muted, #666); font-size: .75rem; margin: 0; }
 .about-thumbs { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0; padding: 0; list-style: none; }
-.about-thumbs li { position: relative; } .about-thumbs img { display: block; height: 4rem; max-width: 7rem; object-fit: cover; border: 1px solid var(--rule, #888); }
-.about-x { position: absolute; top: -.4rem; right: -.4rem; width: 1.25rem; height: 1.25rem; padding: 0; line-height: 1; border-radius: 50%; border: 1px solid var(--rule, #888); background: var(--sheet, #fff); cursor: pointer; }
+.about-thumbs li { display: flex; align-items: flex-start; gap: .15rem; } .about-thumbs img { display: block; height: 4rem; max-width: 7rem; object-fit: cover; border: 1px solid var(--rule, #888); }
 .about-status { margin: 0; font-size: .875rem; } .about-status[data-state="error"] { color: var(--danger, #b00020); }
+/* MW.1212 (lab builds): the kind of report (three choices in a row) and the activity log / open-file copy boxes (the assist box's look) */
+.about-kind { margin: 0; padding: 0; border: 0; display: flex; flex-wrap: wrap; gap: .25rem 1rem; align-items: center; min-width: 0; }
+.about-kind legend { float: left; padding: 0; margin: 0 .5rem 0 0; font-size: .8125rem; font-weight: 600; }
 /* BK.148: the report written from the window's history (app-about.inc data-about-assist) */
 .about-assist { margin: 0; padding: .5rem .625rem; border: var(--pen-1, 1px) solid var(--grid, #ccc); border-radius: .25rem; display: grid; gap: .375rem; min-width: 0; }
 .about-check { display: flex; gap: .5rem; align-items: flex-start; font-size: .8125rem; }
 .about-check input { margin-top: .2rem; flex: none; }
 .about-see { font-size: .75rem; } .about-see summary { cursor: pointer; }
 .about-see pre { margin: .25rem 0 0; padding: .375rem .5rem; max-height: 9rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--paper-2, rgba(127,127,127,.08)); font-size: .75rem; }
-.about-foot { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; font-size: .875rem; }
-.about-foot .btn-plot { font-size: .875rem; font-weight: 600; padding: .375rem .875rem; min-height: 0; line-height: 1.25; }
+.about-foot { margin: .25rem -1rem -.9rem; }   /* the buttons row runs edge to edge under the form (the body's padding is 1rem / .9rem) */
+/* ABT.2 (lab builds): the picture with a report, captured in About and drawn on (app-about-capture.js) */
+.about-dialog--wide { width: min(64rem, calc(100vw - 2rem)); }
+.about-cap { margin: 0; padding: .5rem .625rem .625rem; border: 1px dashed var(--rule, #888); border-radius: var(--radius, 2px); display: grid; gap: .4rem; min-width: 0; }
+.about-cap.over { background: var(--ws-soft, rgba(0, 0, 0, .06)); }
+.about-cap legend { padding: 0 .25rem; font-size: .8125rem; font-weight: 600; }
+.about-cap-sources { display: flex; flex-wrap: wrap; gap: .4rem; }
+.about-cap-choose { display: inline-flex !important; flex-direction: row !important; align-items: center; gap: .35rem; cursor: pointer; margin: 0; }
+.about-cap-editor { display: grid; gap: .4rem; min-width: 0; }
+.about-cap-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; }
+.about-cap-gap { flex: 1 1 auto; }
+.about-cap-colours { display: inline-flex; gap: .25rem; margin-left: .25rem; }
+.about-cap-swatch { width: 1.25rem; height: 1.25rem; padding: 0; border: 2px solid transparent; border-radius: 50%; cursor: pointer; box-shadow: 0 0 0 1px var(--rule, #888); }
+.about-cap-swatch[aria-pressed="true"] { border-color: var(--sheet, #fff); box-shadow: 0 0 0 2px var(--ink, #111); }
+.about-cap-stage { position: relative; max-height: min(60vh, 40rem); overflow: auto; border: 1px solid var(--rule, #888); background: repeating-conic-gradient(rgba(127, 127, 127, .12) 0 25%, transparent 0 50%) 0 0 / 1rem 1rem; }
+.about-cap-stage canvas { display: block; width: 100%; height: auto; cursor: crosshair; touch-action: none; }
+.about-cap-stage canvas[data-tool="text"] { cursor: text; }
+.about-cap-text { position: absolute; z-index: 2; min-width: 8rem; padding: .1rem .3rem; font: 600 1rem system-ui, sans-serif; background: rgba(255, 255, 255, .92); border: 1px solid var(--ink, #111); }
+@media (max-width: 40rem) { .about-cap-tool span { display: none; } }
 .help-about { padding: .25rem .75rem; font-size: .8125rem; }
 
 /* FX.84 (owner 2026-11-06): a titled frame groups related settings so a long pane reads as a few blocks, not one run of controls */
@@ -1341,6 +1504,16 @@ body.app-shell [class*="-tool-label"] { color: var(--layer, var(--action)); font
 .nh-dots li.on { background: var(--ink, #111); }
 .nh-dots li.past { opacity: .5; background: var(--ink, #111); }
 .nh-foot { display: flex; gap: .4rem; align-items: center; }
+/* choose your layout (app-newhere.js): four drawn screens, two across; currentColor, so they read on the plain card and on the colored toast */
+.nh-looks { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+.nh-look { display: flex; flex-direction: column; gap: .25rem; margin: 0; padding: .35rem; border: var(--pen-1, 1px) solid var(--rule, #888); cursor: pointer; }
+.nh-look:has(input:checked) { border: var(--pen-2, 2px) solid currentColor; padding: calc(.35rem - 1px); background: var(--sheet-2, #eee); }
+.nh-look svg { width: 100%; height: auto; border: 1px solid currentColor; }
+.nh-look-name { display: flex; gap: .3rem; align-items: center; font-size: .85rem; line-height: 1.2; }
+.nh-look .nh-s-bar { fill: currentColor; fill-opacity: .22; stroke: currentColor; stroke-width: .6; }
+.nh-look .nh-s-panel { fill: currentColor; fill-opacity: .12; stroke: currentColor; stroke-width: .6; }
+.nh-look .nh-s-tool { fill: currentColor; fill-opacity: .7; }
+.nh-look .nh-s-part { fill: none; stroke: currentColor; stroke-width: 1; stroke-linejoin: round; }
 .nh-grow { flex: 1; }
 .newhere-ring { position: fixed; inset: auto; margin: 0; padding: 0; background: transparent; border: 3px solid var(--ink, #111); border-radius: 4px; box-shadow: 0 0 0 3px var(--sheet, #fff), 0 0 0 6px var(--ink, #111); pointer-events: none; overflow: visible; }
 .newhere-ring:not(:popover-open) { display: none; }
@@ -1389,13 +1562,9 @@ html.sc-noshadow body.shell-lab dialog[open]:modal:not(.shell-dw-dialog) { box-s
 .tour-toast :is(.cc-tour-n, .nh-step, .mc-guide-step) { font-size: .85rem; }
 .tour-toast :is(.nh-body > *, .cc-tour-p, .nh-offer p, .mc-guide p) { margin-bottom: .4rem; }
 .tour-toast a { color: #fff; }
-.tour-toast :is(button, .nh-btn, .btn-line, .btn-plot, .mc-linkbtn, .cc-x, .help-icon) { color: #fff; border-color: rgba(255, 255, 255, .6); background: transparent; }
-.tour-toast :is(button, .nh-btn, .btn-line, .btn-plot, .mc-linkbtn, .cc-x, .help-icon):hover { border-color: #fff; background: rgba(255, 255, 255, .14); }
-.tour-toast :is(.nh-primary, .btn-plot), .tour-toast :is(.nh-primary, .btn-plot):hover { background: #fff; color: #17703A; border-color: #fff; }
-.tour-toast :is(.nh-quiet, .cc-x, .help-icon) { border-color: transparent; }
+/* The look of a button on this card (white on its color) and its size are in site.css: "A button on a colored card". */
 .tour-toast :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .tour-toast :is(.cc-tour-ok) { color: #fff; }
-.tour-toast :is(.nh-btn, .btn-line, .btn-plot, .btn-sm-cc, .mc-linkbtn) { min-height: 0; padding: .25rem .7rem; font-size: .9rem; line-height: 1.4; }
 .tour-toast :is(.cc-tour-foot, .nh-offer-bar, .nh-foot, .mc-actions) { gap: .35rem; }
 /* 2026-11-12 (owner): every tour toast's buttons sit right, the move-on button far right; headings extra bold */
 .tour-toast :is(.nh-offer-bar, .nh-foot, .cc-tour-foot, .mc-actions) { justify-content: flex-end; }
@@ -1419,3 +1588,188 @@ html.sc-noshadow body.shell-lab dialog[open]:modal:not(.shell-dw-dialog) { box-s
 [data-addons-account-set] .btn-link { min-height: 0; padding: 0; font-size: var(--fs-sm); border: 0; }
 [data-addons-account-set] li { padding: .2rem 0; }
 .shell-acc-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+
+/* 0.12: one button look in every add-on's panel section. Add-ons bring no stylesheet of their own for the shared classes; each had set its own inline
+   size (or none, or used a class the app never loads, so the browser's grey default showed: Electrical's symbols). Same size and weight for all of them. */
+.shell-addon-section :is(.btn-line, .btn-plot, .btn-sm-cc):not(.shell-x) { font-weight: 600; }   /* its size: the compact button, site.css */
+
+/* 0.12: one scrollbar in every app. scrollbar-width was set element by element (palettes, strips, tab rows), so a panel that was missed (Layers with an add-on's
+   section, docked panels, dialogs' bodies) showed the browser's thick dark bar beside the thin grey ones. :where() keeps this at zero specificity: a rule that sets
+   scrollbar-width: none (a tab strip) or its own colour (the Pro skin) still wins. */
+:where(body.app-shell, body.ws-on, .ws-ribbon-window, .ws-popout) :where(*) { scrollbar-width: thin; }
+/* Owner 2026-11-28, lab builds: an add-on section's grab handle sits LEFT of its name and stays away until the pointer has rested on the heading (.45s, the same wait
+   as a ribbon group's name strip); the name slides right to make room and slides back when the handle goes, so the handle takes no space while hidden. It shows at
+   once for the keyboard and while a section is being dragged, and always on a touch screen (no hover there). */
+body.shell-lab .shell-addon-section-grip { order: -1; }
+@media (hover: hover) {
+  body.shell-lab .shell-addon-section-grip { width: 0; min-width: 0; margin-inline-end: -.25rem; border-width: 0; opacity: 0; overflow: hidden; transition: width .16s ease, margin .16s ease, opacity .12s ease; }
+  body.shell-lab .shell-addon-section-h:hover .shell-addon-section-grip { width: 1.1rem; margin-inline-end: 0; opacity: 1; transition-delay: .45s; }
+  body.shell-lab .shell-addon-section-grip:focus-visible, body.shell-lab .shell-addon-sorting .shell-addon-section-grip { width: 1.1rem; margin-inline-end: 0; opacity: 1; transition: none; }
+}
+@media (prefers-reduced-motion: reduce) { body.shell-lab .shell-addon-section-grip { transition-duration: 0s; } }
+
+/* Busy card (FX.647, 2026-11-29; assets/js/app-busy.js = api.ui.busy for add-ons, and the apps' own long work): the look of
+   ModelCraft's 3D print check (FX.641). Fixed in the middle of the window, a third of the way down (over the drawing, below every app's toolbars), several stack. The ring and the moving stripe
+   are transform animations, run off the page's thread, so they keep moving while the page is busy. */
+.shell-busy-stack { position: fixed; z-index: 1090; top: max(9rem, 30vh); left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: .5rem;
+  width: min(30rem, calc(100vw - 2rem)); pointer-events: none; }
+.shell-busy { pointer-events: auto; display: flex; align-items: center; gap: .85rem; padding: .75rem .9rem; color: var(--ink); background: var(--sheet-2, var(--sheet));
+  border: var(--pen-2, 2px) solid var(--ink); border-radius: var(--radius, .25rem); box-shadow: 0 .4rem 1.2rem color-mix(in srgb, var(--ink) 22%, transparent); font-size: .875rem; }
+.shell-busy-spin { flex: none; width: 1.6rem; height: 1.6rem; border: .2rem solid color-mix(in srgb, var(--action) 25%, transparent); border-top-color: var(--action); border-radius: 50%; animation: shell-busy-spin-burst 9.5s linear infinite; }
+.shell-busy-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: .15rem; }
+.shell-busy-title { font-weight: 700; }
+.shell-busy-stage { color: var(--ink-2); overflow-wrap: anywhere; }
+.shell-busy-meta { display: flex; flex-wrap: wrap; gap: 0 .9rem; color: var(--ink-2); font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.shell-busy-detail { margin-inline-start: auto; }
+/* owner 2026-12-14: a striped "barber pole" bar (the reference: Bootstrap's animated striped progress bar). Unknown length = the stripes run across the
+   full width; a known share = the striped fill grows. The stripes move by transform only (::after, wider than the fill by one stripe period), which the
+   browser runs off the page's thread, so they keep moving while the page is busy. */
+.shell-busy-bar { position: relative; display: block; height: .6rem; margin-top: .35rem; overflow: hidden; background: color-mix(in srgb, var(--ink) 12%, transparent); border-radius: 1rem; }
+.shell-busy-fill { position: absolute; inset: 0 auto 0 0; width: 0; overflow: hidden; background: var(--action); border-radius: inherit; transition: width .2s linear; }
+.shell-busy-fill::after { content: ""; position: absolute; inset: 0 0 0 calc(-124 * var(--pole-w, 1rem)); background-image: linear-gradient(45deg, rgba(255, 255, 255, .28) 25%, transparent 25%, transparent 50%, rgba(255, 255, 255, .28) 50%, rgba(255, 255, 255, .28) 75%, transparent 75%, transparent); background-size: var(--pole-w, 1rem) var(--pole-w, 1rem); animation: shell-busy-burst 9.5s linear infinite;   /* owner 2026-12-14: 50 stripes a second, steady (the burst rhythm was not noticeable) */ }
+.shell-busy-bar[data-indeterminate] .shell-busy-fill { width: 100%; transition: none; }
+.shell-busy-bar.js-pole .shell-busy-fill::after { animation: none; transform: translateX(var(--pole-x, 0px)); }   /* app-busy.js moves it where the browser left the CSS animation still */
+.shell-busy-stop { flex: none; }
+.shell-busy-act { flex: none; display: flex; flex-direction: column; align-items: center; gap: .2rem; }   /* MW.489: Stop with the Esc hint under it */
+.shell-busy-esc { font: inherit; font-size: .6875rem; color: var(--ink-2); }
+.shell-busy-esc[hidden] { display: none; }
+.shell-busy-stop[hidden], .shell-busy-stage[hidden], .shell-busy-count[hidden] { display: none; }
+.shell-busy-act[hidden], .shell-busy-hide[hidden] { display: none; }
+/* MW.867: hidden jobs are one pill at the bottom right, above the status bar; its list and the end notes stack over it. Only those parts take the pointer. */
+.shell-busy-bg { position: fixed; z-index: 1089; inset-inline-end: .75rem; bottom: 3.25rem; display: flex; flex-direction: column-reverse; align-items: flex-end; gap: .4rem; width: min(22rem, calc(100vw - 1.5rem)); pointer-events: none; }
+.shell-busy-pill { pointer-events: auto; display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center; column-gap: .5rem; max-width: 100%; padding: .4rem .75rem; font-size: .8125rem; color: var(--ink); background: var(--sheet-2, var(--sheet)); border: 1px solid var(--line-2, var(--line)); border-radius: 1.2rem; box-shadow: 0 .5rem 1.5rem color-mix(in srgb, #000 30%, transparent); cursor: pointer; }
+.shell-busy-pill[hidden] { display: none; }
+.shell-busy-pill .shell-busy-spin { width: 1rem; height: 1rem; border-width: .15rem; }
+.shell-busy-pill-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: start; }
+.shell-busy-pill-amount { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.shell-busy-pill .shell-busy-bar { grid-column: 1 / -1; height: .25rem; margin-top: .25rem; }
+.shell-busy-list { pointer-events: auto; display: flex; flex-direction: column; width: 100%; max-height: 45vh; overflow: auto; color: var(--ink); background: var(--sheet-2, var(--sheet)); border: 1px solid var(--line-2, var(--line)); border-radius: .5rem; box-shadow: 0 .5rem 1.5rem color-mix(in srgb, #000 30%, transparent); }
+.shell-busy-list[hidden] { display: none; }
+.shell-busy-row { display: flex; align-items: center; gap: .75rem; padding: .6rem .75rem; }
+.shell-busy-row + .shell-busy-row { border-top: 1px solid var(--line); }
+.shell-busy-row .shell-busy-title { overflow-wrap: anywhere; }
+.shell-busy-notes { display: flex; flex-direction: column; align-items: flex-end; gap: .3rem; }
+.shell-busy-note { padding: .4rem .75rem; font-size: .8125rem; overflow-wrap: anywhere; color: var(--ink); background: var(--sheet-2, var(--sheet)); border: 1px solid var(--line-2, var(--line)); border-radius: .5rem; box-shadow: 0 .5rem 1.5rem color-mix(in srgb, #000 30%, transparent); }
+.shell-busy-note[data-shell-busy-note="failed"] { border-color: var(--action); border-width: 2px; }
+.shell-busy-say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* Owner 2026-12-14 (tuned on /lab/busy-test; "25 a second might be a little too fast -- maybe 20 a second for 5 seconds"): the spinner and the
+   stripes share one 9.5 s rhythm: fast 2 s, extra fast 1 s, fast 1.5 s, ultra fast 5 s. Stripes: 3, 13, 3 and 20 a second (124 stripes a round, so
+   the loop is seamless; ::after reaches 124 stripes left of the fill). Spinner: 1.25, 3.125, 1.25 and 4.1 turns a second (28 whole turns a round).
+   --pole-w = one stripe's repeat. [data-steady] (the test page's sample card) runs at one speed instead: --pole-dur a stripe, --spin-dur a turn. */
+@keyframes shell-busy-burst { 0% { transform: translateX(0); } 21.053% { transform: translateX(calc(6 * var(--pole-w, 1rem))); } 31.579% { transform: translateX(calc(19 * var(--pole-w, 1rem))); } 47.368% { transform: translateX(calc(23.5 * var(--pole-w, 1rem))); } 100% { transform: translateX(calc(124 * var(--pole-w, 1rem))); } }
+@keyframes shell-busy-spin-burst { 0% { transform: rotate(0deg); } 21.053% { transform: rotate(900deg); } 31.579% { transform: rotate(2025deg); } 47.368% { transform: rotate(2700deg); } 100% { transform: rotate(10080deg); } }
+@keyframes shell-busy-pole { from { transform: translateX(0); } to { transform: translateX(var(--pole-w, 1rem)); } }
+.shell-busy[data-steady] .shell-busy-fill::after { animation: shell-busy-pole var(--pole-dur, .02s) linear infinite; }
+.shell-busy[data-steady] .shell-busy-spin { animation: app-boot-spin var(--spin-dur, .8s) linear infinite; }
+/* owner 2026-12-14: the busy card's spinner and stripes run at the same speed with reduced motion asked (his Windows asks; the slower speeds there made
+   "it really is not going that fast" and the /lab/busy-test controls did nothing). A small progress mark, not motion across the page. */
+/* MW.11 (lab): search in Settings (assets/js/app-settings-search.js). The box sits under the tab row; while it holds text the dialog is
+   .shell-searching: the section list steps aside, every tab's sections run one after another, and what does not match is .shell-find-off. */
+.shell-search { position: relative; display: flex; align-items: center; gap: .5rem; padding: .5rem 1rem; border-bottom: var(--pen-1) solid var(--line); background: var(--sheet); }
+.shell-search-ic { position: absolute; left: 1.7rem; color: var(--ink-3, var(--ink-2)); pointer-events: none; }
+.shell-search-in { flex: 1 1 auto; min-width: 0; padding-left: 2.1rem; padding-right: 2rem; }
+.shell-search-x { position: absolute; right: 1.35rem; background: transparent; border: 0; color: var(--ink-2); padding: .2rem .35rem; cursor: pointer; line-height: 1; }
+.shell-search-x[hidden] { display: none; }
+.shell-search-msg { flex: 0 0 auto; margin: 0; max-width: 14rem; }
+.shell-search-msg:empty { display: none; }
+@media (max-width: 560px) { .shell-search-msg { display: none; } }
+.shell-search-none { margin: 0; padding: 1rem 1.1rem; color: var(--ink-2); }
+.shell-search-none[hidden] { display: none; }
+.shell-find-off { display: none !important; }
+.shell-settings.shell-searching .shell-sec-nav { display: none; }
+.shell-settings.shell-searching .shell-pane-lede, .shell-settings.shell-searching .shell-pane.shell-find-none { display: none; }
+.shell-settings-secs.shell-searching .shell-dlg-body { display: block; overflow: auto; padding: .9rem 1.1rem; }
+.shell-settings-secs.shell-searching .shell-pane { overflow: visible; padding: 0; margin-bottom: 1.25rem; }
+.shell-settings-secs.shell-searching .shell-sec-off:not([hidden]):not(.shell-find-off) { display: grid !important; }
+
+/* ---- Dialogs, one size (owner 2026-12-03: "whatever the font sizing you did on civilcraft app modals -- carry it through - it needs to be
+   universal"; owner 2026-12-04: "Match the app -- allow it to be affected by the sizing/zooming setting"). EVERY <dialog> in every app, the
+   shell's own and add-ons', reads at the app's own control size: text, labels, fields and buttons .75rem (12 px at 100 %); the title .875rem
+   bold; section headings .75rem bold; buttons and fields 1.5rem high on a mouse, regular weight (the main action, .btn-plot, semi-bold);
+   touch keeps finger-sized ones; the title-bar close x a 1.25rem square. All in rem, so Settings › Interface size scales them with the bars
+   and panels, times --shell-dlg-d = Layout density's factor (Compact .92, the panels' --shell-density-zoom). dialog[open] outweighs an app's
+   two-class rules (e.g. BimCraft's .bc-dialog .bc-pv-h), so every dialog reads the same.
+   Only on body.shell-dlg-compact (lab builds, releases from 0.13: app-shell.inc), because this file is shared with the frozen releases. */
+body.shell-dlg-compact dialog[open] { --shell-dlg-d: 1; --shell-dlg-fs: calc(.75rem * var(--shell-dlg-d)); --shell-dlg-ctl: calc(1.5rem * var(--shell-dlg-d)); font-size: var(--shell-dlg-fs); line-height: 1.4; }
+@media (pointer: fine), (pointer: none) { html[data-cc-density="compact"]:not(.cc-phone) body.shell-dlg-compact dialog[open] { --shell-dlg-d: var(--shell-density-zoom, .92); } }
+body.shell-dlg-compact dialog[open] :is(p, li, dt, dd, td, th, label, summary, small, span, div, input, select, textarea, output, button, .btn-plot, .btn-line, .btn-sm-cc, a):not(:is(h1, h2, h3, h4, h5, h6, legend) *) { font-size: var(--shell-dlg-fs); }
+body.shell-dlg-compact dialog[open] :is(h1, h2) { font-size: calc(.875rem * var(--shell-dlg-d)); font-weight: 700; font-stretch: 112%; line-height: 1.3; }
+body.shell-dlg-compact dialog[open] :is(h3, h4, h5, h6, legend) { font-size: var(--shell-dlg-fs); font-weight: 700; line-height: 1.3; margin-top: .55rem; margin-bottom: .3rem; }
+body.shell-dlg-compact dialog[open] :is(h3, h4, h5, h6):first-child { margin-top: 0; }
+body.shell-dlg-compact dialog[open] :is(kbd, code, .bi) { font-size: inherit; }
+body.shell-dlg-compact dialog[open] :is(.btn-line, .btn-sm-cc):not(.btn-plot) { font-weight: 400; font-stretch: 100%; }
+body.shell-dlg-compact dialog[open] .btn-plot { font-weight: 600; font-stretch: 100%; }
+/* 2026-12-04 (owner, BimCraft Family dialog): a button in a row beside a labelled field is never stretched to the field's height (the
+   64 px "Make the size"): it keeps its own height and sits on the field's line */
+body.shell-dlg-compact dialog[open] :has(> label) > :is(.btn-plot, .btn-line, .btn-sm-cc) { align-self: flex-end; }
+@media (pointer: fine) {
+  body.shell-dlg-compact dialog[open] :is(.btn-plot, .btn-line, .btn-sm-cc) { min-height: var(--shell-dlg-ctl); padding: .15rem .6rem; line-height: 1.2; border-width: var(--pen-1, 1px); }
+  body.shell-dlg-compact dialog[open] :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), select) { min-height: var(--shell-dlg-ctl); padding-top: .1rem; padding-bottom: .1rem; }
+}
+body.shell-dlg-compact dialog[open] [class*="-head"] button:has(> .bi-x-lg:only-child, > .bi-x:only-child) { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 1.25rem; height: 1.25rem; min-width: 1.25rem; min-height: 1.25rem; padding: 0; font-size: var(--shell-dlg-fs); line-height: 1; }
+@media (pointer: coarse) { body.shell-dlg-compact dialog[open] [class*="-head"] button:has(> .bi-x-lg:only-child, > .bi-x:only-child) { width: 2.25rem; height: 2.25rem; min-width: 2.25rem; min-height: 2.25rem; } }
+
+/* FX.1150: White Label, the company name beside the app name (assets/scripts/app-white-label.js). The logo mark and the app name stay; the company is added before the name and
+   shortens with an ellipsis, never wider than a share of the bar, so nothing in the header is pushed off. */
+.cc-wl { display: inline-flex; align-items: baseline; flex: 0 1 auto; min-width: 0; max-width: min(11em, 15vw); font-weight: 700; white-space: nowrap; }
+.cc-wl-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-wl-bar { flex: none; margin-inline: .4em; opacity: .55; font-weight: 400; }
+/* a bar narrower than this has no room beside the app name and its buttons: the name is not drawn there (the tab and window title still carry it), so it can never collide with anything (FX.1150) */
+@media (max-width: 1279.98px) { .cc-wl { display: none; } }
+
+/* ==== Settings > Global > Color theme (app-theme-editor.js; lab builds). The preview reads the theme's own tokens, so it follows each change. */
+.shell-theme-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(14rem, 100%), 1fr)); gap: .25rem .75rem; }
+.shell-theme-color { display: flex; align-items: center; gap: .5rem; min-width: 0; }
+.shell-theme-color input[type="color"] { flex: none; width: 2.25rem; height: 1.5rem; padding: 0; }
+.shell-theme-preview { border: 1px solid var(--line); margin: .5rem 0; background: var(--sheet); }
+.shell-theme-pv-title { display: block; padding: .25rem .5rem; background: var(--pro-title, var(--sheet-2)); color: var(--pro-title-ink, var(--ink)); }
+.shell-theme-pv-panel { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; margin: .5rem; padding: .5rem; background: var(--sheet-2); color: var(--ink); border: 1px solid var(--line); }
+.shell-theme-pv-second { color: var(--ink-2); }
+.shell-theme-pv-btn { padding: .125rem .5rem; background: var(--action); color: var(--on-action); }
+.shell-theme-pv-select { padding: .125rem .5rem; border: 2px solid var(--select, var(--action)); }
+.shell-theme-pv-warn { color: var(--warn, var(--ink)); }
+.shell-theme-ready { display: flex; flex-wrap: wrap; gap: .5rem; margin: .25rem 0 .5rem; }
+.shell-theme-ready-item { display: inline-flex; gap: .25rem; align-items: center; }
+.shell-theme-ready-btn { display: inline-flex; align-items: center; gap: .5rem; }
+.shell-theme-ready-btn[aria-pressed="true"] { border-color: var(--action); box-shadow: inset 0 0 0 1px var(--action); }
+.shell-theme-swatch { display: inline-flex; border: 1px solid var(--line); }
+.shell-theme-swatch > span { display: block; width: .8rem; height: 1rem; }
+.shell-theme-check ul { margin: 0 0 .5rem; padding-inline-start: 1.25rem; }
+.shell-theme-check p { margin-bottom: .25rem; }
+/* a pair is hard to read: the section's own words and fields take the built-in colors (the script sets the tokens here) */
+.shell-theme-safe { background: var(--sheet-2); color: var(--ink); }
+.shell-theme-safe :is(legend, h3, .shell-theme-ready-btn, label, p, li, input, select, .shell-theme-color span) { color: var(--ink); }
+.shell-theme-safe .shell-theme-preview .shell-theme-pv-panel > span:first-child { color: var(--ink); }
+.shell-theme-safe .shell-theme-pv-second { color: var(--ink-2); }
+.shell-theme-safe .shell-theme-pv-btn:not(.shell-theme-pv-select) { color: var(--on-action); }
+.shell-theme-safe .shell-theme-pv-title { color: var(--pro-title-ink, var(--ink)); }
+.shell-theme-safe .shell-theme-pv-warn { color: var(--warn, var(--ink)); }
+
+/* Canvas panels (Alt+Shift+O; app-shell.js): a panel that floats over the drawing or model carries data-canvas-chrome and goes with the others. */
+body.shell-overlays-off [data-canvas-chrome] { display: none !important; }
+/* The grip that moves a canvas panel (app-shell.js): shown after a pause on a panel, drawn over its top edge. */
+.cc-chrome-grip { position: fixed; z-index: 2000; width: 34px; height: 14px; padding: 0; display: flex; align-items: center; justify-content: center; cursor: grab; touch-action: none;
+  background: var(--sheet-2); border: var(--pen-1) solid var(--ink); border-radius: var(--radius); color: var(--ink); }
+.cc-chrome-grip[hidden] { display: none; }
+.cc-chrome-grip:active { cursor: grabbing; }
+.cc-chrome-grip .bi { font-size: 12px; line-height: 1; }
+html.cc-touch .cc-chrome-grip { width: 48px; height: 24px; }
+.cc-chrome-pick { outline: var(--pen-3) solid var(--action); outline-offset: 2px; }
+
+/* Settings › Account › Add-ons: one row per add-on (owner 2026-12-20): the switch, name and version on the left, the account's controls on the right, and the license, source,
+   permissions and description folded behind "About this add-on" (a fold: the site's Right / Down caret is set for .shell-fold). */
+.shell-addon-head { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .6rem; }
+.shell-addon-head .shell-check { flex: 1 1 14rem; min-width: 0; }
+.shell-addon-acts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; margin-left: auto; }
+.shell-addon-about { margin: .1rem 0 0; border: 0; background: none; padding: 0; }
+.dlg-body-cc .shell-addon-about, [data-app-settings] .shell-addon-about { border: 0; background: none; padding: 0; min-height: 0; }
+.shell-addon-about > summary { font-size: var(--fs-sm, .85em); color: var(--ink-2); cursor: pointer; padding: .1rem 0; min-height: 0; }
+.shell-addon-about > .shell-addon-meta, .shell-addon-about > .shell-hint-text { margin-top: .3rem; }
+
+/* The add-on rows get their own padding, the "other apps" group sits at the foot, and the options inside the fold are small links. */
+[data-addons-account-set] li.shell-addon { padding: .5rem .75rem; }
+[data-addons-account-set] li.shell-addons-other { padding: 0; }
+.shell-addon-more { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; margin: .4rem 0 0; }
+.shell-addons-other { list-style: none; padding: 0; border: 0; }
+.shell-addons-other > details > summary { font-size: var(--fs-sm, .85em); color: var(--ink-2); cursor: pointer; padding: .3rem 0; }
+.shell-addons-nested { margin: .3rem 0 0; padding: 0; list-style: none; }

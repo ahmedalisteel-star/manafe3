@@ -89,8 +89,28 @@ function segCross(p1, p2, p3, p4) {
 }
 
 /** Holes joined to the outer ring by bridges (each hole from its rightmost point to a visible outer point), then ear clipping.
- *  P: [[x, y]…]; outer: indices CCW; holes: index lists CW. → triangles [[i, j, k]…] (CCW). */
+ *  P: [[x, y]…]; outer: indices CCW; holes: index lists CW. → triangles [[i, j, k]…] (CCW).
+ *  The triangles of rings that were bridged well add up to the outer area less the holes'. When they do not (a bridge took the
+ *  wrong copy of a point an earlier bridge had doubled, and the triangles lay over a hole), the holes are bridged again with the
+ *  stricter test and the closer of the two is kept. */
 export function earcut(P, outer, holes = []) {
+  const tris = bridged(P, outer, holes, false);
+  if (!holes.length) return tris;
+  const whole = holes.reduce((s, h) => s + area2(P, h), area2(P, outer));   // holes run the other way: their areas are negative
+  const off = (T) => Math.abs(T.reduce((s, t) => s + area2(P, t), 0) - whole);
+  const was = off(tris);
+  if (was <= 1e-6 * Math.abs(whole)) return tris;
+  const again = bridged(P, outer, holes, true);
+  return off(again) < was ? again : tris;
+}
+
+/** Does the bridge from the ring's point k to m leave that point on the inside (left) of the ring? */
+function entersAt(P, ring, k, m) {
+  const n = ring.length, a = P[ring[(k + n - 1) % n]], b = P[ring[k]], c = P[ring[(k + 1) % n]];
+  return crossO(a, b, c) > 0 ? crossO(a, b, m) > 0 && crossO(b, c, m) > 0 : crossO(a, b, m) > 0 || crossO(b, c, m) > 0;
+}
+
+function bridged(P, outer, holes, strict) {
   let ring = outer.slice();
   const hs = holes.map((h) => h.slice()).sort((a, b) => Math.max(...b.map((i) => P[i][0])) - Math.max(...a.map((i) => P[i][0])));
   for (const h of hs) {
@@ -103,7 +123,10 @@ export function earcut(P, outer, holes = []) {
       const q = P[ring[k]];
       const d = (q[0] - m[0]) ** 2 + (q[1] - m[1]) ** 2;
       if (d >= bd) continue;
+      if (strict && !entersAt(P, ring, k, m)) continue;
       let blocked = false;
+      // strict: the holes still waiting for their bridge block it too
+      if (strict) for (const o of hs) { if (o === h || ring.includes(o[0])) continue; for (let e = 0; e < o.length && !blocked; e++) if (segCross(m, q, P[o[e]], P[o[(e + 1) % o.length]])) blocked = true; }
       for (let e = 0; e < ring.length && !blocked; e++) { const a = ring[e], b = ring[(e + 1) % ring.length]; if (a === ring[k] || b === ring[k]) continue; if (segCross(m, q, P[a], P[b])) blocked = true; }
       for (let e = 0; e < h.length && !blocked; e++) { const a = h[e], b = h[(e + 1) % h.length]; if (a === h[hi] || b === h[hi]) continue; if (segCross(m, q, P[a], P[b])) blocked = true; }
       if (!blocked) { bd = d; best = k; }
@@ -217,11 +240,28 @@ function loopUV(S, pts, seam2 = -1) {
   return { uv: outUV, p3: out3, wrapU: turns(0, S.periodU), wrapV: turns(1, S.periodV) };
 }
 
-export function faceTriangles(S, loops, { sameSense = true, tol = 0.01, maxPoints = 200000 } = {}) {
+/** Walls (cylinders, cones, extruded and revolved faces): the flips run until they settle. Ear clipping a wide, low wall leaves
+ *  long slivers right round it, and a few rounds of flips do not undo them, so the grid points went into the wrong triangles and
+ *  the wall came in folded over itself (FX.545: a disc of radius 100 and height 3 at 13 times the wall's true area). On spline
+ *  faces the converged flips can make things worse (ORS4.5), so they keep 12 rounds. */
+export const WALL_KINDS = new Set(['cylinder', 'cone', 'extrusion', 'revolution']);
+export const WALL_FLIP_ROUNDS = 600;
+
+export function faceTriangles(S, loops, { sameSense: fileSense = true, tol = 0.01, maxPoints = 200000, flipRounds = WALL_KINDS.has(S.kind) ? WALL_FLIP_ROUNDS : 12 } = {}) {   // flipRounds: 0.12 ORS4.5 (cc-fcstd), FX.545 default
+  // same_sense is against the file's surface normal Su × Sv. A B-spline whose poles are rows of constant u is handed over with u
+  // and v swapped (geom.js bsplineSurface, `swapped`), so S.at's Su × Sv is the file's normal turned round: turn the sense with it
+  // (FX.622: the 40 tooth faces of a DIN 6798 A washer came in inside out, 692 edges used twice one way, 88.9 mm3 for 96.2).
+  const sameSense = S.swapped ? !fileSense : fileSense;
   const notes = [];
   const uvs = [], p3s = [], isB = [];   // all points of the face: (u, v), 3D (null = from the surface), on the boundary?
   const addPt = (uv, p, b) => { uvs.push([uv[0], uv[1]]); p3s.push(p); isB.push(b); return uvs.length - 1; };
   const L = loops.filter((l) => l.pts.length >= 2).map((l) => ({ ...l, ...loopUV(S, l.pts, l.seam2 ?? -1) }));
+  // a cone placed at its apex states radius 0 (CATIA writes them so): taken as the face's size, (u, v) is squashed flat and the grid
+  // asks for millions of rows. Its size is then the widest radius its own boundary reaches
+  if (S.kind === 'cone' && S.scale[0] <= 1e-6) {
+    const r = Math.max(0, ...L.flatMap((l) => l.uv.map((q) => Math.abs(S.R + q[1] * S.k))));
+    if (r > S.scale[0]) S = { ...S, scale: [r, S.scale[1]] };
+  }
   // the closed surfaces with no loop at all: their whole domain
   if (!L.length) {
     const dom = fullDomain(S);
@@ -261,6 +301,18 @@ export function faceTriangles(S, loops, { sameSense = true, tol = 0.01, maxPoint
       const shift = start - bu[0][0];
       const bU = [[start, bu[0][1]]];
       for (let i = 1; i < bu.length; i++) bU.push([wrapNear(bu[i][0] + shift, bU[i - 1][0], PU), bu[i][1]]);
+      // a surface closed the other way too (a torus): two bands lie between A and B, and the straight line from one to the other
+      // in (u, v) takes whichever the parameters happen to give. The face is on the left of each bound as its normal sees it
+      // (ISO 10303-42 face_bound; the surface's normal is Su × Sv, turned by same_sense; swapped coordinates turn it once more),
+      // so B is moved by whole periods to that side of A. Only when the two bounds run opposite ways, as that rule needs.
+      const PV = swap ? S.periodU : S.periodV;
+      if (PV && Math.sign(B.w) === -dA) {
+        const side = dA * (A.dir || 1) * (sameSense ? 1 : -1) * (swap ? -1 : 1);
+        let d = (((bU[0][1] - A.uv[0][1]) * side) % PV + PV) % PV;
+        if (d < 1e-9 * PV || d > (1 - 1e-9) * PV) d = PV;   // the same circle twice: the whole way round
+        const move = A.uv[0][1] + side * d - bU[0][1];
+        if (move) for (const q of bU) q[1] += move;
+      }
       bU.push([bU[0][0] - dA * PU, bU[0][1]]); b3.push(b3[0]);
       const bIdx = bU.map((q, i) => addPt(q, b3[i], true));
       // the seam: from A's end to B's start and from B's end to A's start, points of the surface between (one period apart: the
@@ -303,8 +355,8 @@ export function faceTriangles(S, loops, { sameSense = true, tol = 0.01, maxPoint
   if (!S.flat) {
     // interior points on a grid sized by the surface's curvature, put in by constrained Delaunay insertion; then a few passes
     // of edge splitting where the surface still strays (B-splines, revolved curves)
-    tris = densify(S, uvs, M, p3s, isB, tris, [outer.idx, ...holes.map((h) => h.idx)], { tol, su, sv, SW, swap, maxPoints, notes });
-    ({ tris } = refine(S, uvs, M, p3s, isB, tris, { tol, su, sv, SW, maxPoints, notes }));
+    tris = densify(S, uvs, M, p3s, isB, tris, [outer.idx, ...holes.map((h) => h.idx)], { tol, su, sv, SW, swap, maxPoints, notes, flipRounds });
+    ({ tris } = refine(S, uvs, M, p3s, isB, tris, { tol, su, sv, SW, maxPoints, notes, flipRounds }));
   }
   // 3D positions; triangles turned to face the way the face does
   const pos = uvs.map((q, i) => p3s[i] || S.at(...SW(q)));
@@ -366,7 +418,7 @@ function fullDomain(S) {
 
 /** Split inside edges whose middle strays from the surface by more than tol (and the longest inside edge of a triangle whose
  *  centre does), with Delaunay flips in the scaled (u, v); the boundary edges stay as they are. */
-function refine(S, uvs, M, p3s, isB, tris0, { tol, su, sv, SW, maxPoints, notes }) {
+function refine(S, uvs, M, p3s, isB, tris0, { tol, su, sv, SW, maxPoints, notes, flipRounds }) {
   const cache = new Map();
   const at = (i) => { let p = cache.get(i); if (!p) { p = p3s[i] || S.at(...SW(uvs[i])); cache.set(i, p); } return p; };
   const key = (a, b) => (a < b ? a * 1048576 + b : b * 1048576 + a);
@@ -376,7 +428,7 @@ function refine(S, uvs, M, p3s, isB, tris0, { tol, su, sv, SW, maxPoints, notes 
   for (const t of tris0) for (let k = 0; k < 3; k++) { const e = key(t[k], t[(k + 1) % 3]); count.set(e, (count.get(e) || 0) + 1); }
   for (const [e, c] of count) if (c === 1) boundary.add(e);
   // Delaunay first (in the scaled (u, v)): ear clipping leaves long thin triangles along the boundary that would all be split
-  const tris = flips(M, tris0.map((t) => t.slice()), boundary, key, 12);
+  const tris = flips(M, tris0.map((t) => t.slice()), boundary, key, flipRounds);
   const midDev = (a, b) => { const m = [(uvs[a][0] + uvs[b][0]) / 2, (uvs[a][1] + uvs[b][1]) / 2]; return len(sub(S.at(...SW(m)), mul(add(at(a), at(b)), 0.5))); };
   let T = tris.map((t) => t.slice());
   for (let pass = 0; pass < 3; pass++) {
@@ -496,7 +548,7 @@ function gridSteps(S, tol, swap) {
   return swap ? { du: dv, dv: du, rowScale: null } : { du, dv, rowScale };
 }
 
-function densify(S, uvs, M, p3s, isB, tris, rings, { tol, su, sv, SW, swap, maxPoints, notes }) {
+function densify(S, uvs, M, p3s, isB, tris, rings, { tol, su, sv, SW, swap, maxPoints, notes, flipRounds }) {
   let st = gridSteps(S, tol, swap);
   if (st && st.auto === 'u') {
     // the boundary's own spacing in u (the curve's discretisation), its lower quartile; a tall step along the rulings
@@ -538,7 +590,7 @@ function densify(S, uvs, M, p3s, isB, tris, rings, { tol, su, sv, SW, swap, maxP
   const count = new Map();
   for (const t of tris) for (let k = 0; k < 3; k++) { const e = key(t[k], t[(k + 1) % 3]); count.set(e, (count.get(e) || 0) + 1); }
   const fixed = new Set([...count].filter(([, c]) => c === 1).map(([e]) => e));
-  const T = flips(M, tris.map((t) => t.slice()), fixed, key, 12);
+  const T = flips(M, tris.map((t) => t.slice()), fixed, key, flipRounds);
   const N = T.map(() => [-1, -1, -1]);
   {
     const half = new Map();

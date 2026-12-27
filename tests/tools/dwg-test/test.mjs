@@ -4,7 +4,7 @@
  * test.mjs — cc-dwg unit tests (docs/DWG-LIB-SPEC.md "Done means" 4). Imports whatever lib/dwg exposes
  * and skips — with the reason — what is not built yet.
  *
- *   node tools/dwg-test/test.mjs [--verbose] [--only bits,crc,lz,r2007,rs,header,read,underlay,plotstyle]
+ *   node tools/dwg-test/test.mjs [--verbose] [--only bits,crc,lz,r2007,rs,header,read,underlay,plotstyle,r12]
  *
  *   bits    bit codes against the worked examples of the ODA spec v5.4.1 ch. 2 (BS, BL, BD, 3B, MC, MS,
  *           handle 5.2.05E7, the BS-in-an-object example of 2.14.1), reader and writer, + random round trips
@@ -522,6 +522,26 @@ if (section('structure', 'structure a strict reader relies on, all six versions 
     const back = R.read.readDwg(Wr2.mod.writeDwg(small(), { version: 'AC1018' }).bytes);
     const cols = back.blocks[0].entities.filter((e) => e.type === 'LINE').map((e) => e.color?.index);
     ok(cols.join() === '256,256,3', 'an ACI outside 0–257 is written as ByLayer (256), a good one is kept', cols.join());
+    // sg-2166 (AutoCAD 2024 "Drawing file is not valid"): the type numbers AutoCAD's own files use — XRECORD 79 always, ACDBPLACEHOLDER 80 and
+    // LAYOUT 82 from R2004 (their classes still listed and counted), and the R2007+ header unknowns 10 / 1.0 / 1
+    for (const v of ['AC1015', 'AC1018', 'AC1021', 'AC1024', 'AC1027', 'AC1032']) {
+      const m = R.read.readDwg(Wr2.mod.writeDwg(kitchenSink(), { version: v }).bytes, { raw: true });
+      const tn = (t) => [...new Set([...m._records.values()].filter((r) => r.type === t).map((r) => r.typeNum))].join();
+      const r04 = v !== 'AC1015';
+      ok(tn('LAYOUT') === (r04 ? '82' : String(m.classes.find((c) => c.dxfName === 'LAYOUT')?.num)), `${v}: LAYOUT objects are type ${r04 ? 82 : 'of the LAYOUT class'} as in AutoCAD's files`, tn('LAYOUT'));
+      ok(tn('ACDBPLACEHOLDER') === (r04 ? '80' : String(m.classes.find((c) => c.dxfName === 'ACDBPLACEHOLDER')?.num)), `${v}: ACDBPLACEHOLDER is type ${r04 ? 80 : 'of its class'}`, tn('ACDBPLACEHOLDER'));
+      ok(m.classes.some((c) => c.dxfName === 'LAYOUT' && c.instanceCount === [...m._records.values()].filter((r) => r.type === 'LAYOUT').length) || !r04, `${v}: the LAYOUT class is listed with its count`);
+      ok(!m.classes.some((c) => c.dxfName === 'XRECORD') && (!tn('XRECORD') || tn('XRECORD') === '79'), `${v}: XRECORD is type 79, never a class`, tn('XRECORD'));
+      if (['AC1021', 'AC1024', 'AC1027', 'AC1032'].includes(v)) ok(m.header.UNKNOWN_20 === 10 && m.header.UNKNOWN_21 === 1 && m.header.UNKNOWN_22 === 1, `${v}: header unknowns 10 / 1.0 / 1 as AutoCAD writes them`, [m.header.UNKNOWN_20, m.header.UNKNOWN_21, m.header.UNKNOWN_22].join());
+    }
+    // the validator's class rules hold for AutoCAD's own files (so they are AutoCAD's rules, not ours)
+    for (const f of ['example_2004.dwg', 'example_2018.dwg']) {
+      const p = path.join('/var/www/CADCRAFT/testfiles/dwg-samples', f);
+      if (!fs.existsSync(p)) { skipT('structure: ' + f + ' not on this machine'); continue; }
+      const res = validate(new Uint8Array(fs.readFileSync(p)), { strictClasses: false });
+      const mine = res.problems.filter((x) => /AutoCAD writes|XRECORD/.test(x));
+      ok(!mine.length, `AutoCAD's ${f} passes the fixed-type rules`, mine.join(' | '));
+    }
     // container helpers: the layouts AutoCAD's own files have
     const C = W.cont;
     if (C) {
@@ -539,6 +559,38 @@ if (section('structure', 'structure a strict reader relies on, all six versions 
       ok(entries.length === hdr && entries[entries.length - 1].name === '' && entries[entries.length - 1].pages === 0, `R2007 section map: ${entries.length} entries, the header counts ${hdr}, the last is the empty closing one`);
     }
   }
+}
+
+if (section('autocad', 'sg-2166: CadCraft and BimCraft DWG / DXF 2000 by the rules AutoCAD\'s own files follow (tools/dwg-test/autocad-strict.mjs)')) {
+  const { runAutocadStrict } = await import(pathToFileURL(path.join(REPO, 'tools/dwg-test/autocad-strict.mjs')).href);
+  try { await runAutocadStrict({ ok: (c, m, why = '') => ok(c, m + (c || why === '' ? '' : ' — ' + why)), root: REPO }); } catch (e) { ok(false, 'autocad-strict: ' + e.message); }
+}
+
+
+if (section('r12', 'R10 / R12 DWG (read-r12.js, CVT.3 2026-12-10): public drawings = the ODA File Converter\'s DXF')) {
+  const dir = '/var/www/CADCRAFT/testfiles/r12-public';
+  // model space as the ODA File Converter's DXF counts it (LWPOLYLINE = our POLYLINE_2D; ATTRIB = the attribs of the INSERTs).
+  // (a one-vertex polyline is the one place ODA differs: it writes the vertex twice; those are not in model space here)
+  const WANT = {
+    'usfs-vrh1-retaining-wall.dwg': { v: 'AC1009', ms: { POLYLINE_2D: 206, TEXT: 70, SOLID: 22, LINE: 76, ARC: 37, INSERT: 309, CIRCLE: 6 }, blocks: 7 },
+    'usfs-rplo3-play-structure-climbing-bars.dwg': { v: 'AC1009', ms: { LINE: 471, CIRCLE: 44, POLYLINE_2D: 65, INSERT: 2, ARC: 3, SOLID: 39, TEXT: 19 }, blocks: 4 },
+    'usfs-ib3-entrance-sign-structure.dwg': { v: 'AC1009', ms: { LINE: 351, POLYLINE_2D: 29, CIRCLE: 25, INSERT: 6, TEXT: 119, DIMENSION: 18, SOLID: 39, POINT: 6 }, blocks: 26 },
+    'usfs-as020002-residence.dwg': { v: 'AC1006', ms: { INSERT: 57, TEXT: 483, LINE: 1299, SOLID: 49, ARC: 88, POLYLINE_2D: 97, CIRCLE: 71 }, blocks: 20, attribs: 44 },
+    'usfs-ldwa2003-native-rock-drive-construction-wall.dwg': { v: 'AC1006', ms: { TEXT: 19, LINE: 1065, SOLID: 4, DIMENSION: 2, INSERT: 5, POLYLINE_2D: 1 }, blocks: 9 },
+  };
+  const { readDwg } = await import(pathToFileURL(path.join(REPO, 'lib/dwg/read.js')).href);
+  if (!fs.existsSync(dir)) skipT('r12: public drawings not on this machine (' + dir + ')');
+  else for (const [f, w] of Object.entries(WANT)) {
+    const m = readDwg(new Uint8Array(fs.readFileSync(path.join(dir, f))));
+    const ms = {}; for (const e of m.blocks[0].entities) { const t = e.type.startsWith('DIMENSION') ? 'DIMENSION' : e.type; ms[t] = (ms[t] || 0) + 1; }
+    const exp = w.ms;
+    const same = JSON.stringify(Object.entries(ms).sort()) === JSON.stringify(Object.entries(exp).sort());
+    ok(!m.report.error && m.version === w.v && same, `${f}: ${w.v}, model space equals the ODA DXF`, same ? '' : JSON.stringify(ms) + ' vs ' + JSON.stringify(exp));
+    ok(m.blocks.length === w.blocks && !(m.report.r12 && Object.keys(m.report.r12.anomalies).length), `${f}: ${w.blocks} blocks, no record left unplaced`, JSON.stringify(m.report.r12?.anomalies));
+    if (w.attribs) ok(m.blocks[0].entities.reduce((n, e) => n + (e.attribs ? e.attribs.length : 0), 0) === w.attribs, `${f}: ${w.attribs} attributes`);
+  }
+  const old = readDwg(Uint8Array.from([...'AC1004', ...new Array(200).fill(0)].map((x) => (typeof x === 'string' ? x.charCodeAt(0) : x))));
+  ok(old.report.error && /AC1004/.test(old.report.error), 'AC1004 (R9) still gets the clear "not supported" message', old.report.error);
 }
 
 console.log(`\n${pass} passed, ${fail} failed, ${skip} skipped`);

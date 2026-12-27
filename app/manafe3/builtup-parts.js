@@ -23,7 +23,9 @@
  *           where it turns (the bottom flange at the apex kink) a plate per segment with a CJP weld at the kink
  *           (`<member>.s<n>.bot`, `cjp: true`). BOM, NC and IFC follow these parts.
  * Weights are gross: outline area × thickness × 7850 kg/m³ (holes not deducted), as plateWeights in builtup.js.
- * Holes, copes and connections on built-up members come in later phases: they are reported, not built.
+ * Holes (F2 batch 1): a member hole on face 'top' / 'bottom' (x = along the member line from its start, y = across, u) is
+ * drilled in that flange's plate at the point of its mid-line over that x (the knee bolt holes); web holes, copes and
+ * holes off every flange are reported, not built.
  */
 import { frame, add, mul, dot } from '../geom.js';
 import { getProfile, plateName } from '../profiles.js';
@@ -80,12 +82,20 @@ export function builtUpEndSection(m, end = 'start') {
   return { point: add(add(F.o, mul(F.x, x)), mul(F.v, vc)), profile, frame: F, vc };
 }
 
+/** Is (x, v) inside a polygon [[x, v], …]? */
+function polygonHas(O, x, v) {
+  let inside = false;
+  for (let i = 0, j = O.length - 1; i < O.length; j = i++) { const a = O[i], b = O[j]; if ((a[1] > v) !== (b[1] > v) && x < (b[0] - a[0]) * (v - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside; }
+  return inside;
+}
+
 export function builtUpParts(m) {
   const problems = [];
   const F = frame(m.start, m.end, m.rotation);
   const world = (x, v) => add(add(F.o, mul(F.x, x)), mul(F.v, v));
   const parts = [];
-  if (m.holes?.length) problems.push({ ref: m.id, text: 'Holes on a built-up member are not built yet (Phase 5): ' + m.holes.length + ' left out.' });
+  const flangeHoles = (m.holes || []).filter((h) => h.face === 'top' || h.face === 'bottom'), placed = new Set();   // F2 batch 1
+  const webHoles = (m.holes || []).filter((h) => !flangeHoles.includes(h)), inWeb = new Set();   // D7 (2026-12-23): x along the member, y = v from its line
   if (m.cuts?.length) problems.push({ ref: m.id, text: 'Copes on a built-up member are not built yet: ' + m.cuts.length + ' left out.' });
   const rows = segmentPlates(m.bu, F.len);
   const groups = [];   // shipping pieces: a segment and the shop-joined segments after it (open item 17)
@@ -94,10 +104,11 @@ export function builtUpParts(m) {
     const n = g[0].index + 1, base = m.id + '.s' + n;
     const common = { member: m.id, conn: null, segment: n, material: g[0].grade, phase: m.phase || 1, holes: [], cuts: [], setback: { start: 0, end: 0 }, endCuts: null, builtUp: true };
     // webs: one shaped plate over the piece, or one per segment (CJP butt welds) — see the header
-    const oneWeb = g.every((r) => Math.abs(r.web.t - g[0].web.t) < TOLJ && r.grade === g[0].grade) && (g[g.length - 1].x1 - g[0].x0) <= MAX_PLATE_LENGTH + TOLJ;
+    const oneWeb = g.every((r) => Math.abs(r.web.t - g[0].web.t) < TOLJ && r.grade === g[0].grade) && (g[g.length - 1].x1 - g[0].x0) <= MAX_PLATE_LENGTH + TOLJ
+      && g.every((r, i) => !i || r.straight === 'centre' || Math.abs(r[r.straight === 'top' ? 'top' : 'bot'].t - g[i - 1][r.straight === 'top' ? 'top' : 'bot'].t) < TOLJ);   // another flange thickness moves the web's edge: a web of its own (imported lengths)
     const webs = oneWeb && g.length > 1
       ? [{ r: g[0], n, t: g[0].web.t, grade: g[0].grade, hw: [g[0].hwStart, ...g.map((r) => r.hwEnd)],
-        outline: [...g.map((r) => r.web.outline[0]), g[g.length - 1].web.outline[1], g[g.length - 1].web.outline[2], ...g.slice().reverse().map((r) => r.web.outline[3])] }]
+        outline: [...g.map((r) => r.web.outline[0]), ...g[g.length - 1].web.outline.slice(1, -1), ...g.slice().reverse().map((r) => r.web.outline[r.web.outline.length - 1])] }]   // F2 batch 1: a stepped end has 6 corners
       : g.map((r) => ({ r, n: r.index + 1, t: r.web.t, grade: r.grade, hw: [r.hwStart, r.hwEnd], outline: r.web.outline }));
     webs.forEach((w, k) => {
       // the web part runs from its outline's smallest x (a plumb end cut reaches behind the segment start) to its largest
@@ -108,11 +119,13 @@ export function builtUpParts(m) {
       const webFrame = { o, x: F.x, u: F.u, v: F.v, len: L };   // = frame(o, o + L·x, m.rotation)
       const voff = (prof.vmin + prof.vmax) / 2;
       const main = k === 0;
+      const at = (h) => polygonHas(w.outline, h.x, h.y), holes = webHoles.filter((h) => !inWeb.has(h) && at(h)).map((h) => { inWeb.add(h); return { face: 'web', x: r3(h.x - xa), y: r3(h.y - voff), d: h.d, ...(h.sl ? { sl: h.sl, sa: h.sa } : {}) }; });
       parts.push({
         ...common, material: w.grade, id: m.id + '.s' + w.n + '.web', type: main ? (m.type === 'brace' ? 'brace' : m.type) : 'plate', role: ROLE[m.type] || 'Web', ifc: 'IfcPlate',
         name: m.name ? `${m.name} s${w.n}` : `s${w.n}`,
         profile: prof, profileName: prof.name, frame: webFrame, voff, length: L, start: o, end: add(o, mul(F.x, L)),
         position: 'middle', rotation: m.rotation, attachTo: main ? null : base + '.web', plateWeight: prof.outlineArea * w.t * 1e-9 * STEEL_DENSITY,
+        ...(holes.length ? { holes } : {}),
         ...(main ? {} : { cjp: true, look: m.type === 'beam' || m.type === 'column' || m.type === 'brace' ? m.type : undefined }),
       });
     });
@@ -149,13 +162,22 @@ export function builtUpParts(m) {
         }
         const rot = rotationFor(a, c, F.u);
         const p = getProfile(plateName(fl.t, fl.b));
+        // F2 batch 1: the member's holes in this flange plate (x along its mid-line from a, y across = u)
+        const lo = Math.min(fl.a[0], fl.c[0]) - 1e-6, hi = Math.max(fl.a[0], fl.c[0]) + 1e-6;
+        const holes = flangeHoles.filter((h) => (h.face === 'top') === (side === 'top') && !placed.has(h) && h.x >= lo && h.x <= hi)
+          .map((h) => { placed.add(h); return { face: 'plate', x: r3((h.x - fl.a[0]) / (fl.c[0] - fl.a[0]) * fl.length), y: h.y, d: h.d, ...(h.sl ? { sl: h.sl, sa: h.sa } : {}) }; });
         parts.push({
           ...common, material: r0.grade, id, type: 'plate', role, ifc: 'IfcPlate', name: role,
           profile: p, profileName: p.name, frame: frame(a, c, rot), voff: 0, length: fl.length, start: a, end: c, look,
           position: 'middle', rotation: rot, attachTo: base + '.web', plateWeight: fl.b * fl.t * fl.length * 1e-9 * STEEL_DENSITY, ...extra,
+          ...(holes.length ? { holes } : {}),
         });
       });
     }
   }
+  const offWeb = webHoles.length - inWeb.size;
+  if (offWeb) problems.push({ ref: m.id, text: 'Holes off the web of a built-up member: ' + offWeb + ' left out.' });
+  const off = flangeHoles.length - placed.size;
+  if (off) problems.push({ ref: m.id, text: 'Holes off every flange plate of a built-up member: ' + off + ' left out.' });
   return { parts, problems };
 }

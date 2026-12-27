@@ -73,11 +73,16 @@ def test_wind_column_demand_and_bracing(bld):
     L, wo, wi_ = meta["L_m"], abs(meta["sets"]["LRFD"]["outward"]["w"]), abs(meta["sets"]["LRFD"]["inward"]["w"])
     outw = inp.forces["LRFD C&C outward (+ frame P)"]
     inw = inp.forces["LRFD C&C inward (+ frame P)"]
-    assert outw[10].Mz == pytest.approx(-wo * L * L / 8, rel=1e-9) and inw[10].Mz == pytest.approx(wi_ * L * L / 8, rel=1e-9)
-    assert outw[0].Vy == pytest.approx(wo * L / 2, rel=1e-9)
+    # item 14 (2026-12-23): + the end rafter's load off the column's line: the rafter at x 0, the column's axis at -125 + 316 / 2 = +33;
+    # M = N x 0.033 at the top falling to 0 at the base, so half of it at mid-height: the uplift with suction, the load with pressure
+    T, P, e = meta["T_frame"], meta["P_frame"], (-125 + 316 / 2) / 1000
+    assert meta["eccentricity"] == 33.0 and T > 0
+    assert outw[10].Mz == pytest.approx(-wo * L * L / 8 - T * e / 2, abs=1e-4) and inw[10].Mz == pytest.approx(wi_ * L * L / 8 + P * e / 2, abs=1e-4)
+    assert abs(outw[0].Vy) == pytest.approx(wo * L / 2 + T * e / L, abs=1e-4)
+    assert abs(outw[-1].Vy) == pytest.approx(wo * L / 2, rel=1e-9)                                    # the relief at the top is not credited
     # inner flange: its flange braces from the gable girts (default every second girt from the top: WF3, top 6 764 → 6250, 3750,
-    # 1250); outer flange: every girt
-    assert inp.bracing.bottom_flange == tuple(meta["flange_braces"]) == (1250.0, 3750.0, 6250.0) and len(inp.bracing.top_flange) >= 3
+    # 1250); outer flange: every girt. Item 20 (2026-12-16): the braces 26 below the girts, on their webs' free face
+    assert inp.bracing.bottom_flange == tuple(meta["flange_braces"]) == (1224.0, 3724.0, 6224.0) and len(inp.bracing.top_flange) >= 3
     assert meta["P_frame"] > 0                                                                        # on an end-rafter wall: the frame's column load
     wl = next(x for x in wind_column_inputs(out, LI, {"first": ef}) if x[0]["id"].startswith("WL"))[0]
     assert wl["P_frame"] == 0.0                                                                       # a main-frame end wall: own weight only
@@ -106,7 +111,7 @@ def test_end_rafter_signs_and_bracing(bld):
     grav = next(c for c, r in ef["results"].items() if r["set"] == "LRFD" and "Lr" in c and "W" not in c)
     st = ef["results"][grav]["rafter_stations"]
     # span y 6000 → 12000 (half A, between WF2 and WF3): sagging mid-span +, hogging over WF2 −
-    mid = [M for y, P, V, M in st if 8900 < y < 9100]
+    mid = [M for y, P, V, M in st if 8500 < y < 9500]      # (the splice node at 7500 moved the stations, item 14)
     sup = [M for y, P, V, M in st if abs(y - 6000) < 1]
     assert mid and max(mid) > 0 and sup and min(sup) < 0, (mid, sup)
     assert max(abs(M) for _, _, _, M in st) == pytest.approx(ef["results"][grav]["rafter_M"], abs=2e-3)

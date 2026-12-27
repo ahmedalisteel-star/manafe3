@@ -34,14 +34,14 @@ If your hands know the ribbon of Tekla Structures, pick the {{ui:Steel ribbon}} 
 | NC file export | {{ui:NC files}}: one DSTV file per part mark, I-shapes and plates only, zipped |
 | IFC export | {{ui:IFC}}: IFC4 of the whole model, with rebar |
 | Rebar in any concrete part | Rebar only in rectangular pad footings, US bar sizes, with a bottom mat and starter bars |
-| Model saved in a project folder, multi-user | One `.detailcraft.json` file you download. Single user, on your computer |
+| Model saved in a project folder, multi-user | One `.manafe3` file you download. Single user, on your computer |
 | Undo history | {{key:Mod+Z}} and {{key:Mod+Y}}, up to 200 steps, kept until you open or start another model |
 
 ## Differences that trip people up
 
 ### Marks change on their own
 
-There is no numbering step. Marks are recalculated after every change, so they are always current, but they can also renumber: add a column and yesterday's c3 may now be c4. There is no "numbering history" to keep old marks. Finish the model, then issue the BOM, NC files and shop drawings together from one saved file.
+There is no numbering step. Marks are recalculated after every change, so they are always current, but they can also renumber: add a column and yesterday's c3 may now be c4. Issuing a drawing keeps the marks it shows, and {{ui:Keep all marks}} in the {{ui:Bill of materials}} tab keeps them all ([Keep the marks of what you issued](topic:marks-and-bom#keep-the-marks-of-what-you-issued)). Do one or the other before the BOM, NC files or shop drawings leave your office.
 
 ### Middle mouse button zooms; it does not pan
 

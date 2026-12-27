@@ -2,14 +2,14 @@
 title: Live-seansis osaleja jälgimine
 summary: Vaata iga osaleja osutit ja nime mudelis, jälgi kellegi vaadet või palu kõigil jälgida oma vaadet.
 keywords: live, jälgi, osalejad, kursor, osuti, nimed, korraldaja, palu kõigil mind jälgida, klassiruum, esita
-from: 3801231d
+from: b90620ba
 ---
 
-Live TeamWork'i seansis joonistab Manafe3 iga osaleja osuti mudelisse koos tema nime ja värviga ning paneb kasti ümber selle, mille ta on valinud. Osalejate loend võimaldab ühte neist jälgida.
+TeamWork'i seansis joonistab Manafe3 iga osaleja osuti mudelisse koos tema nime ja värviga ning paneb kasti ümber selle, mille ta on valinud. Osalejate loend võimaldab ühte neist jälgida.
 
 ## Mida sa teed
 
-Liigu oma vaatega kellegi teise vaate järgi ja korraldajana palu kõigil jälgida oma vaadet. Seansi alustamine või sellega liitumine on Manafe3 Desktops; vt [Üks konstruktsioon koos Live TeamWorkiga](topic:work-live).
+Liigu oma vaatega kellegi teise vaate järgi ja korraldajana palu kõigil jälgida oma vaadet. Seansi alustamine või sellega liitumine on Manafe3 Desktops; vt [Üks konstruktsioon koos TeamWorkiga](topic:work-live).
 
 ## Sammud
 

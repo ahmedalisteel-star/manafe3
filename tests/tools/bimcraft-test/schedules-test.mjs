@@ -23,6 +23,7 @@ export async function schedulesMode({ APP, ROOT, WebIFC, IfcModel, quiet }) {
   const SD = await import(path.join(APP, 'schedule-data.js'));
   const SL = await import(path.join(APP, 'schedule-layouts.js'));
   const FM = await import(path.join(APP, 'finishes-model.js'));
+  const CM = await import(path.join(APP, 'curtains-model.js'));   // 0.13 MW.54
   const SP = await import(path.join(APP, 'spec-model.js'));
   const SA = await import(path.join(APP, 'schedule-agents.js'));
   const AG = await import(path.join(APP, 'agents.js'));
@@ -64,7 +65,7 @@ export async function schedulesMode({ APP, ROOT, WebIFC, IfcModel, quiet }) {
   let m = SD.modelSchedules(ed, { units: 'mm', t });
   SD.withTables(m.all, m.snap);
   const dt = m.all.doors.table;
-  ok(dt && dt.cols.map((c) => c.id).join() === 'mark,type,width,height,level,wall' && dt.cols[4].role === 'level' && dt.cols[4].order.join() === 'Level 1,Level 2' && dt.cols[2].sum === false, 'doors: mark, type, width, height, level, wall; level is the grouping column in level order; widths do not add up', dt?.cols);
+  ok(dt && dt.cols.map((c) => c.id).join() === 'mark,type,width,height,level,wall,material' && dt.cols[4].role === 'level' && dt.cols[4].order.join() === 'Level 1,Level 2' && dt.cols[2].sum === false, 'doors: mark, type, width, height, level, wall, material; level is the grouping column in level order; widths do not add up', dt?.cols);
   ok(dt.ids.length === 2 && dt.ids.flat().sort().join() === [d1.id, d2.id].sort().join() && dt.vals.map((v) => v[2]).sort().join() === '800,900', 'each door row names its door and carries its width as a number');
   const wt = m.all.walls.table, dj = wt.cols.findIndex((c) => c.id === 'deductions');
   ok(wt.ids[0].length === 8 && wt.cellIds[0][dj].slice().sort().join() === [d1.id, d2.id, win.id].sort().join(), 'walls by type: the row is its 8 walls; the deductions figure is the two doors and the window (BK.142)', wt.cellIds[0]);
@@ -173,6 +174,57 @@ export async function schedulesMode({ APP, ROOT, WebIFC, IfcModel, quiet }) {
   ok(por && por[3] === '64' && por[4] === '24' && por[5] === '97' && por[6] === 'Screed' && /^1\.37 m³$/.test(por[7]), 'Finish quantities: porcelain 64 whole + 24 cut, 97 to order, 1.37 m3 of screed', por);
   ok(/Tiles are laid as a grid from one corner/.test(FT.note) && /offcuts are not reused/.test(FT.note), 'the schedules state how tiles are counted');
 
+  // ================================================================================================ MW.53 wallpaper in rolls
+  console.log('== MW.53 wallpaper in rolls: strips, short pieces, rolls, the cutting plan');
+  const RL = await import(path.join(APP, 'quantities/rolls.js'));
+  const wopts = { fmtLen: (x) => String(Math.round(x)), fmtArea: (x) => String(Math.round(x)), fmtVol: (x) => String(Math.round(x)), t, unit: 'mm' };
+  const plain = FM.finishSchedules({ format: 'cadcraft-finishes', version: 1, finishes: [{ id: 'pp', name: 'Paper', kind: 'sheet', thickness: 0 }], rooms: { [room1.guid]: { walls: 'pp' } }, zones: [] }, m.snap, m.loopsFor, wopts);
+  ok(!plain.wallpaper && plain.finishtotals.rows.length === 1, 'a sheet finish without rolls: no Wallpaper schedule, the four schedules as before');
+  const rollDoc = (repeat, match) => ({ format: 'cadcraft-finishes', version: 1, finishes: [{ id: 'pp', name: 'Paper', kind: 'sheet', thickness: 0, rolls: { width: 530, length: 10050, repeat, match, trim: 100 } }], rooms: { [room1.guid]: { walls: 'pp' } }, zones: [] });
+  const wp = FM.finishSchedules(rollDoc(0, 'none'), m.snap, m.loopsFor, wopts).wallpaper;
+  // walls 2700 high + 100 trim = 2800 a strip: 3 to a roll (3 x 2800 = 8400, 4 would be 11 200); walk 17 542.8 / 530 = 33.1 → 34 strips
+  const mine = RL.stripsFor(R1, rollDoc(0, 'none').finishes[0]);
+  const fullN = mine.strips.filter((x) => x.kind === 'full').length;
+  ok(mine.columns === 34 && mine.strips.every((x) => x.length === 2800 || x.length < 2800), '34 strips round the room (ceil(17 542.8 / 530)); a full strip is 2800 mm', [mine.columns, mine.short]);
+  ok(mine.short >= 2 && mine.strips.some((x) => x.kind === 'above' && x.wall === south.guid) || mine.short === 0, 'a strip wholly in the door gives a short piece above it', mine.strips.filter((x) => x.kind !== 'full'));
+  const last = wp.rows[wp.rows.length - 1], rolls = Math.ceil(fullN / 3);
+  ok(wp.title === 'Wallpaper' && wp.rows.length === 2 && wp.rows[0][2] === '34' && last[5] === String(rolls) && wp.cols.map((c) => c.id).join() === 'finish,room,strips,short,length,rolls,waste,wastepct', 'Wallpaper schedule: a row for the room (34 strips) and a total with ' + rolls + ' rolls (' + fullN + ' full strips, 3 to a roll, short pieces from offcuts)', wp.rows);
+  const planLen = wp.cutplan.rows.reduce((a, r) => a + Number(r[5]), 0);
+  ok(wp.cutplan.rows.length === mine.strips.length && planLen === mine.strips.reduce((a, x) => a + Math.round(x.length), 0) && wp.cutplan.head.length === 7, 'the cutting plan has one line per piece and its lengths add up to the length used', [wp.cutplan.rows.length, planLen]);
+  ok(/start corner/.test(wp.note) && /Waste is the rolls/.test(wp.note), 'the note states the rule');
+  const half = FM.finishSchedules(rollDoc(640, 'half'), m.snap, m.loopsFor, wopts).wallpaper;
+  ok(half && half.cutplan.rows.filter((r) => !/[↑↓]/.test(r[2])).every((r) => (Number(r[6]) % 640 === 0) === ((Number(r[2]) - 1) % 2 === 0)), 'half-drop: even strips start on a multiple of the repeat, odd ones half a repeat after');
+  const short = FM.finishSchedules({ ...rollDoc(0, 'none'), finishes: [{ ...rollDoc(0, 'none').finishes[0], rolls: { width: 530, length: 2000, repeat: 0, match: 'none', trim: 100 } }] }, m.snap, m.loopsFor, wopts).wallpaper;
+  ok(/shorter than a strip/.test(short.note) && short.cutplan.rows.length === 0, 'a roll shorter than a strip is said in the note and gives no plan');
+  const saved = (() => { try { FM.saveFinishesOp(rollDoc(640, 'half')); return true; } catch (e) { return e.message; } })();
+  ok(saved === true && !!FM.saveFinishesOp({ ...rollDoc(0, 'none') }), 'a document with rolls is accepted for saving');
+
+  // ================================================================================================ MW.54 curtains and blinds
+  console.log('== MW.54 curtains and blinds: the list per window, the stored document, blinds');
+  const cur0 = SD.modelSchedules(ed, { units: 'mm', t }).all.curtains;
+  // room 1 has one window (east wall, 1000 x 1000 at sill 900) and a door: the window gets a curtain by default, the door none
+  // rod 1000 + 2 x 150 = 1300; rod height 900 + 1000 + 100 = 2000 (level 3000); drop 2000 - 10 = 1990; widths ceil((1300 x 2 + 100) / 1400) = 2; cut 1990 + 150 + 100 = 2240; fabric 2 x 2240 = 4480; tape 2800; hooks 28 + 1
+  const cRows = (sc) => sc.rows.map((r, i) => ({ r, v: sc.vals[i] })).filter((x) => x.v.some((n) => n !== null));
+  const c0 = cRows(cur0);
+  ok(cur0 && cur0.title === 'Curtains and blinds' && c0.length === 1 && cur0.cols.length === 13 && cur0.head.length === 13, 'one curtain line (the window); the door is left out', c0.length);
+  ok(c0[0].v[3] === 1300 && c0[0].v[5] === 1990 && c0[0].v[6] === 2 && c0[0].v[7] === 2240 && c0[0].v[8] === 4480 && c0[0].v[9] === 2800 && c0[0].v[10] === 29, 'rod 1300, drop 1990, 2 widths, cut 2240, fabric 4480, tape 2800, 29 hooks', c0[0].v);
+  ok(cur0.rows.length === 2 && /rods/.test(cur0.rows[1][2]) && cur0.total[8] === cur0.rows[0][8] && cur0.ids[0].length === 1, 'a total line for the room and the project total; the line selects its window', cur0.rows[1]);
+  const wkey = rooms.find((r) => r.key === room1.guid).edges.flatMap((e) => e.openings).find((o) => !o.door).key;
+  ok(wkey === win.guid, 'the window is named by its GlobalId', wkey);
+  let cthrew = null;
+  try { CM.saveCurtainsOp({ format: 'cadcraft-curtains', version: 1, settings: {}, windows: { [wkey]: 'maybe' } }); } catch (e) { cthrew = e; }
+  ok(cthrew && cthrew.key === 'cur.err.choice' && /curtain, blind, both or none/.test(t(cthrew.key, cthrew.fill)), 'a wrong choice is refused with its reason', cthrew?.key);
+  const cdoc = { format: 'cadcraft-curtains', version: 1, settings: { end: 'sill', blind: { fit: 'over' } }, windows: { [wkey]: 'both', [d1.guid]: 'blind' } };
+  ed.modelChange(CM.saveCurtainsOp(cdoc), { label: 'curtains' });
+  const cback = CM.readCurtains(W());
+  ok(cback.settings.end === 'sill' && cback.settings.blind.fit === 'over' && cback.settings.past === 150 && cback.windows[wkey] === 'both' && cback.windows[d1.guid] === 'blind', 'settings and choices are kept in the file and read back');
+  const cur1 = SD.modelSchedules(ed, { units: 'mm', t }).all.curtains, c1 = cRows(cur1);
+  // end at the sill: drop 2000 - 900 = 1100. Blind over: 1000 + 2 x 50 = 1100 wide, 1000 + 75 = 1075 high. The door as a blind over: 900 + 100 = 1000 wide, 2100 + 75 = 2175 high
+  ok(c1.length === 3 && c1.filter((x) => x.v[5] === 1100).length === 1 && c1.some((x) => x.v[11] === 1100 && x.v[12] === 1075) && c1.some((x) => x.v[11] === 1000 && x.v[12] === 2175), 'the sill end gives drop 1100; blind over 1100 x 1075; the door set to a blind is listed 1000 x 2175', c1.map((x) => x.v));
+  ed.modelChange(CM.saveCurtainsOp({ ...cdoc, windows: { [wkey]: 'none', [d1.guid]: 'none' } }), { label: 'curtains none' });
+  ok(!SD.modelSchedules(ed, { units: 'mm', t }).all.curtains, 'every window set to none: the schedule is not listed');
+  ed.modelChange(CM.saveCurtainsOp({ format: 'cadcraft-curtains', version: 1, settings: {}, windows: {} }), { label: 'curtains reset' });
+
   // ================================================================================================ BK.61 the assistant tools
   console.log('== BK.61 the assistant sets up, the engine fills (tools called as an assistant would)');
   const tools = new Map(AG.modelTools({ ed: () => ed, apply: async (label, op) => ed.modelChange(op, { label: 'Assistant: ' + label }) }).map((d) => [d.name, d]));
@@ -256,11 +308,256 @@ export async function schedulesMode({ APP, ROOT, WebIFC, IfcModel, quiet }) {
   DF.registerDocField('specification', () => md);
   const res = DT.render('# Doc\n\n{{schedule doors}}\n\n{{specification}}\n\n{{schedule nope}}', DT.docSource({ fields: DF.docFields() }));
   const tb = res.blocks.find((b) => b.t === 'table');
-  ok(tb && tb.head.length === 6 && tb.rows.length === 3 && res.blocks.some((b) => b.t === 'h' && b.runs.map((r) => r.s).join('') === 'Walls') && res.warnings.length === 1 && /\[\?schedule nope\]/.test(res.markdown), 'a template prints {{schedule doors}} as a table and {{specification}} as sections; an unknown schedule is a warning', res.warnings);
+  ok(tb && tb.head.length === 7 && tb.rows.length === 3 && res.blocks.some((b) => b.t === 'h' && b.runs.map((r) => r.s).join('') === 'Walls') && res.warnings.length === 1 && /\[\?schedule nope\]/.test(res.markdown), 'a template prints {{schedule doors}} as a table and {{specification}} as sections; an unknown schedule is a warning', res.warnings);
   ok(DF.figureTables().length === 1 && DF.figureTables()[0].lines[0].ids.length === 1, 'the document keeps the elements behind the schedule\'s lines for the preview (BK.142)');
   const TPL = await import(path.join(APP, 'doc-templates.js'));
   ok(TPL.TEMPLATES.find((x) => x.id === 'working')?.text.includes('{{schedule roomfinishes}}') && TPL.TEMPLATES.find((x) => x.id === 'spec')?.text.includes('{{specification}}') && t('sx.su889.tpl.working') === 'Working drawing schedules', 'two templates ship: Working drawing schedules (doors, windows, finishes) and Specification');
   void TB; void QF;
+
+  // ================================================================================================ MW.203 formula columns and cells typed in
+  console.log('== MW.203 formula columns, and cells you type in or paste into');
+  {
+    const SC = await import(path.join(APP, 'schedule-cells.js'));
+    const e2 = await boot(new TextEncoder().encode(N.newBuilding({ name: 'Cells', levels: N.stackLevels(1, 3000, () => 'Ground'), fileName: 'c.ifc', now: new Date('2026-12-07T12:00:00Z') })));
+    const W2 = () => new ModelWriter(WebIFC, e2.api, e2.mid);
+    const g = OPS.snapshotModel(e2).levels[0];
+    // 8000 x 4000 with two cross walls: three rooms; four doors in the south wall
+    const seg = (a, b) => ({ a, b });
+    e2.modelChange(OPS.drawWalls({ storey: g.guid, typeKey: 'int-2x4', height: 2700, segs: [seg([0, 0], [9000, 0]), seg([9000, 0], [9000, 4000]), seg([9000, 4000], [0, 4000]), seg([0, 4000], [0, 0])] }));
+    e2.modelChange(OPS.drawWalls({ storey: g.guid, typeKey: 'int-2x4', height: 2700, segs: [seg([3000, 0], [3000, 4000]), seg([6000, 0], [6000, 4000])] }));
+    const sw = OPS.snapshotModel(e2).walls.find((x) => near(x.a[1], 0) && near(x.b[1], 0));
+    for (const [offset, width] of [[500, 900], [2000, 750], [3500, 800], [6500, 1000]]) e2.modelChange(OPS.placeOpening({ wall: sw.guid, typeKey: 'door-single', offset, width, height: 2100, sill: 0, hand: 'a', face: 'left' }));
+    const sched = () => SD.modelSchedules(e2, { units: 'm', t });
+    const ctx2 = () => ({ w: W2(), units: 'm', t, project: '', standard: {} });
+    let m2 = sched(); SD.withTables(m2.all, m2.snap);
+    ok(m2.all.doors.table.rows.length === 4 && m2.snap.derived.spaces.length === 3, 'four doors, three rooms', [m2.all.doors.table.rows.length, m2.snap.derived.spaces.length]);
+
+    // an old set-up is read and saved as before
+    const old = { id: 'old', name: 'Old', source: 'doors', layout: { totals: 'grand' }, props: [] };
+    ok(JSON.stringify(SL.cleanSetups([old]).setups[0]) === JSON.stringify(old), 'a set-up without formulas is unchanged', SL.cleanSetups([old]).setups[0]);
+    const before = JSON.stringify(SD.fillSetup(m2.all, old, ctx2()).laid);
+    const setup = { id: 'fx', name: 'Door areas', source: 'doors', layout: { columns: ['mark', 'width'] }, props: [], formulas: [{ id: 'area', label: 'Area', expr: 'width * height', unit: 'm' }, { id: 'check', label: 'Check', expr: 'if(width < 0.8, "narrow", "ok")', unit: 'm' }, { id: 'bad', label: 'Bad', expr: 'width +' }] };
+    const cleaned = SL.cleanSetups([setup]);
+    ok(cleaned.setups[0].formulas.length === 2 && cleaned.errors.length === 1 && /Bad.*cannot be read/.test(cleaned.errors[0]), 'a formula that cannot be read is dropped with words', cleaned.errors);
+    e2.modelChange(SL.saveSetupsOp([old, setup]));
+    const back = SL.readSetups(W2());
+    ok(back.length === 2 && back[1].formulas?.map((f) => f.label).join() === 'Area,Check' && !('formulas' in back[0]), 'formulas are kept in the file', back);
+    m2 = sched(); SD.withTables(m2.all, m2.snap);
+    ok(JSON.stringify(SD.fillSetup(m2.all, back[0], ctx2()).laid) === before, 'the old set-up lays out the same');
+    let f = SD.fillSetup(m2.all, back[1], ctx2());
+    // widths 0.9 0.75 0.8 1.0 x 2.1 = 1.89 1.575 1.68 2.1 = 7.245 m²
+    ok(f.laid.colIds.join() === 'mark,width,fx-area,fx-check', 'a set-up that names its columns still shows its formula columns', f.laid.colIds);
+    const rows = f.laid.lines.filter((l) => l.kind === 'row');
+    ok(rows.map((l) => l.vals[2]).reduce((a, b) => a + b, 0) === 7245000 && rows[1].cells[3] === 'narrow' && rows[2].cells[3] === 'ok', 'areas and words per row', rows.map((l) => l.cells));
+    const total = f.laid.lines.at(-1);
+    ok(total.kind === 'total' && total.vals[2] === 7245000 && /^7\.2[45] m²$/.test(total.cells[2]), 'the area column is totalled', total);
+    const sheet = SL.sheetOf(f.laid, 'm');
+    ok(sheet.rows[1][2].v === 1.89 && sheet.rows.at(-1)[2].v === 7.245, 'numbers in the workbook', [sheet.rows[1][2], sheet.rows.at(-1)[2]]);
+    ok(SL.flat(f.laid).head.join() === 'Mark,' + f.laid.head[1] + ',Area,Check', 'sheets and CSV take the columns', SL.flat(f.laid).head);
+    const ft = SD.fillSetup((() => { const x = SD.modelSchedules(e2, { units: 'ftin', t }); SD.withTables(x.all, x.snap); return x.all; })(), back[1], { ...ctx2(), units: 'ftin' });
+    ok(ft.laid.lines.filter((l) => l.kind === 'row').map((l) => l.vals[2] + l.cells[3]).join() === rows.map((l) => l.vals[2] + l.cells[3]).join(), 'the same result in feet and inches');
+
+    // which cells can be typed in
+    const view = (key, props = [], layout = {}) => {
+      const x = sched(); SD.withTables(x.all, x.snap);
+      const p = SL.withProps(x.all[key].table, props, W2(), { varies: 'varies' });
+      const r = SL.layOut(p.table, layout, { units: 'm', t, standard: {} });
+      return { ...r, table: p.table, cells: SC.cellsOf({ source: key, table: p.table, laid: r.laid, snap: x.snap, w: W2() }), snap: x.snap };
+    };
+    let v = view('doors', [{ name: 'Fire rating' }]);
+    const at = (id) => v.laid.colIds.indexOf(id);
+    const li = (mark) => v.laid.lines.findIndex((l) => l.cells[0] === mark);
+    ok(['mark', 'width', 'height', 'prop-fire-rating'].every((c) => v.cells(0, at(c)).ok) && v.cells(0, at('type')).why === 'fixed' && v.cells(v.laid.lines.length - 1, 0).why === 'line', 'mark, size and property cells can be typed in; type and total cannot');
+    const grouped = view('doors', [], { groupBy: 'type', totals: 'groups' });
+    ok(grouped.cells(0, 0).why === 'line' && grouped.cells(grouped.laid.lines.findIndex((l) => l.kind === 'subtotal'), 0).why === 'line', 'a group heading or subtotal is read-only');
+    const walls = view('walls');
+    ok(walls.cells(0, walls.laid.colIds.indexOf('count')).why === 'several', 'a line of several walls is read-only', walls.cells(0, 2));
+
+    const merge = (a, b) => { const bef = new Map(a.before); for (const [id, line] of b.before) if (!bef.has(id) && !a.created.includes(id)) bef.set(id, line); return { created: [...a.created, ...b.created], before: bef, retyped: [...(a.retyped || []), ...(b.retyped || [])] }; };
+    const doorsNow = () => OPS.snapshotModel(e2).openings.filter((o) => o.kind === 'door').sort((a, b) => a.offset - b.offset);
+    const write = (edits) => { let got = null; e2.modelChange(SC.writeCells(edits, { merge, done: (r) => { got = r; } })); return got; };
+    const marks0 = doorsNow().map((o) => o.mark);
+    // one mark, and undo
+    let ed1 = SC.editOf(v.cells(li(marks0[0]), 0), 'D-07', { units: 'm', shown: marks0[0] });
+    write([ed1.edit]);
+    ok(doorsNow()[0].mark === 'D-07', 'the mark is the element’s Tag', doorsNow()[0].mark);
+    e2.undo(); ok(doorsNow()[0].mark === marks0[0], 'Undo brings the old mark back', doorsNow()[0].mark);
+    e2.redo(); ok(doorsNow()[0].mark === 'D-07', 'Redo');
+    e2.undo();
+    // width: 0.95 in metres
+    v = view('doors');
+    const wcell = v.cells(li(marks0[1]), at('width'));
+    ok(SC.editOf(wcell, '0.05', { units: 'm', shown: 'x' }).error === 'model.err.length' && SC.editOf(wcell, 'wide', { units: 'm', shown: 'x' }).error === 'model.err.length', 'the same limits as Properties');
+    write([SC.editOf(wcell, '0.95', { units: 'm', shown: '0.75' }).edit]);
+    ok(near(doorsNow()[1].width, 950) && near(doorsNow()[1].height, 2100) && near(doorsNow()[0].width, 900), 'that door is 950 wide, the others as before', doorsNow().map((o) => o.width));
+    e2.undo(); ok(near(doorsNow()[1].width, 750), 'undone', doorsNow()[1].width);
+    e2.redo(); ok(near(doorsNow()[1].width, 950), 'redone');
+    // a height that does not fit the wall is refused, with the model unchanged
+    let refused = null;
+    v = view('doors');
+    try { write([SC.editOf(v.cells(li(marks0[0]), at('height')), '5', { units: 'm', shown: 'x' }).edit]); } catch (e) { refused = e.key; }
+    ok(refused === 'model.err.tootall' && near(doorsNow()[0].height, 2100), 'a door taller than its wall is refused', refused);
+
+    // a property: written to the standard set of the element
+    v = view('doors', [{ name: 'Fire rating' }]);
+    const col = at('prop-fire-rating');
+    const two = [li(marks0[0]), li(marks0[2])].map((i) => SC.editOf(v.cells(i, col), 'EI30', { units: 'm', shown: '' }).edit);
+    write(two);
+    const rated = () => doorsNow().map((o) => W2().readPset(o.id, 'Pset_DoorCommon')?.FireRating || '');
+    ok(rated().join() === 'EI30,,EI30,', 'FireRating in Pset_DoorCommon of those two doors only', rated());
+    e2.undo(); ok(rated().join('') === '', 'one undo step for both', rated());
+    e2.redo(); ok(rated().join() === 'EI30,,EI30,', 'redone', rated());
+    // a set two elements share is copied before one of them changes
+    {
+      const [a, b] = doorsNow();
+      e2.modelChange(OPS.op((w) => { const ps = w.pset('Shared_Set', [['Colour', 'IFCLABEL', 'white']]); w.relate(a.id, ps); w.relate(b.id, ps); return { ids: [] }; }));
+      v = view('doors', [{ name: 'Colour' }]);
+      write([SC.editOf(v.cells(li(a.mark), at('prop-colour')), 'red', { units: 'm', shown: 'white' }).edit]);
+      ok(W2().readPset(a.id, 'Shared_Set').Colour === 'red' && W2().readPset(b.id, 'Shared_Set').Colour === 'white', 'only the typed door changes', [W2().readPset(a.id, 'Shared_Set'), W2().readPset(b.id, 'Shared_Set')]);
+    }
+
+    // paste: three marks down, one undo step; a column beyond that cannot be typed is skipped and counted
+    v = view('doors');
+    const grid = v.laid.lines.map((l, i) => (l.kind === 'row' ? l.cells.map((shown, j) => ({ shown, cell: v.cells(i, j) })) : null)).filter(Boolean);
+    let p = SC.planPaste(grid, [0, 0], 'A1\r\nA2\r\nA3\r\n', { units: 'm' });
+    ok(p.edits.length === 3 && Object.keys(p.skipped).length === 0, 'three cells', p);
+    const had = e2.changes.length, was = doorsNow().map((o) => o.mark).join();
+    write(p.edits);
+    ok(e2.changes.length === had + 1 && ['A1', 'A2', 'A3'].every((x) => doorsNow().some((o) => o.mark === x)), 'three marks in one step', doorsNow().map((o) => o.mark));
+    e2.undo(); ok(doorsNow().map((o) => o.mark).join() === was, 'and one undo takes them back', doorsNow().map((o) => o.mark));
+    p = SC.planPaste(grid, [3, 0], 'B1\tsliding\nB2', { units: 'm' });
+    ok(p.edits.length === 1 && p.skipped.fixed === 1 && p.skipped.outside === 1, 'what cannot be typed is skipped and counted', p.skipped);
+
+    // rooms: name and number through the same operation as Properties
+    v = view('rooms');
+    write([SC.editOf(v.cells(0, at('name')), 'Study', { units: 'm', shown: v.laid.lines[0].cells[at('name')] }).edit]);
+    ok(OPS.snapshotModel(e2).derived.spaces.some((s) => s.name === 'Study'), 'a room renamed');
+    ok(SC.editOf(v.cells(0, at('name')), '', { units: 'm', shown: 'x' }).error === 'sched.cell.err.empty', 'a room keeps a name');
+  }
+
+  console.log('== MW.220 finishing materials: tile materials, a diagonal floor, offcuts, paint cans, casings');
+  {
+    const S3 = OPS.snapshotModel(ed);
+    const opts = () => ({ fmtLen: (mm) => String(Math.round(mm)), fmtArea: (a) => (a / 1e6).toFixed(2), fmtVol: (v) => (v / 1e9).toFixed(3), t });
+    const loops = SD.modelSchedules(ed, { units: 'mm', t }).loopsFor;
+    const mk = (extra = {}, tile = {}, room = {}) => ({ format: 'cadcraft-finishes', version: 1, finishes: [
+      { id: 'ti', name: 'Floor tile', kind: 'tile', thickness: 8, tile: { length: 300, width: 300, joint: 3, waste: 0, ...tile } },
+      { id: 'pa', name: 'Paint', kind: 'coat', thickness: 0, coat: { coats: 2, primer: true, cover: 10, primerCover: 8, cans: [2.5, 10] } }],
+      rooms: { [room1.guid]: { floor: 'ti', ...room }, [room2.guid]: { walls: 'pa' } }, zones: [], ...extra });
+    const run = (doc) => FM.finishSchedules(doc, S3, loops, opts());
+    const A0 = run(mk());
+    const M0 = A0.finishmaterials;
+    const of = (sc, item) => sc.rows.filter((r) => r[0] === t('fin.mat.' + item));
+    ok(M0 && M0.title === 'Finishing materials' && M0.cols.map((c) => c.id).join() === 'item,where,finish,net,length,liters,kg,count,buy', 'the schedule and its columns', M0?.cols);
+    // room 101: 4885.7 x 3885.7 = 18.985 m2; adhesive 4 kg/m2 = 75.94 kg
+    ok(of(M0, 'adhesive')[0][6] === '75.94' && Number(of(M0, 'grout')[0][5]) > 0 && Number(of(M0, 'spacers')[0][7]) > 100 && /Packs of 100: \d+/.test(of(M0, 'spacers')[0][8]), 'adhesive in kg, grout in liters, spacers counted and packed', [of(M0, 'adhesive')[0], of(M0, 'grout')[0], of(M0, 'spacers')[0]]);
+    const g5 = run(mk({}, { joint: 5 })).finishmaterials;
+    ok(Number(of(g5, 'grout')[0][5]) > Number(of(M0, 'grout')[0][5]), 'a 5 mm joint takes more grout than 3 mm', [of(g5, 'grout')[0][5], of(M0, 'grout')[0][5]]);
+    const paint = of(M0, 'paint')[0], primer = of(M0, 'primer')[0];
+    ok(paint && primer && Number(paint[5]) > 0 && /× 10 L|× 2\.5 L/.test(paint[8]) && M0.rows.every((r) => r.length === 9), 'paint and primer in liters with cans', [paint, primer]);
+    const D1 = run(mk({}, {}, { pattern: 'diagonal' })), D2 = run(mk({}, { offcuts: true }, { pattern: 'diagonal' }));
+    const count = (A) => A.finishtotals.rows.find((r) => r[0] === 'Floor tile');
+    ok(count(D1)[3] !== count(A0)[3] && count(D1)[4] !== count(A0)[4] && Number(count(D2)[5]) < Number(count(D1)[5]) && D2.finishtotals.cols.at(-1).id === 'saved' && Number(count(D2).at(-1)) === Number(count(D1)[5]) - Number(count(D2)[5]) && !A0.finishtotals.cols.some((c) => c.id === 'saved'),
+      'diagonal changes whole and cut; offcuts lower the tiles to order and a Saved column says how many', [count(A0), count(D1), count(D2)]);
+    ok(of(M0, 'casing').length === 0, 'casings are not counted until asked');
+    const C = run(mk({ casings: { width: 60, stock: 2400, frame: 100 } })).finishmaterials;
+    const cs = of(C, 'casing'), jb = of(C, 'jamb');
+    // two doors in int-2x4 (an inner wall, 114.3): 2 x (2 x 2100 + 900 + 120) = 10 440 and 2 x (2 x 2100 + 800 + 120) = 10 240; jambs 14.3 wide
+    ok(cs.length === 3 && cs.map((r) => r[4]).sort().join() === '10240,10440,20680' && /Lengths of 2400: \d+/.test(cs.at(-1)[8]) && jb.length === 3 && jb.slice(0, 2).map((r) => r[4]).sort().join() === '5000,5100', 'casing length per door, both faces, the lengths to buy and the jamb extensions', [cs, jb]);
+    ed.modelChange(FM.saveFinishesOp(mk({ casings: { width: 70, windows: true } }, { offcuts: true, adhesive: 5 }, { pattern: 'diagonal' })));
+    const back = FM.readFinishes(W());
+    ok(back.casings.width === 70 && back.casings.windows && back.rooms[room1.guid].pattern === 'diagonal' && back.finishes[0].tile.offcuts && back.finishes[0].tile.adhesive === 5 && back.finishes[1].coat.primer, 'kept in the file and read back', back);
+    await call('finishes_set', { rooms: { [room1.guid]: { pattern: 'brick' } } });
+    ok(FM.readFinishes(W()).casings?.width === 70 && FM.readFinishes(W()).rooms[room1.guid].pattern === 'brick', 'the assistant tool keeps the casings and sets a floor pattern');
+    ok(SD.modelSchedules(ed, { units: 'mm', t }).all.finishmaterials?.rows.length > 0, 'the schedule is among the model\'s schedules');
+  }
+
+  console.log('== MW.1129 skirting pieces, bags and a wet room on the real rooms');
+  {
+    const S4 = OPS.snapshotModel(ed);
+    const opts = () => ({ fmtLen: (mm) => String(Math.round(mm)), fmtArea: (a) => (a / 1e6).toFixed(2), fmtVol: (v) => (v / 1e9).toFixed(3), t });
+    const loops = SD.modelSchedules(ed, { units: 'mm', t }).loopsFor;
+    const mk = (extra = {}, sub = {}, room = {}) => ({ format: 'cadcraft-finishes', version: 1, finishes: [{ id: 'ti', name: 'Floor tile', kind: 'tile', thickness: 8, tile: { length: 300, width: 300, joint: 3, waste: 0 }, substrate: { name: 'Screed', thickness: 50, ...sub } }],
+      rooms: { [room1.guid]: { floor: 'ti', skirting: { name: 'Oak 70', height: 70 }, ...room } }, zones: [], ...extra });
+    const run = (doc) => FM.finishSchedules(doc, S4, loops, opts());
+    const ins = FM.roomInputs(S4, loops).find((r) => r.key === room1.guid);
+    ok(ins.edges.every((e) => Array.isArray(e.a) && Array.isArray(e.b) && e.ring === 0), 'each edge of a room hands over its two points and its ring', ins.edges[0]);
+    const plain = run(mk()).finishmaterials;
+    ok(!plain.rows.some((r) => /Skirting|Waterproofing|Bags/.test(r[0])), 'nothing typed: no skirting piece, bag or wet-room line');
+    const X = run(mk({}, { bagYield: 12.5 }, { skirting: { name: 'Oak 70', height: 70, stock: 2400, caps: 'door' }, wet: { height: 2000, cover: 1, coats: 2, band: 120 } })).finishmaterials;
+    const line = (item) => X.rows.find((r) => r[0] === t('fin.mat.' + item));
+    const doorsHere = ins.edges.flatMap((e) => e.openings).filter((o) => o.door).length;
+    ok(line('skirtinside')[7] === '4' && line('skirtoutside')[7] === '0' && Number(line('skirtcaps')[7]) === 2 * doorsHere && /Lengths of 2400: \d+/.test(line('skirtjoiners')[8]), 'a rectangular room: 4 inside corners, no outside, two caps a door, joiners with lengths to buy', X.rows.filter((r) => /Skirting/.test(r[0])));
+    // 4885.7 x 3885.7 = 18.985 m2 x 50 mm = 949.2 liters / 12.5 = 75.9: 76 bags
+    ok(line('bags')[7] === '76' && Number(line('bags')[5]) > 949 && Number(line('bags')[5]) < 950, 'screed in bags: 949 liters, 76 bags of 12.5', line('bags'));
+    ok(line('waterproof') && Number(line('waterproof')[5]) > 0 && Number(line('waterband')[4]) > 15000 && /rounded up/.test(X.note) && /wet height/.test(X.note), 'wet room: area, liters, band, and the rules in the note', [line('waterproof'), line('waterband')]);
+    const back = FM.finishSchedules({ ...mk({}, {}, { floorStart: 'tr' }) }, S4, loops, opts());
+    ok(back.finishtotals.rows.length === 1, 'a floor start in the document is read');
+  }
+
+  // ================================================================================================ MW.860 materials and sizes in the schedules; the furniture schedule
+  console.log('== MW.860 materials and sizes typed in the schedules; the furniture schedule');
+  {
+    const SC = await import(path.join(APP, 'schedule-cells.js'));
+    const MC = await import(path.join(APP, 'schedule-model-cells.js'));
+    const FO = await import(path.join(APP, 'family-ops.js'));
+    const TR = await import(path.join(APP, 'trust-agents.js'));
+    const M = await boot(new TextEncoder().encode(N.newBuilding({ name: 'Furnished', levels: N.stackLevels(1, 3000, () => 'Level 1'), fileName: 'f.ifc', now: new Date('2026-12-14T12:00:00Z') })));
+    const l1 = OPS.snapshotModel(M).levels[0];
+    const C = [[0, 0], [6000, 0], [6000, 4000], [0, 4000]];
+    M.modelChange(OPS.drawWalls({ storey: l1.guid, segs: C.map((p, i) => ({ a: p, b: C[(i + 1) % 4] })), typeKey: 'concrete-200', height: 2700 }));
+    M.modelChange(OPS.drawWalls({ storey: l1.guid, segs: [{ a: [3000, 0], b: [3000, 4000] }], typeKey: 'int-2x4', height: 2700 }));
+    for (const x of [500, 1600]) M.modelChange(FO.placeFamily({ storey: l1.guid, family: 'fam-desk', x, y: 1000 }));
+    M.modelChange(FO.placeFamily({ storey: l1.guid, family: 'fam-desk', x: 4000, y: 1000, values: { Width: 1600 } }));
+    const read = () => { const r = SD.modelSchedules(M, { units: 'mm', t }); SD.withTables(r.all, r.snap); return r; };
+    const layout = (r, k) => SL.layOut(r.all[k].table, {}, { units: 'mm', t, project: '', standard: {}, w: r.w }).laid;
+    const cellsFor = (r, k) => { const laid = layout(r, k); const model = MC.modelCells(M, laid.lines.flatMap((l) => (l.kind === 'row' ? l.ids : []))); return { laid, cell: SC.cellsOf({ source: k, table: r.all[k].table, laid, snap: r.snap, w: r.w, model }), at: (id) => laid.colIds.indexOf(id) }; };
+    let r = read();
+    let f = r.all.furniture;
+    ok(f && f.rows.length === 2 && f.total.at(-1) === '3' && f.rows.map((x) => x.at(-1)).sort().join() === '1,2' && f.head.length === 8, 'furniture: three desks in two lines (two alike), count 3', f && f.rows);
+    ok(f.rows.every((x) => x[2] === 'Level 1' && x[4] === '700' && x[5] === '740') && f.rows.map((x) => x[3]).sort().join() === '1400,1600', 'furniture: level, width, depth, height', f.rows);
+    ok(SD.modelSchedules(M, { units: 'mm', t }).all.walls.head.at(-1) === t('sched.col.material') && r.all.doors.head.includes(t('sched.col.material')), 'walls and doors have the Material column');
+    let F = cellsFor(r, 'walls');
+    const rowOf = (laid, re) => laid.lines.findIndex((l) => l.kind === 'row' && re.test(l.cells[0]));
+    const conc = rowOf(F.laid, /concrete|200/i), stud = F.laid.lines.findIndex((l, i) => l.kind === 'row' && i !== conc);
+    const cc = F.cell(conc, F.at('material')), cs = F.cell(stud, F.at('material'));
+    ok(cc.ok && cc.kind === 'model' && cc.n === 4 && !cs.ok && cs.detail === 'layers', 'wall material: the one-layer type is typed for its 4 walls; a layered wall is gray (layers)', [cc, cs]);
+    const ct = F.cell(conc, F.at('thickness')), cn = F.cell(conc, F.at('count'));
+    ok(ct.ok && ct.column === 'Size.Thickness' && ct.n === 4 && !cn.ok, 'thickness is typed for the 4 walls; the count is not', [ct, cn]);
+    const matNow = (rr) => rr.all.walls.rows.map((x) => x.at(-1));
+    const before = matNow(r).join('|');
+    const e = SC.editOf(cc, 'Rammed earth', { units: 'mm', shown: F.laid.lines[conc].cells[F.at('material')] });
+    let plan = MC.planModel(M, [e.edit], { units: 'mm' });
+    ok(plan.n === 4 && plan.others === 0 && plan.changes === 4, 'the plan says 4 walls, nothing outside the row', plan);
+    const steps = M.changes.length;
+    let said = null;
+    M.modelChange(SC.writeCells([e.edit], { merge: TR.mergeJournals, units: 'mm', scope: 'type', done: (d) => { said = d; } }));
+    ok(matNow(read()).includes('Rammed earth') && said.changed === 4 && !said.failed.length && M.changes.length === steps + 1, 'the four walls take the material in one step', [matNow(read()), said]);
+    M.undo();
+    ok(matNow(read()).join('|') === before, 'one Undo puts it back', matNow(read()));
+    // a row that stands for only some of a type's walls: the others are counted before anything is written
+    const two = { ...e.edit, guids: e.edit.guids.slice(0, 2) };
+    plan = MC.planModel(M, [two], { units: 'mm' });
+    ok(plan.ask && plan.n === 2 && plan.others === 2, 'two of the four typed: two more share the type', plan);
+    r = read(); F = cellsFor(r, 'furniture');
+    const wide = F.laid.lines.findIndex((l) => l.kind === 'row' && l.cells[3] === '1400');
+    const cw = F.cell(wide, F.at('width'));
+    ok(cw.ok && cw.n === 2, 'furniture width: the line of two desks is typed', cw);
+    const we = SC.editOf(cw, '1500', { units: 'mm', shown: '1400' });
+    plan = MC.planModel(M, [we.edit], { units: 'mm' });
+    ok(plan.n === 2 && plan.changes === 2 && plan.others === 0, 'both desks of the size, none besides', plan);
+    M.modelChange(SC.writeCells([we.edit], { merge: TR.mergeJournals, units: 'mm', scope: 'type' }));
+    ok(read().all.furniture.rows.map((x) => x[3]).sort().join() === '1500,1600', 'the two desks are 1500 wide', read().all.furniture.rows);
+    M.undo();
+    ok(read().all.furniture.rows.map((x) => x[3]).sort().join() === '1400,1600', 'Undo puts them back');
+    r = read(); F = cellsFor(r, 'furniture');
+    const m1 = F.cell(wide, F.at('material')), nm = F.cell(wide, F.at('name'));
+    ok(!nm.ok, 'a furniture name is not typed here', nm);
+    ok(m1.ok || (!m1.ok && m1.detail), 'furniture material: typed, or gray with its reason', m1);
+    const paste = SC.planPaste([[{ cell: cc, shown: 'Concrete' }]], [0, 0], 'Brick', { units: 'mm' });
+    ok(paste.edits.length === 1 && paste.edits[0].kind === 'model' && paste.edits[0].guids.length === 4, 'paste makes the same edit', paste);
+    ok(SC.editOf(ct, 'abc', { units: 'mm', shown: '200' }).error === 'model.err.length', 'a size that is not a length is refused');
+  }
 
   console.log('\n' + good + ' ok, ' + bad + ' failed');
   return bad ? 1 : 0;

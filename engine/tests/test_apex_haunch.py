@@ -224,8 +224,11 @@ def test_kink_flange_braces_17b():
     new = [m for m in on if m["line"] in ("RA8", "RB8")]
     assert len(new) == 16 and not [m for m in off + sized if m["line"] in ("RA8", "RB8")]   # NEGATIVE CONTROLS
     a3 = [m for m in new if m["line"] == "RA8" and m["start"][0] == 12000.0]
-    assert len(a3) == 2 and all(m["start"] == [12000.0, pytest.approx(9472.138, abs=1e-3), pytest.approx(6630.643, abs=1e-3)] for m in a3)
-    assert sorted(m["end"][0] for m in a3) == [11635.0, 12365.0] and all(m["length"] == pytest.approx(516.188, abs=1e-3) for m in a3)
+    # item 20 (2026-12-16): the brace plane moves 26 (t/2 + b/2) up the slope onto the Z's free web face: s 9 513.881 → roof
+    # point y 9 466.666, z 6 946.667; × −315 along the normal → y 9 498.010, z 6 633.230 (old 9 472.138, 6 630.643); the bolt
+    # (work_end) 365 along X as before, the angle 25 past it: length 365 √2 + 25 = 541.188 (old 516.188)
+    assert len(a3) == 2 and all(m["start"] == [12000.0, pytest.approx(9498.010, abs=2e-3), pytest.approx(6633.230, abs=2e-3)] for m in a3)
+    assert sorted(m["work_end"][0] for m in a3) == [11635.0, 12365.0] and all(m["length"] == pytest.approx(541.188, abs=1e-3) for m in a3)
     assert all(m["profile"] == "L50x5" for m in new)
     assert sorted(m["start"][0] for m in new if m["line"] == "RB8") == [0.0, 6000.0, 6000.0, 12000.0, 12000.0, 18000.0, 18000.0, 24000.0]
     # the other braces are the same with and without (only the 16 added)
@@ -235,4 +238,28 @@ def test_kink_flange_braces_17b():
     out = peb_building(bb)
     ms, info = _frame_info(bb, 2)
     for kk in _kinks(ms, info):
-        assert nearest_flange_brace(kk, out, 12000.0, 0.1)["eave"]["distance_along_rafter"] == pytest.approx(971.97, abs=0.1)
+        # item 20: the brace 26 nearer the kink (old 971.97)
+        assert nearest_flange_brace(kk, out, 12000.0, 0.1)["eave"]["distance_along_rafter"] == pytest.approx(971.97 - 26, abs=0.1)
+
+
+@pytest.mark.slow
+def test_apex_building_analysis_collateral_statics_by_hand():
+    """The whole apex building through analyse_building (through the test runner's analysis cache when it is on; branch
+    test-speedup, user 2026-11-25). By hand, interior frame line 3, case C (collateral, unfactored): 0.10 kN/m² of plan ×
+    tributary 6.0 m = 0.6 kN/m on plan over both rafters, from the column's inner face to the ridge. Column depth at the eave
+    = hw_knee 475 + 2 × tf 10 = 495 → plan 2 × (12 000 − 495) = 23 010 mm → ΣV = 0.6 × 23.010 = 13.806 kN; the frame is
+    symmetric → VA = VB = 6.903 kN and ΣH = 0 (the thrusts cancel). What this cannot close: the statics do not depend on the
+    apex haunch (building1-sized gives the same ΣV); the haunch geometry itself is checked by the tests above."""
+    from engine.analysis.building_analysis import analyse_building
+    from engine.peb.loads_input import LoadsInput
+    b, fx = _fx("building1-apex.json")
+    b = resolve(b)[0]
+    an = analyse_building(b, LoadsInput(**fx["loads"]))
+    f3 = next(f for f in an["frames"] if f["line"] == "3")
+    res = f3["result"]
+    assert res["tributary_m"] == pytest.approx(6.0)
+    R = res["results"]["C"]["reactions"]
+    assert sum(v[1] for v in R.values()) == pytest.approx(0.10 * 6.0 * 2 * (12000 - 495) / 1000, abs=2e-3)   # 13.806 kN
+    assert R["BA"][1] == pytest.approx(6.903, abs=2e-3) and R["BB"][1] == pytest.approx(6.903, abs=2e-3)
+    assert sum(v[0] for v in R.values()) == pytest.approx(0.0, abs=2e-3)
+    assert an["input"]["span"] == 24000 and an["banner"].startswith("NOT FOR ISSUE")

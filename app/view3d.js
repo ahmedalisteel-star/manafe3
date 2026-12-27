@@ -36,6 +36,7 @@
  *     state); textures are kept by hash between rebuilds and let go when no picture uses them.
  * ref = { kind: 'member'|'conn'|'footing'|'stair'|'picture', id }.
  */
+import { tessellate as tessellateOutline } from './plate.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { clipLoopV, endX } from './geom.js';
@@ -43,9 +44,11 @@ import { nodes as gridNodes } from './model.js';
 import { barPolyline, BARS } from './rebar.js';
 import { barOf as rcBarOf } from './rc-detail.js';   // 0.9 RC.1
 import { tessellate } from './rc/bars.js';
+import { meshWires, MESH_OUTLINE_ABOVE } from './rc/mesh.js';   // MW.407
 import { lassoMode, nextMode, thin } from './lasso-core.js';
 import { snapOffset } from './transform.js';
-import { onMouse, panButton } from './input-mouse.js';   // 0.5 IP.3: the menu style's wheel and buttons (input-detailcraft.js)
+import { onMouse, panButton } from './input-mouse.js';
+import { bevelTriangles } from './manafe3/shaped-plate.js';   // Manafe3 (changed file, F2 #6)   // 0.5 IP.3: the menu style's wheel and buttons (input-detailcraft.js)
 
 const MM = 0.001;
 const SNAP_PX = 18, SNAP_TOUCH = 34, TAP_PX = 5, TAP_TOUCH = 12, LONG_MS = 550;
@@ -79,8 +82,12 @@ export class View3D {
     this.selection = [];
     this.placing = false;
     this.rubberFrom = null;
+    this.cranes = [];     // FX.1098: the Erection tab's cranes [{ name, at: [x, y], hookHeight (mm, 0 = none), reach (mm, the chart's last radius) }], drawn in the overlay
+    this.spotWelds = [];  // MW.659: [{ p, label }] spot welds read from a CSV file, drawn in the overlay
+    this.movie = null;    // FX.1098: the erection movie's frame: { segs: [[[x,y,z],[x,y,z]], ...] } (boom, hook line, the load's boxes), in mm
     this.ghost = null;
     this.showBolts = true;
+    this.barsMode = 'show';   // FX.1116: 'show' (the layer color), 'soft' (quiet gray, see-through) or 'hide' reinforcement bars and mesh in 3D
     this.hiddenPhases = new Set();
     try { if (localStorage.getItem('detailcraft.nobatch') === '1') this.batchParts = false; } catch (e) { /* no storage: batched */ }   // a switch for telling a drawing problem from a batching one (0.10 PERF.36)
     this.hoverNode = null;
@@ -123,10 +130,14 @@ export class View3D {
 
   /** Screen point (CSS px in the canvas) of a model point in mm — for winsel.js. */
   project(p) { return this.toScreen(p); }
+  /** DC.132: how far each side of the grid line the elevation view keeps (mm): the app passes the elevation's depth in the mode's options (elevdepth.js); 1000 when it does not. */
+  elevDepth() { return Number.isFinite(this.modeOpts.depth) && this.modeOpts.depth > 0 ? this.modeOpts.depth : 1000; }
+  /** DC.132: the depth changed while the elevation is shown: cut again, no refit. */
+  setDepth(d) { if (this.mode !== 'elevation') return; this.modeOpts = { ...this.modeOpts, depth: d }; this.applyClipping(); }
   /** The view's cut as winsel.js planes (mm): kept where n·p + d ≥ 0. */
   cutPlanes() {
     if (this.mode === 'plan' && this.modeOpts.level) return [{ n: [0, 0, -1], d: this.modeOpts.level.z + 1500 }];
-    if (this.mode === 'elevation' && this.modeOpts.grid) { const y = this.modeOpts.grid.at, k = this.elevAxis(); return [{ n: k === 0 ? [-1, 0, 0] : [0, -1, 0], d: y + 1000 }, { n: k === 0 ? [1, 0, 0] : [0, 1, 0], d: -(y - 1000) }]; }   // Manafe3: x grids too (field fix 17)
+    if (this.mode === 'elevation' && this.modeOpts.grid) { const y = this.modeOpts.grid.at, k = this.elevAxis(), dp = this.elevDepth(); return [{ n: k === 0 ? [-1, 0, 0] : [0, -1, 0], d: y + dp }, { n: k === 0 ? [1, 0, 0] : [0, 1, 0], d: -(y - dp) }]; }   // Manafe3: x grids too (field fix 17); DC.132: the elevation's depth
     return [];
   }
   /** Manafe3 (changed file, field fix 17): the elevation's grid axis — 1 for a y line (y = at, the upstream view), 0 for an x line. */
@@ -186,8 +197,20 @@ export class View3D {
     this.mats.hover = new THREE.MeshBasicMaterial({ color: new THREE.Color(this.colors.pick), depthTest: false, transparent: true, opacity: 0.9 });
     this.mats.pickLine = new THREE.LineBasicMaterial({ color: new THREE.Color(this.colors.pick) });
     this.mats.rubber = new THREE.LineDashedMaterial({ color: new THREE.Color(this.colors.pick), dashSize: 150, gapSize: 90, depthTest: false });
+    this.styleBars();
     if (this.clipPlanes) this.applyClipping();
     this.render();
+  }
+
+  /** FX.1116: the bars' material by display mode (the bar lines and lap marks are made again from it). */
+  styleBars() {
+    delete this.mats.barLine; delete this.mats.lapMark;
+    if (this.barsMode === 'soft') {
+      const soft = new THREE.Color(this.colors.grid);
+      this.mats.bar = new THREE.MeshLambertMaterial({ color: soft, side: THREE.DoubleSide, transparent: true, opacity: 0.45, depthWrite: false });
+      this.mats.barLine = new THREE.LineBasicMaterial({ color: soft, transparent: true, opacity: 0.45 });
+      this.mats.lapMark = this.mats.barLine;
+    } else this.mats.bar = new THREE.MeshLambertMaterial({ color: new THREE.Color(this.colors.bar), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
   }
 
   resize() {
@@ -236,7 +259,9 @@ export class View3D {
         const geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
         this.root.add(new THREE.LineSegments(geo, i === 0 ? this.mats.grid : this.mats.gridFaint));
-        this.root.add(this.label(lv.name + ' (' + Math.round(lv.z) + ')', [x1 + 300, y0, lv.z], 'start'));
+        const lab = this.label(lv.name + ' (' + Math.round(lv.z) + ')', [x1 + 300, y0, lv.z], 'start');
+        lab.userData.levelZ = lv.z;   // FX.1182: the plan's cut does not clip a sprite, so applyClipping hides the labels of levels above the cut
+        this.root.add(lab);
       });
       const z0 = levels[0].z;
       for (const g of gx) { this.root.add(this.bubble(g.label, [g.at, y0 - 700, z0])); }
@@ -340,7 +365,7 @@ export class View3D {
       this.root.add(e);
       m.updateMatrixWorld();
       this.box.union(new THREE.Box3().setFromObject(m).applyMatrix4(new THREE.Matrix4().makeScale(1 / MM, 1 / MM, 1 / MM)));
-      for (const g of ft.bars) {
+      for (const g of this.barsMode === 'hide' ? [] : ft.bars) {
         const r = BARS.get(g.bar).db / 2;
         for (const set of g.sets) {
           const pts = barPolyline(g, set, 4).map((p) => v3(p));
@@ -359,6 +384,7 @@ export class View3D {
       const nBars = rcb.items.reduce((s, it) => s + it.res.groups.reduce((t2, g) => t2 + g.polys.length, 0), 0) + rcb.loose.reduce((s, g) => s + g.polys.length, 0);
       const tubes = nBars <= 3000;
       const drawBar = (pts, r, ref) => {
+        if (this.barsMode === 'hide') return;
         const v = pts.map((p) => v3(p));
         if (!tubes) { const geo = new THREE.BufferGeometry().setFromPoints(v); const l = new THREE.Line(geo, this.mats.barLine || (this.mats.barLine = new THREE.LineBasicMaterial({ color: this.colors.bar }))); this.root.add(l); return; }
         const path = new THREE.CurvePath();
@@ -389,6 +415,27 @@ export class View3D {
           const bar = rcBarOf(g.bar);
           for (const pts of g.polys) drawBar(tessellate(pts, g.rc, 4), bar.db / 2, { kind: 'rc', id: el.id });
         }
+        // MW.501: lap marks (a tick at each end of a lap, or a bracket along it) when laps are drawn as one line
+        if (it.res.marks?.length && this.barsMode !== 'hide') {
+          const segs = [];
+          for (const mk of it.res.marks) segs.push(v3(mk.pts[0]), v3(mk.pts[1]));
+          const ls = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(segs), this.mats.lapMark || (this.mats.lapMark = new THREE.LineBasicMaterial({ color: this.colors.bar })));
+          ls.userData.lapMarks = it.res.marks.length;
+          this.root.add(ls);
+        }
+        // welded mesh (MW.407): every wire as a thin line; above MESH_OUTLINE_ABOVE sheets only each sheet's outline (the tab says so)
+        for (const L of this.barsMode === 'hide' ? [] : it.res.info?.mesh || []) {
+          const F = it.res.info.frame, segs = [], outline = rcb.mesh.laids.reduce((n, x) => n + x.pieces.length, 0) > MESH_OUTLINE_ABOVE;
+          const P = (u, v, n) => v3([F.O[0] + F.eu[0] * u + F.ev[0] * v + F.en[0] * n, F.O[1] + F.eu[1] * u + F.ev[1] * v + F.en[1] * n, F.O[2] + F.eu[2] * u + F.ev[2] * v + F.en[2] * n]);
+          for (const p of L.pieces) {
+            if (outline) { const [u0, v0, u1, v1] = p.rect, n = L.n.outer; const c = [P(u0, v0, n), P(u1, v0, n), P(u1, v1, n), P(u0, v1, n)]; for (let i = 0; i < 4; i++) segs.push(c[i], c[(i + 1) % 4]); }
+            else for (const w of meshWires(F, L, p)) segs.push(v3(w[0]), v3(w[1]));
+          }
+          if (!segs.length) continue;
+          const geo = new THREE.BufferGeometry().setFromPoints(segs);
+          const ls = new THREE.LineSegments(geo, this.mats.barLine || (this.mats.barLine = new THREE.LineBasicMaterial({ color: this.colors.bar })));
+          this.root.add(ls);
+        }
       }
       for (const g of rcb.loose) {
         const bar = rcBarOf(g.bar);
@@ -417,7 +464,7 @@ export class View3D {
   /** What a scene holds besides the steel parts and bolts: when this text is the same, an update may keep all of it (0.11 PERF.36). */
   staticKey(state) {
     return JSON.stringify([state.grids, state.levels, state.footings, state.rc || null, (state.pictures || []).map((p) => [p.id, p.hash, p.x, p.y, p.z, p.px, p.mmPerPx, p.opacity, !!this.pictureSrc?.(p.hash)]),
-      [...this.hiddenPhases].sort(), this.showBolts, this.mode]);
+      [...this.hiddenPhases].sort(), this.showBolts, this.barsMode, this.mode]);
   }
 
   /**
@@ -578,7 +625,7 @@ export class View3D {
     const pr = p.profile, loops = pr.loops;
     // the profile is told apart by its name and its measured shape (a model's own profile may share a catalog name): width, depth, area and the outline's size
     const key = pr.name + '|' + pr.width + '|' + pr.depth + '|' + pr.area + '|' + loops.length + '|' + loops.reduce((n, l) => n + l.length, 0) + '|' + Math.round(p.length * 1000)
-      + '|' + (p.cuts.length ? JSON.stringify(p.cuts) : '') + '|' + (p.endCuts ? JSON.stringify(p.endCuts) : '')
+      + '|' + (p.cuts.length ? JSON.stringify(p.cuts) : '') + '|' + (p.endCuts ? JSON.stringify(p.endCuts) : '') + (p.outline ? '|' + JSON.stringify(p.outline) : '')
       + (pr.kind === 'SPL' ? '|' + p.voff + '|' + JSON.stringify(pr.outline) : '');   // Manafe3 (changed file): a built-up web's outline and offset are its own
     let ent = this.geoCache.get(key);
     if (!ent) {
@@ -755,7 +802,7 @@ export class View3D {
     }
   }
 
-  /** Plan: look down on a level (things more than 1.5 m above it are cut away). Elevation: look north at a lettered grid line (±1 m kept). */
+  /** Plan: look down on a level (things more than 1.5 m above it are cut away). Elevation: look north at a lettered grid line (its depth each side kept: 1 m unless the model says otherwise). */
   setMode(mode, opts = {}) {
     this.mode = mode; this.modeOpts = opts;
     this.camera = mode === '3d' ? this.persp : this.ortho;
@@ -769,13 +816,20 @@ export class View3D {
     const planes = [];
     if (this.mode === 'plan' && this.modeOpts.level) planes.push(new THREE.Plane(new THREE.Vector3(0, 0, -1), (this.modeOpts.level.z + 1500) * MM));
     if (this.mode === 'elevation' && this.modeOpts.grid) {
-      const y = this.modeOpts.grid.at, k = this.elevAxis();   // Manafe3: x grids too
-      planes.push(new THREE.Plane(k === 0 ? new THREE.Vector3(-1, 0, 0) : new THREE.Vector3(0, -1, 0), (y + 1000) * MM), new THREE.Plane(k === 0 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0), -(y - 1000) * MM));
+      const y = this.modeOpts.grid.at, k = this.elevAxis(), dp = this.elevDepth();   // Manafe3: x grids too; DC.132: the elevation's depth
+      planes.push(new THREE.Plane(k === 0 ? new THREE.Vector3(-1, 0, 0) : new THREE.Vector3(0, -1, 0), (y + dp) * MM), new THREE.Plane(k === 0 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0), -(y - dp) * MM));
     }
     this.clipPlanes = planes;
+    this.syncLevelLabels();
     for (const [k, m] of Object.entries(this.mats || {})) if (!['hover', 'rubber', 'node'].includes(k)) { m.clippingPlanes = planes; m.needsUpdate = true; }
     for (const m of this.picMats || []) { m.clippingPlanes = planes; m.needsUpdate = true; }
     this.render();
+  }
+
+  /** FX.1182: in a plan the model above the level's cut (1.5 m over it) is cut away; the labels of the levels up there go with it (a Level 2 label showed on the Level 1 plan). */
+  syncLevelLabels() {
+    const cut = this.mode === 'plan' && this.modeOpts.level ? this.modeOpts.level.z + 1500 : Infinity;
+    this.root.traverse((o) => { if (o.isSprite && typeof o.userData.levelZ === 'number') o.visible = o.userData.levelZ <= cut + 1e-6; });
   }
 
   /** Nodes that can be picked in this view. */
@@ -854,10 +908,25 @@ export class View3D {
     return { x: (v.x + 1) / 2 * r.width, y: (1 - v.y) / 2 * r.height, behind: v.z > 1 };
   }
 
+  /**
+   * PERF.81: toScreen for many points at once. toScreen made a Vector3 and read the canvas rectangle (a layout read) for EVERY point, so
+   * one pointer move over a few thousand grid nodes did that a few thousand times. This reads the rectangle once and reuses one vector;
+   * the arithmetic is the same two matrix steps, so every answer is the same number.
+   */
+  screenFn() {
+    const r = this.canvas.getBoundingClientRect(), w = r.width, h = r.height, cam = this.camera, v = new THREE.Vector3();
+    return (p) => {
+      v.set(p[0] * MM, p[1] * MM, p[2] * MM).applyMatrix4(cam.matrixWorldInverse).applyMatrix4(cam.projectionMatrix);
+      return { x: (v.x + 1) / 2 * w, y: (1 - v.y) / 2 * h, behind: v.z > 1 };
+    };
+  }
+
   nearestNode(px, py, touch = false) {
+    if (this.free) return this.freePoint(px, py, touch);   // FX.852: a point anywhere on a plane
     let best = null, bd = touch ? SNAP_TOUCH : SNAP_PX;
+    const toScreen = this.screenFn();   // PERF.81
     for (const n of this.activeNodes()) {
-      const s = this.toScreen(n.p);
+      const s = toScreen(n.p);
       if (s.behind) continue;
       const d = Math.hypot(s.x - px, s.y - py);
       if (d < bd) { bd = d; best = n; }
@@ -865,6 +934,22 @@ export class View3D {
     return best;
   }
 
+  /** FX.852: the point under the pointer on this.free's plane { n, p, step }: a grid node there when close, else rounded to the step. */
+  freePoint(px, py, touch = false) {
+    const { n, p, step } = this.free, k = n.findIndex((v) => Math.abs(v) > 0.5);
+    let best = null, bd = touch ? SNAP_TOUCH : SNAP_PX;
+    const toScreen = this.screenFn();   // PERF.81
+    for (const nd of this.nodeList || []) {
+      if (Math.abs(nd.p[k] - p[k]) > 0.5) continue;
+      const s = toScreen(nd.p), d = Math.hypot(s.x - px, s.y - py);
+      if (!s.behind && d < bd) { bd = d; best = nd; }
+    }
+    if (best) return best;
+    const r = this.canvas.getBoundingClientRect();
+    const hit = this.rayPlane({ x: px, y: py, w: r.width, h: r.height }, n, p);
+    if (!hit) return null;
+    return { p: hit.map((v, i) => (i === k ? p[i] : Math.round(v / step) * step + 0)), free: true };
+  }
   updateHover() {
     if (!this.placing || !this.lastPointer) { this.setHover(null); return; }
     this.setHover(this.nearestNode(this.lastPointer.x, this.lastPointer.y));
@@ -876,12 +961,14 @@ export class View3D {
   }
   drawOverlay() {
     this.clearGroup(this.overlay);
-    if (this.placing && this.hoverNode) {
+    if (this.placing && this.hoverNode && !this.free) {
       const s = new THREE.Mesh(new THREE.SphereGeometry(140, 16, 12), this.mats.hover);
       s.position.set(...this.hoverNode.p);
       s.renderOrder = 20;
       this.overlay.add(s);
     }
+    if (this.placing && this.free) this.drawSketch();   // FX.852
+    for (const c of this.cornerMarks?.at || []) { const l = this.label(c.text, c.p, 'center', this.cornerMarks.size); l.renderOrder = 21; l.material.depthTest = false; this.overlay.add(l); }
     if (this.placing && this.ghost && this.hoverNode) {
       const o = this.hoverNode.p;
       const pts = this.ghost.flatMap(([a, b]) => [v3([a[0] + o[0], a[1] + o[1], a[2] + o[2]]), v3([b[0] + o[0], b[1] + o[1], b[2] + o[2]])]);
@@ -917,7 +1004,71 @@ export class View3D {
         this.overlay.add(l);
       }
     }
+    // MW.631: a grip on each lap of the selected concrete element (the one being dragged follows the pointer)
+    if (this.lapGrips) {
+      const gm = this.mats.lapGrip || (this.mats.lapGrip = new THREE.MeshBasicMaterial({ color: 0xe67e22, depthTest: false })), gh = this.mats.lapGripOn || (this.mats.lapGripOn = new THREE.MeshBasicMaterial({ color: 0xc0392b, depthTest: false }));
+      for (const g of this.lapGrips.list()) {
+        const on = this.lapDrag && this.lapDrag.g.key === g.key;
+        const sp = new THREE.Mesh(new THREE.SphereGeometry(g.r || 120, 14, 10), on ? gh : gm);
+        sp.position.set(...(on ? this.lapDrag.p : g.p)); sp.renderOrder = 22; sp.userData.lapGrip = g.key; this.overlay.add(sp);
+      }
+    }
+    this.drawCranes();
+    this.drawSpotWelds();
     this.render();
+  }
+
+  /** MW.659: each spot weld as a round mark that keeps its size on screen, named while there are few enough to read. */
+  drawSpotWelds() {
+    if (!this.spotWelds?.length) return;
+    const geo = new THREE.BufferGeometry().setFromPoints(this.spotWelds.map((s) => v3(s.p)));
+    if (!this.mats.spot) this.mats.spot = new THREE.PointsMaterial({ color: 0xc0392b, size: 9, sizeAttenuation: false, depthTest: false, transparent: true });
+    const pts = new THREE.Points(geo, this.mats.spot);
+    pts.renderOrder = 23;
+    this.overlay.add(pts);
+    if (this.spotWelds.length <= 60) for (const s of this.spotWelds) if (s.label) { const l = this.label(s.label, [s.p[0], s.p[1], s.p[2] + 300], 'center', 340); l.renderOrder = 23; l.material.depthTest = false; this.overlay.add(l); }
+  }
+
+  /**
+   * FX.1098: the Erection tab's cranes: the mast up to the highest hook, a small square at that height, the working radius (the chart's last
+   * radius) as a dashed ring on the ground, the center, and the crane's name; and the movie's frame (boom, hook line, the load) when it plays.
+   */
+  drawCranes() {
+    const COL = [0xc0392b, 0x2471a3, 0x1e8449, 0xb9770e];
+    const top = this.box && !this.box.isEmpty() ? this.box.max.z : 3000;
+    (this.cranes || []).forEach((c, i) => {
+      const col = COL[i % COL.length], [x, y] = c.at, hh = c.hookHeight > 0 ? c.hookHeight : top + 3000;
+      const solid = new THREE.LineBasicMaterial({ color: col, depthTest: false });
+      const add = (obj, ord = 19) => { obj.renderOrder = ord; this.overlay.add(obj); return obj; };
+      add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([v3([x, y, 0]), v3([x, y, hh])]), solid));
+      const q = 500;   // the highest hook: a square at that height, and a short cross on the ground at the center
+      add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([v3([x - q, y - q, hh]), v3([x + q, y - q, hh]), v3([x + q, y + q, hh]), v3([x - q, y + q, hh])]), solid));
+      add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([v3([x - 900, y, 0]), v3([x + 900, y, 0]), v3([x, y - 900, 0]), v3([x, y + 900, 0])]), solid));
+      if (c.reach > 0) {
+        const pts = []; for (let k = 0; k < 96; k++) { const a = k / 96 * Math.PI * 2; pts.push(v3([x + c.reach * Math.cos(a), y + c.reach * Math.sin(a), 0])); }
+        const ring = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineDashedMaterial({ color: col, dashSize: 300, gapSize: 200, depthTest: false }));
+        ring.computeLineDistances(); add(ring);
+      }
+      const lab = this.label(c.name || ('Crane ' + (i + 1)), [x, y, hh + 700], 'center', 340);
+      lab.renderOrder = 21; lab.material.depthTest = false; this.overlay.add(lab);
+    });
+    if (this.movie?.segs?.length) {
+      const pts = this.movie.segs.flatMap(([a, b]) => [v3(a), v3(b)]);
+      const l = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xe67e22, depthTest: false }));
+      l.renderOrder = 22; this.overlay.add(l);
+    }
+  }
+
+  /** FX.852: the outline being drawn: its corners as dots of a fixed screen size, its edges, and a dashed edge to the pointer. */
+  drawSketch() {
+    const pts = (this.sketch || []).map(v3), to = this.hoverNode ? v3(this.hoverNode.p) : null;
+    const color = this.mats.hover.color;
+    const dots = (list, size) => { if (!list.length) return; const m = new THREE.Points(new THREE.BufferGeometry().setFromPoints(list), new THREE.PointsMaterial({ color, size, sizeAttenuation: false, depthTest: false })); m.renderOrder = 21; this.overlay.add(m); };
+    dots(pts, 8);
+    if (to) dots([to], 11);
+    const line = (list) => { if (list.length < 2) return; const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(list), new THREE.LineBasicMaterial({ color, depthTest: false })); l.renderOrder = 20; this.overlay.add(l); };
+    line(pts);
+    if (to && pts.length) line([pts[pts.length - 1], to]);
   }
 
   /** The part under a canvas point (CSS px) and where the ray meets it (mm), clipping respected. */
@@ -1004,7 +1155,21 @@ export class View3D {
           if (hit.ref) this.onLongPress?.(hit.ref);
         }, LONG_MS) };
       }
-      if (this.placing || !this._boxSelect || !e.isPrimary) return;
+      if (this.placing || !e.isPrimary) return;
+      // MW.631: a press on a lap grip drags that lap along its bar
+      if (this.lapGrips && !e.shiftKey && !e.altKey) {
+        const l = local(e), gs = this.lapGrips.list(), px = touch ? 18 : 10;
+        let best = null, bd = px;
+        for (const g of gs) { const q = this.toScreen(g.p); if (q.behind) continue; const d = Math.hypot(q.x - l.x, q.y - l.y); if (d <= bd) { bd = d; best = g; } }
+        if (best) {
+          this.lapDrag = { id: e.pointerId, g: best, start: { x: l.x, y: l.y }, moved: false, delta: 0, p: best.p };
+          this.lapGrips.begin?.(best);
+          e.stopImmediatePropagation();
+          try { this.canvas.setPointerCapture(e.pointerId); } catch { /* fine */ }
+          return;
+        }
+      }
+      if (!this._boxSelect) return;
       // a press on a selected part: drag it (and the rest of the selection)
       if (this.dragParts && !e.shiftKey && !e.altKey) {
         const l = local(e);
@@ -1034,6 +1199,19 @@ export class View3D {
       const l = local(e);
       if (e.pointerType !== 'touch') this.lastPointer = l;
       if (long && Math.hypot(e.clientX - long.x, e.clientY - long.y) > TAP_TOUCH) stopLong();
+      if (this.lapDrag && e.pointerId === this.lapDrag.id) {
+        const D = this.lapDrag;
+        if (!D.moved && Math.hypot(l.x - D.start.x, l.y - D.start.y) > 3) { D.moved = true; this.canvas.classList.add('is-dragging'); }
+        if (!D.moved) return;
+        const s0 = this.toScreen(D.g.p), s1 = this.toScreen([D.g.p[0] + D.g.a[0] * 1000, D.g.p[1] + D.g.a[1] * 1000, D.g.p[2] + D.g.a[2] * 1000]);
+        const ux = (s1.x - s0.x) / 1000, uy = (s1.y - s0.y) / 1000, uu = ux * ux + uy * uy;
+        if (uu < 1e-9) return;   // the bar points at the eye: no way to read a distance
+        D.delta = ((l.x - D.start.x) * ux + (l.y - D.start.y) * uy) / uu;
+        const r = this.lapGrips.move(D.g, D.delta);
+        if (r && r.p) D.p = r.p;
+        this.drawOverlay();
+        return;
+      }
       if (drag && e.pointerId === drag.id) {
         if (!drag.moved && Math.hypot(l.x - drag.start.x, l.y - drag.start.y) > (e.pointerType === 'touch' ? TAP_TOUCH : TAP_PX)) { drag.moved = true; this.partDrag.moved = true; this.canvas.classList.add('is-dragging'); }
         if (!drag.moved) return;
@@ -1041,7 +1219,7 @@ export class View3D {
         if (!q) return;
         const raw = [0, 1, 2].map((i) => (drag.mask[i] ? q[i] - drag.grab[i] : 0));
         const nodes = this.activeNodes().map((nd) => nd.p);
-        const r = snapOffset(raw, drag.points, nodes, (p) => this.toScreen(p), { mask: drag.mask, px: SNAP_PX });
+        const r = snapOffset(raw, drag.points, nodes, this.screenFn(), { mask: drag.mask, px: SNAP_PX });   // PERF.81: one rectangle read, not one per projection
         this.partDrag.offset = r.offset; this.partDrag.node = r.node;
         this.dragParts.move(r.offset, r.node);
         this.drawOverlay();
@@ -1081,7 +1259,7 @@ export class View3D {
       this.drawOverlay();
       return { d, off };
     };
-    this.canvas.addEventListener('pointercancel', (e) => { touches.delete(e.pointerId); stopLong(); if (win) endWindow(e, true); if (drag) { endDrag(e); this.dragParts?.cancel(); } down = null; });
+    this.canvas.addEventListener('pointercancel', (e) => { touches.delete(e.pointerId); stopLong(); if (this.lapDrag) { const D = this.lapDrag; this.lapDrag = null; this.canvas.classList.remove('is-dragging'); this.lapGrips?.cancel?.(D.g); this.drawOverlay(); } if (win) endWindow(e, true); if (drag) { endDrag(e); this.dragParts?.cancel(); } down = null; });
     /** Esc while dragging a window: drop it. */
     this.cancelWindow = () => { if (!win) return false; win = null; box.hidden = true; hideLasso(); return true; };
     /** Esc while dragging parts: put them back (nothing was changed yet). */
@@ -1089,6 +1267,14 @@ export class View3D {
     this.canvas.addEventListener('pointerup', (e) => {
       touches.delete(e.pointerId);
       stopLong();
+      if (this.lapDrag && e.pointerId === this.lapDrag.id) {
+        const D = this.lapDrag; this.lapDrag = null; down = null;
+        this.canvas.classList.remove('is-dragging');
+        try { this.canvas.releasePointerCapture(e.pointerId); } catch { /* fine */ }
+        if (D.moved) this.lapGrips.end(D.g); else this.lapGrips.cancel?.(D.g);
+        this.drawOverlay();
+        return;
+      }
       if (drag && e.pointerId === drag.id) {
         const { d, off } = endDrag(e);
         down = null;
@@ -1134,7 +1320,16 @@ function transformed(src, m) {
 }
 
 export function partGeometry(p) {
+  if (p.outline) return shapedGeometry(p);   // FX.852
   const pr = p.profile, L = p.length;
+  if (pr.kind === 'SPL' && pr.bevel) {   // Manafe3 (changed file, F2 #6): ends shaped through the thickness — its own triangles (u, v, x)
+    const pos = [];
+    for (const tri of bevelTriangles(pr)) for (const [u, v, x] of tri) pos.push(u, v - p.voff, x);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.computeVertexNormals();
+    return g;
+  }
   if (pr.kind === 'SPL') {   // Manafe3 (changed file): a shaped plate (built-up web) — its outline (x, v) extruded across u by t
     const sh = new THREE.Shape(pr.outline.map(([x, v]) => new THREE.Vector2(-x, v - p.voff)));
     const g = new THREE.ExtrudeGeometry(sh, { depth: pr.t, bevelEnabled: false, steps: 1, curveSegments: 1 });
@@ -1167,6 +1362,16 @@ export function partGeometry(p) {
   }
   const g = geos.length === 1 ? geos[0] : mergeSimple(geos);
   if (p.endCuts) cutEnds(g, p);
+  return g;
+}
+
+/** A shaped plate (FX.852): its outline (x along, y = u) extruded through the thickness, put into the part's (u, v, x) axes. */
+function shapedGeometry(p) {
+  const t = p.profile.t, vec = (l) => tessellateOutline(l).map(([x, y]) => new THREE.Vector2(x, y));
+  const shape = new THREE.Shape(vec(p.outline.pts));
+  for (const h of p.outline.inner || []) shape.holes.push(new THREE.Path(vec(h)));
+  const g = new THREE.ExtrudeGeometry(shape, { depth: t, bevelEnabled: false, steps: 1, curveSegments: 1 });
+  g.applyMatrix4(new THREE.Matrix4().set(0, 1, 0, 0, 0, 0, 1, -t / 2, 1, 0, 0, 0, 0, 0, 0, 1));   // (x, y, depth) → (u = y, v = depth − t/2, x)
   return g;
 }
 

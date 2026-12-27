@@ -6,7 +6,7 @@
  */
 import { LIBRARY, CATEGORIES } from './library.js';
 
-const ES = { input: 'Entrada', math: 'Matemáticas', list: 'Listas', vector: 'Puntos y vectores', curve: 'Curvas', transform: 'Transformar', surface: 'Superficies', solid: 'Sólidos' };
+const ES = { input: 'Entrada', math: 'Matemáticas', list: 'Listas', vector: 'Puntos y vectores', curve: 'Curvas', transform: 'Transformar', surface: 'Superficies', solid: 'Sólidos', loop: 'Bucle' };
 const UI = {
   'nodes.title': ['Nodes', 'panel title', 'Nodos'],
   'nodes.close': ['Close', 'button: close the node editor window', 'Cerrar'],
@@ -35,7 +35,17 @@ const UI = {
   'nodes.empty': ['No nodes yet. Pick one from the list to start.', 'empty graph', 'Aún no hay nodos. Elige uno de la lista.'],
   'nodes.dropped': ['{n} items in the file could not be read and were left out.', 'warning', 'No se pudieron leer {n} elementos del archivo y se omitieron.'],
   'nodes.stats': ['{nodes} nodes, {wires} wires', 'status line', '{nodes} nodos, {wires} conexiones'],
+  'nodes.solve.line': ['Working out: {done} of {total} nodes', 'line shown while a long solve runs', 'Calculando: {done} de {total} nodos'],
+  'nodes.solve.pass': ['Repeat pass {pass} of {of}', 'added to the long-solve line inside a Repeat zone', 'Pasada de repetición {pass} de {of}'],
+  'nodes.solve.stop': ['Stop', 'button: stop the running solve', 'Detener'],
+  'nodes.solve.stopped': ['Stopped. The model shows the last finished result.', 'line after a solve was stopped', 'Detenido. El modelo muestra el último resultado terminado.'],
+  'nodes.solve.again': ['Work out again', 'button after a solve was stopped', 'Calcular de nuevo'],
+  'nodes.cores': ['Cores to use', 'label of the setting in the Nodes window', 'Núcleos a usar'],
+  'nodes.cores.title': ['1: everything is worked out in one place. 2 or more: slow branches that share no node are worked out side by side. The results are the same.', 'tooltip for the Cores to use setting', '1: todo se calcula en un solo lugar. 2 o más: las ramas lentas que no comparten nodos se calculan a la vez. Los resultados son los mismos.'],
+  'nodes.cores.one': ['Cores to use: 1. Everything is worked out in one place.', 'status after choosing one core', 'Núcleos a usar: 1. Todo se calcula en un solo lugar.'],
+  'nodes.cores.many': ['Cores to use: {n}. Slow branches that share no node are now worked out side by side.', 'status after choosing several cores', 'Núcleos a usar: {n}. Las ramas lentas que no comparten nodos ahora se calculan a la vez.'],
   'nodes.undo.label': ['Nodes', 'prefix of an undo step', 'Nodos'],
+  'nodes.handle.value': ['{name} {v} mm', 'label on a drag arrow in the 3D view while it is dragged: the setting and its new value', '{name} {v} mm'],
   'nodes.err.format': ['This is not a node graph.', 'error', 'Esto no es un grafo de nodos.'],
   'nodes.err.unknown_type': ['There is no node called {type}.', 'error', 'No hay un nodo llamado {type}.'],
   'nodes.err.too_many': ['A graph holds at most {max} of these.', 'error', 'Un grafo admite como máximo {max}.'],
@@ -71,6 +81,20 @@ const UI = {
   'nodes.err.script': ['Line {line}: {message}', 'a script that could not be read', 'Línea {line}: {message}'],
   'nodes.err.script_value': ['{port} needs {want}.', 'error', '{port} necesita {want}.'],
   'nodes.err.bad': ['Something in the file could not be read.', 'error', 'No se pudo leer algo del archivo.'],
+  'nodes.zone.add': ['Repeat zone', 'palette entry that adds a Repeat start and a Repeat end together; also the label of the frame round the zone', 'Zona de repetición'],
+  'nodes.zone.hint': ['Adds a Repeat start and a Repeat end. What you wire between them runs again and again, each result feeding the next pass.', 'tooltip of the Repeat zone palette entry', 'Añade un inicio y un fin de repetición. Lo que conectes entre ellos se ejecuta una y otra vez, y cada resultado alimenta la pasada siguiente.'],
+  'nodes.zone.pass': ['1 pass', 'read-out on the Repeat end: the zone ran once', '1 pasada'],
+  'nodes.zone.passes': ['{n} passes', 'read-out on the Repeat end: how many times the zone ran', '{n} pasadas'],
+  'nodes.zone.tolerance': ['stopped at pass {n}: change below {tol}', 'read-out on the Repeat end: the values stopped moving', 'se detuvo en la pasada {n}: cambio menor que {tol}'],
+  'nodes.zone.cap': ['stopped at pass {n}: size limit reached', 'read-out on the Repeat end: a limit on passes, nodes or list items ended the run early', 'se detuvo en la pasada {n}: se alcanzó el límite de tamaño'],
+  'nodes.err.zone_alone': ['A Repeat node works only as part of a Repeat zone.', 'error', 'Un nodo de repetición solo funciona como parte de una zona de repetición.'],
+  'nodes.err.zone_no_start': ['This Repeat end has no start. Delete it and add a new Repeat zone.', 'error', 'Este fin de repetición no tiene inicio. Elimínalo y añade una zona de repetición nueva.'],
+  'nodes.err.zone_no_end': ['This Repeat start has no end. Delete it and add a new Repeat zone.', 'error', 'Este inicio de repetición no tiene fin. Elimínalo y añade una zona de repetición nueva.'],
+  'nodes.err.zone_two_ends': ['Two Repeat ends belong to one start. Delete one of them.', 'error', 'Dos fines de repetición pertenecen a un mismo inicio. Elimina uno.'],
+  'nodes.err.zone_nested': ['A repeat zone cannot sit inside another repeat zone.', 'error', 'Una zona de repetición no puede estar dentro de otra.'],
+  'nodes.err.zone_out': ['{id} is inside a repeat zone, so it cannot also feed {to}: take the value out through the Repeat end.', 'error', '{id} está dentro de una zona de repetición, así que no puede alimentar también a {to}: saca el valor por el fin de repetición.'],
+  'nodes.err.zone_open': ['This takes a value from inside the repeat zone of {id} but does not lead to its Repeat end.', 'error', 'Toma un valor de dentro de la zona de repetición de {id} pero no llega a su fin de repetición.'],
+  'nodes.err.zone_tolerance': ['The tolerance must be zero (off) or above.', 'error', 'La tolerancia debe ser cero (apagada) o mayor.'],
 };
 const ES_NODE = {
   number: 'Número', length: 'Longitud', angle: 'Ángulo', slider: 'Deslizador', boolean: 'Sí / no', point: 'Punto', vector: 'Vector', xyz: 'Partes del punto',
@@ -83,9 +107,9 @@ const ES_NODE = {
   line: 'Línea', polyline: 'Polilínea', arc: 'Arco', circle: 'Círculo', through_points: 'Curva por puntos', curve_point: 'Punto en la curva', curve_length: 'Longitud de la curva',
   divide_curve: 'Dividir curva', reverse_curve: 'Invertir curva', join_curves: 'Unir curvas', move: 'Mover', rotate: 'Girar', scale: 'Escalar',
   array_linear: 'Matriz en línea', array_polar: 'Matriz alrededor de un eje', extrude: 'Extruir', ruled: 'Superficie reglada', revolve: 'Revolución', loft: 'Loft',
-  sweep: 'Barrido por un riel', patch: 'Parche plano', surface_point: 'Punto en la superficie', surface_area: 'Área de la superficie', offset_surface: 'Desfasar superficie', to_mesh: 'Superficie a malla',
+  sweep: 'Barrido por un riel', repeat_start: 'Inicio de zona de repetición', repeat_end: 'Fin de zona de repetición', patch: 'Parche plano', surface_point: 'Punto en la superficie', surface_area: 'Área de la superficie', offset_surface: 'Desfasar superficie', to_mesh: 'Superficie a malla',
 };
-const ES_PORT = { value: 'valor', min: 'mínimo', max: 'máximo', degrees: 'grados', x: 'x', y: 'y', z: 'z', start: 'inicio', step: 'paso', count: 'cantidad', end: 'fin', seed: 'semilla', items: 'elementos', list: 'lista', index: 'índice',
+const ES_PORT = { value1: 'valor 1', value2: 'valor 2', value3: 'valor 3', value4: 'valor 4', all1: 'todos 1', all2: 'todos 2', all3: 'todos 3', all4: 'todos 4', pass: 'pasada', passes: 'pasadas', value: 'valor', min: 'mínimo', max: 'máximo', degrees: 'grados', x: 'x', y: 'y', z: 'z', start: 'inicio', step: 'paso', count: 'cantidad', end: 'fin', seed: 'semilla', items: 'elementos', list: 'lista', index: 'índice',
   numbers: 'números', point: 'punto', vector: 'vector', from: 'desde', to: 'hasta', radius: 'radio', center: 'centro', normal: 'normal', points: 'puntos', degree: 'grado', curve: 'curva', curves: 'curvas', geometry: 'geometría',
   by: 'desplazamiento', angle: 'ángulo', about: 'alrededor de', axis: 'eje', axis_point: 'punto del eje', factor: 'factor', direction: 'dirección', profile: 'perfil', rail: 'riel', sections: 'secciones', surface: 'superficie',
   distance: 'distancia', tolerance: 'tolerancia', out: 'resultado', t: 't', u: 'u', v: 'v', a: 'a', b: 'b', p00: 'p00', p10: 'p10', p11: 'p11', p01: 'p01' };

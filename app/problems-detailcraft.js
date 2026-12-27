@@ -34,6 +34,8 @@ let cache = { strings: null, list: [] };
 function templates(strings) {
   if (cache.strings === strings) return cache.list;
   const list = [];
+  // 0.15 PERF.55: `strings` may be i18n.js lazyStrings(), which reads a group when a key of it is asked for (Object.entries sees only what is loaded), so ask for each prefix's group first
+  if (strings) for (const p of PREFIXES) void strings[p];
   for (const [key, tpl] of Object.entries(strings || {})) {
     if (typeof tpl !== 'string' || !PREFIXES.some((p) => key.startsWith(p))) continue;
     const names = [];
@@ -86,6 +88,26 @@ export function dcProblems(built, state, { strings = {}, labelOf = null } = {}) 
     seen.set(k, n);
     if (n > 1) p.part = String(n);
     out.push(p);
+  }
+  return out;
+}
+
+/**
+ * 0.13 FX.745 (lane plant-joints): the connection checks over 1 as shared Problems (joint-check-ui.js; EN 1993-1-8, to be checked by an engineer).
+ * `res` is the engine's result (frame-joint-en.js checkConnection); one problem per component over 1, stable ids so an acceptance survives a re-run.
+ */
+export function jointProblems(conn, res, { t = null, labelOf = null, combo = '' } = {}) {
+  if (!res?.checked) return [];
+  const label = (labelOf ? labelOf(conn) : '') || conn.id;
+  const out = [];
+  for (const r of res.rows) {
+    if (!(r.ratio > 1)) continue;
+    const component = t ? t('frame.joint.row.' + r.id.toLowerCase()) : r.id, pct = Math.round(r.ratio * 100);
+    const vars = { label, component, pct };
+    out.push({ id: 'joint:' + conn.id + ':' + r.id, code: 'joint.over', severity: 'error', msg: { key: 'frame.joint.prob.over', vars },
+      text: t ? t('frame.joint.prob.over', vars) : [label, component, pct].join(' '),
+      about: [{ kind: 'conn', id: conn.id, label }], source: { kind: 'check', name: 'detailcraft.joints' },
+      found: { value: Math.round(r.ratio * 1000) / 1000, unit: 'Ed/Rd' }, req: { op: '<=', value: 1, unit: 'Ed/Rd' }, ...(combo ? { part: combo } : {}) });
   }
   return out;
 }

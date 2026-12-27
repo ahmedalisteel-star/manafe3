@@ -85,7 +85,7 @@ None of these keys do anything while a dialog (the shop drawing preview or a que
 | Drag with the right button | Pan | Pan |
 | Wheel | Zoom toward the middle of the view | Zoom |
 | Drag with the middle button | Zoom | With {{ui:Select}}: pan. Otherwise zoom |
-| Drop a `.detailcraft.json` file on the app | Open it | Open it |
+| Drop a `.manafe3` file on the app | Open it | Open it |
 
 A click only counts if the pointer moves less than about 5 pixels between press and release; a longer movement is a drag.
 
@@ -121,3 +121,9 @@ Shortcuts reach Manafe3 only when the page has the keyboard. If a key does nothi
 ## Where Move lives
 
 There is no Move command: select a part and drag it across the level (hold {{key:Mod}} to drag up and down), or edit its {{ui:Start}} and {{ui:End}} in {{ui:Properties}}.
+
+## When the working card is up
+
+While the working card is on screen, {{key:Esc}} does what its Stop button does: it stops that job (the newest card, if several are up). It does nothing to a card that has no Stop button, and a text box or a dialog that has the focus keeps its own {{key:Esc}}. Work that never opens the card is not covered.
+
+Some long jobs that run in the background, such as reading a Revit or STEP file with its add-on, also have a {{ui:Hide}} button on the card. Press it to keep working: the card becomes a small pill at the bottom right that says how many jobs run, with the newest one's name and progress. Press the pill (or reach it with {{key:Tab}} and press {{key:Enter}}) to list the jobs, each with {{ui:Stop}} where it can be stopped, and {{ui:Show}} to bring its card back. {{key:Esc}} closes the list and never stops a hidden job. When a hidden job ends, is stopped or fails, a short note says so, and the sound for long jobs plays if you turned it on in Settings. A job that needs the whole window has no {{ui:Hide}}.

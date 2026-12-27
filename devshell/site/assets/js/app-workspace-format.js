@@ -18,6 +18,7 @@
  *   look.zones { "<place>": { "names": "below|above" } } (a zone's own choice)
  *   ribbon.tools   { "tabs":   [ { "id", "name"?, "groups": [ { "id", "name"?, "tools": [id, "+cmd:<registry id>"] } ] } ] }
  *   toolbox.tools / toolrows.tools / toolpalette.tools   { "groups": [ { "id", "name"?, "tools": […] } ] }
+ *       or, one file for every app (2026-12-03, the Simple layout):   { "byApp": { "<app slug>": { "groups": […] }, … } }: each app reads its own list
  *   menubar.menus  [ { "id", "name"?, "items": [registry command ids] } ]
  *   <block>.when   { "<tool id>": { "enabled"?: expr, "visible"?: expr } } (ribbon, toolbox, toolrows, menubar) and ribbon.tools.tabs[].show: expr — declarations read against the one state (app-state.js)
  *   palettes.stacks [ [slot, …], [slot, …] ]   (two stacks; replaces upper / lower) · palettes.place2 "left-panel|right-panel" (the second stack in the other panel; 0.11 UI.5)
@@ -40,7 +41,7 @@ export const VERSION = 2;
 export const EXT = '.ccworkspace.json';
 export const INDEX_FORMAT = 'cadcraft-workspace-addons';
 export const LIMITS = Object.freeze({ bytes: 65536, blocks: 16, name: 60, description: 300, author: 80, list: 12, slots: 8, order: 99, files: 8,
-  tabs: 12, groups: 16, tools: 48, toolsTotal: 400, menus: 12, stacks: 2, label: 32, when: 64 });   // v2: tabs, groups per tab, tools per group, tools in one block, menus, palette stacks, a tab / group / menu name
+  tabs: 12, groups: 16, tools: 48, toolsTotal: 400, menus: 12, stacks: 2, label: 32, when: 64, apps: 16 });   // v2: tabs, groups per tab, tools per group, tools in one block, menus, palette stacks, a tab / group / menu name
 export const ID_RE = /^[a-z][a-z0-9-]{1,39}$/;
 export const SLOT_RE = /^[a-z][a-z0-9-]{0,23}$/;
 export const RESERVED = ['standard', 'classic', 'none'];
@@ -60,6 +61,8 @@ export const V2_PLACES = Object.freeze(['window']);
 export const CORNERS = Object.freeze(['view-tl', 'view-tr', 'view-bl', 'view-br']);   // UI.10: the four corners of the drawing, each a small stack of overlays
 
 const bool = (v) => v === true;
+/** VX.3: where an add-on's own block may go (the first is its default). */
+export const ADDON_PLACES = Object.freeze(['stage-left', 'stage-right', 'stage-top', 'stage-bottom', 'top', 'bottom', 'left-panel', 'right-panel', 'float']);
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 /** v2: a tool is the app's own id or "+cmd:<registry command id>"; a tab / group / menu id is lower-case with hyphens. */
 export const TOOL_RE = /^(\+cmd:)?[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$/;
@@ -113,9 +116,21 @@ function readRibbonTools(v) {
   }
   return tabs.length ? { tabs } : undefined;
 }
-/** toolbox.tools / toolrows.tools / toolpalette.tools = { groups: [{ id, name?, tools }] } */
+/** toolbox.tools / toolrows.tools / toolpalette.tools = { groups: [{ id, name?, tools }] }, or one list per app: { byApp: { "<app slug>": { groups } } }
+ *  (2026-12-03: tool ids are each app's own, so a layout that names tools and is meant for every app carries a list for each; resolveLayout picks caps.app's). */
+export const APP_RE = /^[a-z][a-z0-9-]{1,31}$/;
 function readGroupTools(v) {
-  if (!isObj(v) || !Array.isArray(v.groups)) return undefined;
+  if (!isObj(v)) return undefined;
+  if (isObj(v.byApp)) {
+    const byApp = {};
+    for (const k of Object.keys(v.byApp).slice(0, LIMITS.apps)) {
+      if (!APP_RE.test(k) || !isObj(v.byApp[k])) continue;
+      const groups = readGroups(v.byApp[k].groups, { n: LIMITS.toolsTotal });   // the limit is per app: an app only ever shows its own list
+      if (groups.length) byApp[k] = { groups };
+    }
+    return Object.keys(byApp).length ? { byApp } : undefined;
+  }
+  if (!Array.isArray(v.groups)) return undefined;
   const groups = readGroups(v.groups, { n: LIMITS.toolsTotal });
   return groups.length ? { groups } : undefined;
 }
@@ -146,6 +161,8 @@ const flag = (v) => (v === true ? true : undefined);
 export const CMD_RE = /^[A-Za-z][A-Za-z0-9._:-]{0,47}$/;
 const cmds = (max) => (v) => (Array.isArray(v) ? [...new Set(v.filter((x) => typeof x === 'string' && CMD_RE.test(x)))].slice(0, max) : undefined);
 export const CMD_MODES = Object.freeze(['docked', 'float', 'window', 'hidden']);
+/** 0.13 LY.1: how far a docked command line reaches: under the drawing only (the side panels run down beside it to the status bar) or the whole window (the default, as before). */
+export const CMD_SPANS = Object.freeze(['drawing', 'window']);
 const isSlot = (x) => SLOT_RE.test(x);
 /** Own keys only (2026-11-10): a file naming "toString", "constructor" or "__proto__" must be refused or dropped, never reach Object.prototype. */
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -178,13 +195,16 @@ export const BLOCKS = Object.freeze({
   quickbar: { places: ['stage-bottom', 'stage-top', 'bottom'], needs: [], opts: {   // a strip of the app's slots
     slots: (v) => list(v, isSlot, LIMITS.slots) } },
   toolrows: { places: ['top', 'stage-top', 'window'], needs: ['toolbox'], opts: {   // the toolbox's groups laid out as two rows over the drawing (Duncan, 0.9 DU.1); each group shows its first tools and keeps the whole set under ▾
-    split: (v) => (Number.isInteger(v) && v >= 1 && v <= 12 ? v : undefined), visible: (v) => (Number.isInteger(v) && v >= 2 && v <= 12 ? v : undefined), tearOff: bool,
-    icons: (v) => (v === 'set' || v === 'app' ? v : undefined), tools: readGroupTools, when: readWhen } },   // icons: "set" = one icon family for the tools it knows, "app" (default) = the app's own   // split: groups in row one (default: half)
+    split: (v) => (Number.isInteger(v) && v >= 1 && v <= 12 ? v : undefined), visible: (v) => (Number.isInteger(v) && v >= 2 && v <= 12 ? v : undefined), tearOff: bool, file: bool,
+    icons: (v) => (v === 'set' || v === 'app' ? v : undefined), tools: readGroupTools, when: readWhen } },   // file: a File button at the left of the rows (the engine's own File menu, every file command of the app; 0.16 owner 2026-12-20); icons: "set" = one icon family for the tools it knows, "app" (default) = the app's own   // split: groups in row one (default: half)
   menubar: { places: ['top'], needs: [], opts: {   // the classic menu bar (Vector, 0.9 VEC.1): every command of the app's input registry under one menu, by its group; shell: Help + Settings at the right (default on)
     shell: (v) => (typeof v === 'boolean' ? v : undefined),
     set: (v) => (v === 'vector' || v === 'sketch' || v === 'rhino' || v === 'drafting' ? v : undefined), menus: readMenus, when: readWhen } },   // set: which menus (vector = File Edit View Modify Model AEC Tools Text Window Cloud Help; sketch = File Edit View Camera Draw Tools Window Extensions Help)
   toolpalette: { places: ['stage-left', 'stage-right'], needs: ['toolbox'], opts: {   // Basic (a fixed-order icon grid) over Tool Sets (a row of set icons, the chosen set's tools as rows); the toolbox's groups, all of them
     columns: (v) => (Number.isInteger(v) && v >= 1 && v <= 6 ? v : undefined), sets: (v) => (typeof v === 'boolean' ? v : undefined), basic: (v) => (v === 'sketch' || v === 'rhino' ? v : undefined), icons: (v) => (v === 'set' || v === 'app' ? v : undefined), attributes: bool, tools: readGroupTools } },   // attributes: an Attributes palette between Basic and Tool Sets (the selection's fill / pen / layer controls)
+  toolrail: { places: ['stage-left', 'stage-right'], needs: ['toolbox'], opts: {} },   // one column of icons, a tool set each, opening as fly-outs; the palettes block's palettes open from its lower end (app-launch.js)
+  toolwheel: { places: ['float'], needs: ['toolbox'], opts: {   // no bars: a round button that opens the tool sets and their tools as a wheel; at: where the button sits (app-launch.js)
+    at: (v) => (v === 'bottom' || v === 'left' || v === 'right' ? v : undefined) } },
   viewports: { places: ['none'], needs: ['viewports'], opts: {   // the drawing area shows several views of the model at once (Rhino, 0.9 RH.1): four = Top, Front, Right and a Perspective, one active; only apps that offer it (the 3D model apps)
     layout: (v) => (v === 'four' || v === 'single' ? v : undefined) } },
   viewlabel: { places: ['view-tl', 'view-tr', 'view-bl', 'view-br'], needs: [], opts: { corner: (v) => (CORNERS.includes(v) ? v : undefined) } },   // 0.10 UI.10: [-][Top][2D Wireframe]: the view's name, display mode and scale
@@ -192,11 +212,14 @@ export const BLOCKS = Object.freeze({
   navbar: { places: ['view-br', 'view-tl', 'view-tr', 'view-bl'], needs: [], opts: { corner: (v) => (CORNERS.includes(v) ? v : undefined) } },   // pan, zoom, zoom window, orbit
   axes: { places: ['view-bl', 'view-tl', 'view-tr', 'view-br'], needs: [], opts: { corner: (v) => (CORNERS.includes(v) ? v : undefined) } },   // the axes (UCS) icon
   commandline: { places: ['stage-bottom', 'bottom', 'float'], needs: [], opts: {   // 0.10 UI.9: the one command line, docked, floating over the drawing, in a window of its own, or hidden
-    history: flag, log: flag, width: (v) => (Number.isInteger(v) && v >= 20 && v <= 60 ? v : undefined), mode: (v) => (CMD_MODES.includes(v) ? v : undefined) } },
+    history: flag, log: flag, width: (v) => (Number.isInteger(v) && v >= 20 && v <= 60 ? v : undefined), mode: (v) => (CMD_MODES.includes(v) ? v : undefined), span: (v) => (CMD_SPANS.includes(v) ? v : undefined) } },
   statustoggles: { places: ['bottom'], needs: [], opts: { toggles: cmds(16) } },   // 0.10 UI.11: mode toggles (grid, snap, ortho …) as lit icon buttons, the scale, a gear that chooses which show
   modeltabs: { places: ['view-bottom', 'view-top'], needs: ['views'], opts: {} },   // 0.10 UI.11: Model / Layout tabs with a "+" where the app can add a view
   statusbar: { places: ['bottom', 'window'], needs: [], opts: {   // the app's status line, the selection count, the layout's name; command: a command line docked in it
     command: bool, tearOff: bool } },
+  // VX.3 (owner 2026-12-15): a block a CODE add-on fills (api.workspace.block). Only a layout the add-on registered itself may use it (validateLayout's { addon: true }); in a file
+  // someone imports it is left out with a note. The engine makes the container; `slot` names the add-on's content; `away` = no content: the panel's own contents step aside.
+  addon: { places: ADDON_PLACES, needs: [], addonOnly: true, opts: { slot: (v) => (typeof v === 'string' && SLOT_RE.test(v) ? v : undefined), label: (v) => strip(v, 60) || undefined, away: bool } },
 });
 export const LOOK = Object.freeze({ density: ['regular', 'compact', 'comfortable'], outline: ['faint', 'box', 'none'], tabs: ['filled', 'underline'],
   skin: ['pro'],
@@ -227,7 +250,7 @@ function readZones(v) {
   return Object.keys(out).length ? out : undefined;
 }
 
-export function validateLayout(obj) {
+export function validateLayout(obj, opts = {}) {
   const dropped = [];
   const fail = (error) => ({ ok: false, error, dropped });
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return fail('not-json-object');
@@ -263,11 +286,13 @@ export function validateLayout(obj) {
     if (!b || typeof b !== 'object' || Array.isArray(b)) { dropped.push('block (not an object)'); continue; }
     const spec = typeof b.block === 'string' && own(BLOCKS, b.block) ? BLOCKS[b.block] : null;
     if (!spec) { dropped.push('block ' + clean(String(b.block), 24)); continue; }
-    if (seen.has(b.block)) { dropped.push('block ' + b.block + ' (twice)'); continue; }
+    if (spec.addonOnly && !opts.addon) { dropped.push('block ' + b.block + ' (only an add-on\u2019s own layout may use it)'); continue; }
+    const seenKey = spec.addonOnly ? 'addon:' + (typeof b.slot === 'string' ? b.slot : b.away === true ? '(away ' + (b.place || '') + ')' : '') : b.block;   // an add-on block may stand several times, once per slot
+    if (seen.has(seenKey)) { dropped.push('block ' + b.block + ' (twice)'); continue; }
     const place = b.place === undefined ? spec.places[0] : b.place;
     if (!spec.places.includes(place) || (ver < 2 && V2_PLACES.includes(place))) { dropped.push('block ' + b.block + ' (cannot go ' + clean(String(place), 24) + ')'); continue; }
     if (seen.size >= LIMITS.blocks) { dropped.push('block ' + b.block + ' (too many)'); continue; }
-    seen.add(b.block);
+    seen.add(seenKey);
     const order = Number.isInteger(b.order) && b.order >= 0 && b.order <= LIMITS.order ? b.order : 0;
     if (b.order !== undefined && order !== b.order) dropped.push(b.block + '.order');
     const blk = { block: b.block, place, order };
@@ -279,6 +304,7 @@ export function validateLayout(obj) {
       if (val === undefined || (Array.isArray(val) && Array.isArray(v) && val.length !== v.length) || (V2_OPTS[b.block]?.includes(k) && canon(val) !== canon(v))) dropped.push(b.block + '.' + clean(k, 24));
       if (val !== undefined) blk[k] = val;
     }
+    if (spec.addonOnly && !blk.slot && !blk.away) { dropped.push('block ' + b.block + ' (no slot)'); continue; }
     out.blocks.push(blk);
   }
   if (!Array.isArray(obj.blocks)) return fail('no-blocks');
@@ -286,23 +312,23 @@ export function validateLayout(obj) {
   return { ok: true, layout: out, dropped };
 }
 
-export function importLayout(text) {
+export function importLayout(text, opts = {}) {
   if (typeof text !== 'string') return { ok: false, error: 'not-json-object', dropped: [] };
   const bytes = typeof TextEncoder === 'function' ? new TextEncoder().encode(text).length : text.length;
   if (bytes > LIMITS.bytes) return { ok: false, error: 'too-big', dropped: [] };
   let obj;
   try { obj = JSON.parse(text); } catch (e) { return { ok: false, error: 'not-json', dropped: [] }; }
-  return validateLayout(obj);
+  return validateLayout(obj, opts);
 }
 
-export function exportLayout(layout) {
-  const r = validateLayout(layout);
+export function exportLayout(layout, opts = {}) {
+  const r = validateLayout(layout, opts);
   if (!r.ok) throw new Error('not a layout: ' + r.error);
   return JSON.stringify(r.layout, null, 2) + '\n';
 }
 
 /**
- * The blocks THIS app can fill. caps = { ribbon, toolbox, toolbar, views, viewports: booleans; slots: [names]; palettes: [names];
+ * The blocks THIS app can fill. caps = { app: slug; ribbon, toolbox, toolbar, views, viewports: booleans; slots: [names]; palettes: [names];
  * actions: [ids] }. A block whose need the app lacks is dropped; a slot, palette or action the app lacks is dropped from its block.
  * Every drop is a note (the conformance test prints them; Settings says how many). ok = at least one block placed somewhere.
  */
@@ -311,15 +337,22 @@ export function resolveLayout(layout, caps = {}) {
   const slots = new Set(caps.slots || []), palettes = new Set([...(caps.palettes || []), 'panel']), actions = new Set(caps.actions || []);
   // v2: a tool id the app lacks is left out with a note; a caps table without `tools` / `commands` (the checker's older harvest) checks nothing
   const toolSet = Array.isArray(caps.tools) ? new Set(caps.tools) : null, cmdSet = Array.isArray(caps.commands) ? new Set(caps.commands) : null;
-  const known = (id) => (id.startsWith('+cmd:') ? !cmdSet || cmdSet.has(id.slice(5)) : !toolSet || toolSet.has(id));
+  // VX.3: `addon:<COMMAND>` names a command the layout's own add-on registered; only a layout an add-on registered (caps.addonCommand) may name one, and only one that exists now
+  const addonCmd = (id) => typeof caps.addonCommand === 'function' && !!caps.addonCommand(id.slice(6));
+  const known = (id) => (id.startsWith('addon:') ? addonCmd(id) : id.startsWith('+cmd:') ? !cmdSet || cmdSet.has(id.slice(5)) : !toolSet || toolSet.has(id));
   for (const b of layout.blocks) {
     const spec = BLOCKS[b.block];
     const miss = spec.needs.find((n) => !caps[n]);
     if (miss) { notes.push(b.block + ': this app has no ' + miss); continue; }
     const r = { ...b };
     if (r.place === 'window') { r.place = spec.places[0]; r.window = true; r.tearOff = true; }   // v2: mounted at home, then offered to its own window
-    for (const k of ['quick', 'file', 'commands']) if (r[k]) { const okId = (x) => actions.has(x) || (k === 'quick' && !!cmdSet && cmdSet.has(x)); const keep = r[k].filter(okId); if (keep.length < r[k].length) notes.push(b.block + '.' + k + ': ' + r[k].filter((x) => !okId(x)).join(', ')); r[k] = keep; }
+    for (const k of ['quick', 'file', 'commands']) if (Array.isArray(r[k])) {   // FX.1167: toolrows.file is a boolean (0.16): only a list is checked against the app's actions
+      const okId = (x) => actions.has(x) || (k === 'quick' && !!cmdSet && cmdSet.has(x)); const keep = r[k].filter(okId); if (keep.length < r[k].length) notes.push(b.block + '.' + k + ': ' + r[k].filter((x) => !okId(x)).join(', ')); r[k] = keep; }
     if (Array.isArray(r.slots)) { const keep = r.slots.filter((x) => x === 'tool' || slots.has(x)); if (keep.length < r.slots.length) notes.push(b.block + '.slots: ' + r.slots.filter((x) => !keep.includes(x)).join(', ')); r.slots = keep; }
+    if (r.tools && r.tools.byApp) {   // one list per app: this app's own, or the block as the app fills it
+      const mine = typeof caps.app === 'string' && own(r.tools.byApp, caps.app) ? r.tools.byApp[caps.app] : null;
+      if (mine) r.tools = mine; else { delete r.tools; notes.push(b.block + ': no tools listed for this app'); }
+    }
     if (r.tools) {
       const gone = [], keep = (groups) => groups.map((g) => ({ ...g, tools: g.tools.filter((id) => known(id) || (gone.push(id), false)) }));
       r.tools = r.tools.tabs ? { tabs: r.tools.tabs.map((t) => ({ ...t, groups: keep(t.groups) })) } : { groups: keep(r.tools.groups) };
@@ -327,7 +360,7 @@ export function resolveLayout(layout, caps = {}) {
     }
     if (Array.isArray(r.menus)) {
       const gone = [];
-      r.menus = r.menus.map((m) => ({ ...m, items: m.items.filter((id) => !cmdSet || cmdSet.has(id.replace(/^\+cmd:/, '')) || (gone.push(id), false)) }));
+      r.menus = r.menus.map((m) => ({ ...m, items: m.items.filter((id) => (id.startsWith('addon:') ? addonCmd(id) : !cmdSet || cmdSet.has(id.replace(/^\+cmd:/, ''))) || (gone.push(id), false)) }));
       if (gone.length) notes.push(b.block + '.menus: ' + gone.join(', '));
     }
     if (b.block === 'palettes') {
@@ -352,10 +385,15 @@ export function resolveLayout(layout, caps = {}) {
   return { ok: blocks.some((b) => b.place !== 'none'), blocks, notes };
 }
 
+/** Blocks built for small screens: a layout with one of them stays on at phone widths (every other layout gives the app's own phone layout the screen),
+ *  and choosing it remembers the layout the person had, for "Show all tools". */
+export const SMALL_SCREEN_BLOCKS = Object.freeze(['toolrail', 'toolwheel']);
+export const smallScreen = (layout) => !!layout?.blocks?.some((b) => SMALL_SCREEN_BLOCKS.includes(b.block) && b.place !== 'none');
+
 export function layoutRef(value) {
   const v = typeof value === 'string' ? value : '';
   if (!v || v === 'standard') return { kind: 'standard', id: 'standard' };
-  const m = /^(addon|file):([a-z][a-z0-9-]{1,39})$/.exec(v);
+  const m = /^(file):([a-z][a-z0-9-]{1,39})$/.exec(v) || /^(addon):([a-z0-9][a-z0-9.-]{1,79})$/.exec(v);   // VX.3: a code add-on's layout is addon:<add-on id>[.<layout id>]
   if (m) return { kind: m[1], id: m[2] };
   if (ID_RE.test(v)) return { kind: 'builtin', id: v };
   return { kind: 'standard', id: 'standard' };

@@ -169,7 +169,8 @@ Decisions (user, 2026-11-05):
     holes: M12 → 14 mm (M16 → 18), 2 in the web at gauge g = H − 2·(lip + 25), centred on the web, at every frame; 2 at
       each lap end, 40 mm from that piece's end, through both lapped pieces
     cleat: PL8 × (H − 20) × 100 welded to the frame flange, standing on it, beside the web (Z: the up-slope / upper side,
-      C: the back of the web); its holes match the purlin's
+      C: the back of the web); its holes match the purlin's. Its centre is half the web + half ITS OWN thickness from the
+      web centre (C: half the flange width + half its thickness), so a PL12 cleat bears on the web (fast track F1)
     ends: the pieces run out to the end-wall girt line (end_overhang past the end frame lines)
     eave strut (C): one piece per bay, butt joints with a 10 mm gap at interior frames, 2 holes 25 mm each side of the
       frame line (a 4-hole cleat); at the end frames 2 holes on the frame line
@@ -187,6 +188,14 @@ def cf_dims(name: str) -> dict:
     if not m:
         raise ValueError(f"{name} is not a lipped C or Z name (e.g. Z200x65x20x2.0)")
     return {"kind": m[1].upper(), "H": float(m[2]), "B": float(m[3]), "D": float(m[4]), "t": float(m[5])}
+
+
+def plate_t(name: str) -> float:
+    """The thickness of a PL<t>x<width> name, mm."""
+    m = re.fullmatch(r"PL(\d+(?:\.\d+)?)x\d+(?:\.\d+)?", name.strip())
+    if not m:
+        raise ValueError(f"{name} is not a plate name (e.g. PL8x100)")
+    return float(m[1])
 
 
 def gauge(name: str) -> float:
@@ -281,15 +290,17 @@ def secondary_members(lines: dict, frames: list[float], end_overhang: float, bol
         u0 = (0.0, sgn, 0.0)
         u = (0.0, math.cos(a) * u0[1], math.sin(a))
         v = (0.0, -math.sin(a) * u0[1], math.cos(a))
-        off = -(dims["B"] / 2 + 4.0) if is_c else dims["t"] / 2 + 4.0     # beside the web: C at its back, Z on its upper side
         for i, xf in enumerate(sorted(frames)):
             interior_c = is_c and 0 < i < len(frames) - 1
             along = [-BUTT_HOLE, BUTT_HOLE] if interior_c else [0.0]
+            prof = (cleat_profiles or {}).get((line["id"], i), "PL8x100")
+            tc = plate_t(prof)
+            off = -(dims["B"] + tc) / 2 if is_c else (dims["t"] + tc) / 2     # beside the web: C at its back, Z on its upper side
             st = [xf, line["start"][1] + off * u[1], line["start"][2] + off * u[2]]
             cleats.append({
                 "start": [_r(c) for c in st], "end": [_r(st[0]), _r(st[1] + h * v[1]), _r(st[2] + h * v[2])], "width_dir": [sgn, 0.0, 0.0],
                 "line": line["id"], "frame": i, "x": _r(xf), "base": [_r(xf), line["start"][1], line["start"][2]],
-                "rotation": line["rotation"], "profile": (cleat_profiles or {}).get((line["id"], i), "PL8x100"), "height": _r(h),
+                "rotation": line["rotation"], "profile": prof, "height": _r(h),
                 "side": "back" if is_c else "up",
                 "holes": [{"along": _r(a), "up": _r(dims["H"] / 2 + sy * g / 2), "d": d0} for a in along for sy in (-1, 1)],
                 "host": ("column" if line["role"] in ("girt", "eave_strut") else "rafter") + " " + line["side"],

@@ -194,7 +194,10 @@ export async function mep07Mode({ APP, ROOT, WebIFC, IfcModel, quiet, args = [] 
     console.log('== equipment with ports (mep/equipment.js): items, IFC classes, ports, systems, moves, undo');
     const E = await import(path.join(APP, 'mep/equipment.js'));
     const LI = await import(path.join(APP, 'libitem.js'));
-    for (const kind of E.EQUIPMENT_KINDS) {
+    // The nine kinds of 0.8 this suite was written for. Split/VRF/fan coil (mep/hvac.js, --hvac) and chiller/heat pump (mep/plant.js, --plant) are
+    // registered into EQUIPMENT_KINDS later and carry refrigerant/condenser port systems the library item format's closed list does not name; they have their own suites.
+    const KINDS = ['ahu', 'fan', 'pump', 'boiler', 'heater', 'terminal', 'diffuser', 'grille', 'tank'];
+    for (const kind of KINDS) {
       const item = E.equipmentItem(kind, {}, { name: kind });
       const v = LI.validateItem(item, { partial: true });
       const names = item.ports.map((p) => p.name);
@@ -218,7 +221,7 @@ export async function mep07Mode({ APP, ROOT, WebIFC, IfcModel, quiet, args = [] 
       const lvl = b.levels[0];
       const placed = {};
       let x = 0;
-      for (const kind of E.EQUIPMENT_KINDS) {
+      for (const kind of KINDS) {
         const n0 = b.ed.changes.length;
         const r = b.ed.modelChange(E.placeEquipment({ storey: lvl.guid, kind, values: {}, x, y: 0, z: kind === 'diffuser' || kind === 'grille' ? 2700 : 0, rot: 0, tag: kind.toUpperCase() + '-1', name: kind }), { label: kind });
         placed[kind] = { id: r.id, guid: [...r.made.keys()][0] };
@@ -227,15 +230,15 @@ export async function mep07Mode({ APP, ROOT, WebIFC, IfcModel, quiet, args = [] 
       }
       const w = b.w();
       const eqs = E.readEquipment(w);
-      ok(eqs.length === E.EQUIPMENT_KINDS.length && eqs.every((e) => e.storey === w.byGuid(lvl.guid)), 'every kind placed, one change each, on its level');
+      ok(eqs.length === KINDS.length && eqs.every((e) => e.storey === w.byGuid(lvl.guid)), 'every kind placed, one change each, on its level');
       const clsOf = (id) => String(b.ed.api.GetNameFromTypeCode(b.ed.api.GetLine(b.ed.mid, id, false).type)).toUpperCase();
       const want4 = { ahu: 'IFCUNITARYEQUIPMENT', fan: 'IFCFAN', pump: 'IFCPUMP', boiler: 'IFCBOILER', heater: 'IFCBOILER', terminal: 'IFCAIRTERMINALBOX', diffuser: 'IFCAIRTERMINAL', grille: 'IFCAIRTERMINAL', tank: 'IFCTANK' };
       const want3 = { ahu: 'IFCENERGYCONVERSIONDEVICE', fan: 'IFCFLOWMOVINGDEVICE', pump: 'IFCFLOWMOVINGDEVICE', boiler: 'IFCENERGYCONVERSIONDEVICE', heater: 'IFCENERGYCONVERSIONDEVICE', terminal: 'IFCFLOWCONTROLLER', diffuser: 'IFCFLOWTERMINAL', grille: 'IFCFLOWTERMINAL', tank: 'IFCFLOWSTORAGEDEVICE' };
       const wantC = schema === 'IFC4' ? want4 : want3;
-      const wrong = E.EQUIPMENT_KINDS.filter((k) => clsOf(placed[k].id) !== wantC[k]);
-      ok(!wrong.length, 'classes: ' + E.EQUIPMENT_KINDS.map((k) => k + ' → ' + wantC[k]).join(', '), wrong.join());
+      const wrong = KINDS.filter((k) => clsOf(placed[k].id) !== wantC[k]);
+      ok(!wrong.length, 'classes: ' + KINDS.map((k) => k + ' → ' + wantC[k]).join(', '), wrong.join());
       const ports = P.readPorts(w).filter((p) => p.role === 'equipment');
-      const total = E.EQUIPMENT_KINDS.reduce((n, k) => n + E.equipmentItem(k, {}).ports.length, 0);
+      const total = KINDS.reduce((n, k) => n + E.equipmentItem(k, {}).ports.length, 0);
       ok(ports.length === total, 'every port written (' + total + '), read back as equipment ports with their CadCraft_Port', ports.length + ' vs ' + total);
       const pump = eqs.find((e) => e.kind === 'pump');
       const pp = ports.filter((p) => p.owner === pump.id);
@@ -276,7 +279,7 @@ export async function mep07Mode({ APP, ROOT, WebIFC, IfcModel, quiet, args = [] 
       ok(!danglingRefs(dec(bytes)).length, 'saved: no reference to a missing line', danglingRefs(dec(bytes)).slice(0, 5).join());
       saved['equip-' + schema] = bytes;
       const b2 = await reopen(bytes);
-      ok(E.readEquipment(b2.w()).length === E.EQUIPMENT_KINDS.length && P.readPorts(b2.w()).filter((p) => p.role === 'equipment').length === total, 'reopened: the equipment and its ports read back');
+      ok(E.readEquipment(b2.w()).length === KINDS.length && P.readPorts(b2.w()).filter((p) => p.role === 'equipment').length === total, 'reopened: the equipment and its ports read back');
       // cc-ifc draws each piece (its own body)
       const eng = await quiet(IfcModel.create)(WebIFC, null), m = await quiet((x) => eng.load(x))(bytes);
       const drawn = new Set();
@@ -485,6 +488,42 @@ export async function mep07Mode({ APP, ROOT, WebIFC, IfcModel, quiet, args = [] 
     ok(SP.readSpools(b2.w(), M.readRuns(b2.w())).length === sps.length, 'reopened: the spools read back from CadCraft_Spool');
   }
 
+  // ============================================================================================ 2b. MW.1121: four more air terminal kinds
+  if (want('airterm')) {
+    console.log('== MW.1121: air valve, filter grille, sidewall register, outside wall cap');
+    const E = await import(path.join(APP, 'mep/equipment.js'));
+    await import(path.join(APP, 'mep/equip-more.js'));
+    const NEW = { air_valve: ['DIFFUSER', 'DIFFUSER', 'Air valve'], grille_filter: ['GRILLE', 'GRILLE', 'Filter grille'], register_wall: ['REGISTER', 'REGISTER', 'Sidewall register'], wall_cap: ['LOUVRE', 'USERDEFINED', 'Wall cap'] };
+    for (const [k, [p4, p2, ot]] of Object.entries(NEW)) {
+      const d = E.EQUIPMENT[k], bl = E.buildEquipment(k, {}).built;
+      ok(d && d.cls[0] === 'IFCAIRTERMINAL' && d.cls[2] === p4 && d.cls[3] === 'IFCFLOWTERMINAL' && d.cls[5] === p2 && d.objectType === ot && E.EQUIPMENT_KINDS.includes(k), k + ': IfcAirTerminal ' + p4 + ' / IFC2X3 ' + p2 + ', ObjectType ' + ot, JSON.stringify(d?.cls));
+      ok(bl.ports.length === 1 && bl.w > 0 && bl.d > 0 && bl.h > 0, k + ': builds with its defaults, one duct port', JSON.stringify(bl.ports));
+    }
+    const up = (k) => E.buildEquipment(k, {}).built.ports[0].axis;
+    ok(up('register_wall')[2] === 0 && up('register_wall')[1] === 1 && up('wall_cap')[2] === 0 && up('wall_cap')[1] === 1, 'register and wall cap: the port points horizontally along +Y');
+    ok(up('air_valve')[2] === 1 && up('grille_filter')[2] === 1, 'air valve and filter grille: neck up');
+    ok(E.EQUIPMENT.air_valve.z === 2700 && E.EQUIPMENT.grille_filter.z === 2700 && E.EQUIPMENT.register_wall.z === 2100 && E.EQUIPMENT.wall_cap.z === 2400, 'default heights 2700, 2700, 2100, 2400');
+    const refuses = (k, v) => { try { E.buildEquipment(k, v); return false; } catch (e) { return e.key === 'mep.eq.err.fit'; } };
+    ok(refuses('air_valve', { neck: 120 }) && refuses('grille_filter', { neckW: 580 }) && refuses('register_wall', { neckH: 140 }) && refuses('wall_cap', { diameter: 140 }), 'a neck that does not fit is refused');
+    ok(E.buildEquipment('grille_filter', { filter: '100' }).built.h > E.buildEquipment('grille_filter', { filter: '25' }).built.h, 'a deeper filter makes a taller grille');
+    ok(E.buildEquipment('air_valve', { system: 'supply' }).built.ports[0].direction === 'in' && E.buildEquipment('air_valve', {}).built.ports[0].direction === 'out', 'air valve port direction follows the system');
+    for (const schema of ['IFC4', 'IFC2X3']) {
+      const b = await building(schema), lvl = b.levels[0];
+      let x = 0;
+      for (const k of Object.keys(NEW)) { b.ed.modelChange(E.placeEquipment({ storey: lvl.guid, kind: k, values: {}, x, y: 1000, z: E.EQUIPMENT[k].z, rot: 0, name: k }), { label: k }); x += 2000; }
+      const r = await editorFor(b.ed.save());
+      const eqs = E.readEquipment(r.w());
+      ok(eqs.length === 4 && Object.keys(NEW).every((k) => eqs.some((e) => e.kind === k && e.x === (Object.keys(NEW).indexOf(k)) * 2000 && e.z === E.EQUIPMENT[k].z)), schema + ': saved and opened again: four pieces of the four kinds at the same places', JSON.stringify(eqs.map((e) => e.kind)));
+      const txt = dec(r.ed.save());
+      const occ = schema === 'IFC4' ? 'IFCAIRTERMINAL(' : 'IFCFLOWTERMINAL(';
+      ok(txt.split(occ).length - 1 === 4 && Object.values(NEW).every(([p4, p2, ot]) => txt.includes("'" + ot + "'")), schema + ': four ' + occ.slice(0, -1) + ' with their ObjectTypes');
+      const tys = [...txt.matchAll(/IFCAIRTERMINALTYPE\([^;]*\);/g)].map((m) => m[0]);
+      const pre = schema === 'IFC4' ? ['DIFFUSER', 'GRILLE', 'REGISTER', 'LOUVRE'] : ['DIFFUSER', 'GRILLE', 'REGISTER', 'USERDEFINED'];
+      ok(pre.every((q) => tys.some((t) => t.includes('.' + q + '.'))), schema + ': the four IfcAirTerminalType PredefinedTypes ' + pre.join(', '), tys.map((t) => t.slice(-40)).join(' | '));
+      ok(!danglingRefs(txt).length, schema + ': no reference to a missing line');
+    }
+  }
+
   // ============================================================================================ IfcOpenShell reads them
   if (PY && Object.keys(saved).length) {
     console.log('== IfcOpenShell reads the equipment');
@@ -505,7 +544,7 @@ export async function mep07Mode({ APP, ROOT, WebIFC, IfcModel, quiet, args = [] 
       const dif = list.find((x) => x.class === 'IfcAirTerminal' && x.predefined === 'DIFFUSER');
       ok(dif && near(dif.ports[0].world[2], 2700 + 175, 0.5) && near(dif.ports[0].facing[2], 1, 1e-6) && near(dif.box.min[2], 2700, 0.5), 'the diffuser: face at 2700, its neck port 175 above, facing up', JSON.stringify(dif && { p: dif.ports[0], b: dif.box }));
       const heat = list.find((x) => x.object_type === 'Water heater');
-      ok(heat && heat.class === 'IfcBoiler' && heat.systems.length === 4, 'the water heater: IfcBoiler "Water heater" in cold, hot, gas and exhaust systems', JSON.stringify(heat && heat.systems));
+      ok(heat && heat.class === 'IfcBoiler' && heat.systems.length === 5, 'the water heater: IfcBoiler "Water heater" in cold, hot, hot-return (0.11 MEP.3), gas and exhaust systems', JSON.stringify(heat && heat.systems));
     } else if (saved['equip-IFC4']) ok(false, 'mep07_check.py read the IFC4 file', out.slice(0, 300));
     if (e3) {
       const list = Object.values(e3.equipment);

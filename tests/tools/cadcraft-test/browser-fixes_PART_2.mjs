@@ -141,7 +141,7 @@ try {
     await page.fill('[data-ps-name]', 'office'); await page.press('[data-ps-name]', 'Tab');
     await page.click('[data-ps-aci="1"]');
     await page.selectOption('[data-ps-color]', 'pick');
-    await page.evaluate(() => { const i = document.querySelector('dialog[data-plotstyle] input[type=color]'); i.value = '#0000ff'; i.dispatchEvent(new Event('input', { bubbles: true })); });
+    await page.evaluate(() => { const i = document.querySelector('dialog[data-plotstyle] button.cc-ps-colorin'); i.value = '#0000ff'; i.dispatchEvent(new Event('input', { bubbles: true })); });
     await page.selectOption('[data-ps-lw]', '0.5');
     ok(await page.evaluate(() => document.querySelector('[data-ps-aci="1"]').classList.contains('is-set')), 'the colour shows it has its own pen');
     await shot('dc14-01-editor');
@@ -200,9 +200,18 @@ try {
     ok(await n() === 0, 'a click on an empty spot clears it (the start)');
     // Settings › CadCraft › Clicking an empty spot › Keeps the selection
     await page.keyboard.press('Control+,'); await page.waitForTimeout(300);
+    await page.evaluate(() => { const d = document.querySelector('[data-app-settings]'); if (d && !d.open) d.showModal(); });
     const radio = page.locator('input[name="ccEmptyClick"][value="keep"]');
     ok(await radio.count() === 1, 'Settings › CadCraft has "Clicking an empty spot"');
-    await radio.check({ force: true }); await page.waitForTimeout(100);
+    // Settings shows one section at a time (2026-11-22 groups): pick the section that holds the radio from the side list
+    const picked = await page.evaluate(() => {
+      const r = document.querySelector('input[name="ccEmptyClick"][value="keep"]');
+      const b = [...document.querySelectorAll('.shell-sec-nav button')].find((x) => x.ccSet?.contains(r));
+      if (b) b.click();
+      return !!b;
+    });
+    ok(picked, 'its section is listed in Settings and opens when picked');
+    await radio.check(); await page.waitForTimeout(100);
     await shot('dc67-01-setting');
     await page.keyboard.press('Escape'); await page.waitForTimeout(200);
     if (await page.evaluate(() => !!document.querySelector('dialog[open]'))) await page.evaluate(() => document.querySelector('dialog[open]')?.close());

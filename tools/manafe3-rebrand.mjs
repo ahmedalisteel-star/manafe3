@@ -69,7 +69,7 @@ const SPOTS = [
  */
 const OLDER = 'Older file format (before 0.11)';
 /** The built-in layout styles without a layout file in Manafe3 (browser check 2026-11-29). Exported for the test. */
-export const OFF_LAYOUTS = ['autorev', 'duncan', 'vector', 'sketch', 'rhino', 'pro-cad1', 'pro-cad2', 'pro-cad3', 'pro-cad4'];
+export const OFF_LAYOUTS = ['autorev', 'duncan', 'vector', 'sketch', 'rhino', 'pro-cad1', 'pro-cad2', 'pro-cad3', 'pro-cad4', 'simple', 'rail', 'focus'];   // 0.14.2 merge: upstream's renamed 'simple' layout too (its file now ships; enabling the layouts is the user's call); 0.16.0 merge: its new Rail and Focus too
 const EXCEPTIONS = [
   ['Save a copy that Manafe3 0.10 and older open: the ids of new members are numbered again into the range those builds read',
     `Save a copy in the ${OLDER.toLowerCase()}: the ids of new members are numbered again into the range older builds read`],
@@ -83,6 +83,11 @@ const EXCEPTIONS = [
   // the label whatever its icon and name, and leaves a disabled one (is-off) alone, so it is idempotent.
   [new RegExp(`<label class="shell-ws-opt"><input type="radio" name="workspace" value="(${OFF_LAYOUTS.join('|')})">( <i class="bi [a-z0-9-]+" aria-hidden="true"></i> <span><span class="shell-ws-name">)([^<]*)</span>`, 'g'),
     '<label class="shell-ws-opt is-off"><input type="radio" name="workspace" value="$1" disabled>$2$3 <span class="shell-hint-text">(not in Manafe3 yet)</span></span>'],
+  // DetailCraft 0.12.1 merge (user 2026-12-02): Save writes <name>.manafe3, not upstream's <name>.detailcraft (0.12 DC.130); Open
+  // still reads .detailcraft and .json. The visible extension `.detailcraft` (not a key like "shell.newhere.app.detailcraft",
+  // not the older `.detailcraft.json`) reads `.manafe3`; then the page's file picker keeps .detailcraft. Idempotent.
+  [/(?<![\w,])\.detailcraft(?![.\w-])|(?<=Untitled|\\u003E|name>)\.detailcraft(?![.\w-])/g, '.manafe3'],
+  ['accept=".manafe3,.json,', 'accept=".manafe3,.detailcraft,.json,'],
 ];
 
 /** The renaming of one file's text (exported for tests/bin/test-manafe3-layouts.mjs). */

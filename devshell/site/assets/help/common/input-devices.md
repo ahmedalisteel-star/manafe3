@@ -27,6 +27,8 @@ Choose {{ui:Every app}} again to drop this app's own settings and go back to the
 
 The app tells a trackpad from a mouse wheel by the way it scrolls, so a mouse wheel keeps doing what it does.
 
+A mouse that scrolls smoothly (many small steps, as a trackpad sends) counts as a trackpad here. If its wheel moves the view and does not zoom, set {{ui:Two-finger scroll}} to {{ui:Zoom}}; tick {{ui:Reverse the direction}} if it then zooms the wrong way.
+
 ## Mouse buttons
 
 - {{ui:Back side button}} and {{ui:Forward side button}}: run any command, such as Undo and Redo, or {{ui:Fit everything in view}}. A side button set to a command no longer takes the browser back a page.
@@ -54,6 +56,8 @@ A 3D mouse needs Chrome or Edge in the browser.
 ## Game controller
 
 Plug in a controller and press any button so the browser shows it to the app. The sticks pan, orbit or zoom; the triggers zoom in and out; every button can run a command. {{ui:Speed}}, {{ui:Dead zone}} and {{ui:Reverse up and down on the sticks}} are there too.
+
+A real controller works as soon as its sticks are at rest. Some keyboards, receivers, headsets and drawing tablets also report themselves as a game controller, with a stick held to one side. A stick or trigger that has not been at rest since it connected is ignored, and a device that does not use the usual controller layout moves nothing until one of its buttons is pressed. The {{ui:Game controller}} card names what your system reports and says why it is idle; untick {{ui:Use it}} to ignore it altogether.
 
 ## MIDI controller
 

@@ -1,13 +1,13 @@
 ---
-title: Tek yapıyı Live TeamWork ile birlikte detaylandırın
-summary: Manafe3 Desktop'daki bir Live TeamWork oturumundayken Manafe3'ta neyin değiştiği: herkesin elemanları, birleşimleri ve temelleri tek bir modelde, kendi geri almanız ve bir tarayıcıdan, aynı ağdaki oturuma katılma.
+title: Tek yapıyı TeamWork ile birlikte detaylandırın
+summary: Manafe3 Desktop'daki bir TeamWork oturumundayken Manafe3'ta neyin değiştiği: herkesin elemanları, birleşimleri ve temelleri tek bir modelde, kendi geri almanız ve bir tarayıcıdan, aynı ağdaki oturuma katılma.
 keywords: canlı, live teamwork, studio live, birlikte, birlikte çalış, oturum, canlı paylaş, katıl, elemanlar, birleşimler, imleç, işaretçi, birbirinizi görün, adlar, renk, seçim, geri al, ev sahibi
 from: 22b1de62
 ---
 
 ## Öğrenecekleriniz
 
-Birden çok kişi aynı anda bir yapıyı detaylandırırken modele ne olduğu. Manafe3 Desktop Live TeamWork oturumunu başlatır ve oturuma katılır (Paylaş, Katıl); bu sayfa modelin kendisi hakkındadır.
+Birden çok kişi aynı anda bir yapıyı detaylandırırken modele ne olduğu. Manafe3 TeamWork TeamWork oturumunu başlatır ve oturuma katılır (Paylaş, Katıl); bu sayfa modelin kendisi hakkındadır.
 
 ## Herkes aynı anda çalışır
 

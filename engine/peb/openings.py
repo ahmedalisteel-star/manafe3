@@ -12,13 +12,23 @@ Claude's set-out (flagged to the user, editable):
     * header (C) at the head and, for windows, a sill (C) at the sill, between the jambs — unless a girt row already sits
       at that height
     * jambs, header and sill lie in the girt plane, depth out of the building like the girts
+2026-12-23 (item 19, the clash closure; detailing choice by Claude): the opening is its CLEAR size. The jambs' and the header's / sill's
+webs face it and stand outside it (they were centred on its edges: 32.5 mm lost on each side with C200x65), the header's depth is
+out of the building on every wall (it was inside on wall B), and everything stops GAP short of what it meets: the cut girts at the
+jamb's flange tips, the header between the jambs, the jambs under / over the girt rows.
 """
 
 from __future__ import annotations
 
-from .secondary import HOLE, LAP_END_EDGE, gauge
+from .secondary import HOLE, LAP_END_EDGE, cf_dims, gauge
 
-JAMB_ROT = {"A": 270.0, "B": 90.0, "first": 180.0, "last": 0.0}    # vertical members: depth out of the building
+GAP = 10.0      # between an opening member and what it meets, mm (5 at the header's ends: its clip's flat face)
+# (runs with the axis?, rotation) of a C whose depth is out of the building. Jambs: by the side its web faces, +1 = along the wall, -1 = back;
+# header and sill: by the side its web faces, -1 = down, +1 = up. Read off the app's section frames (geom.js); test_openings.py checks them.
+JAMB = {"A": {1: (True, 270.0), -1: (False, 90.0)}, "B": {1: (False, 270.0), -1: (True, 90.0)},
+        "first": {1: (False, 180.0), -1: (True, 180.0)}, "last": {1: (True, 0.0), -1: (False, 0.0)}}
+RAIL = {"A": {-1: (True, 90.0), 1: (False, 270.0)}, "B": {-1: (False, 90.0), 1: (True, 270.0)},
+        "first": {-1: (False, 90.0), 1: (True, 270.0)}, "last": {-1: (True, 90.0), 1: (False, 270.0)}}
 
 
 def _r(v: float) -> float:
@@ -26,7 +36,7 @@ def _r(v: float) -> float:
 
 
 def _check(o: dict) -> None:
-    if o["wall"] not in JAMB_ROT:
+    if o["wall"] not in JAMB:
         raise ValueError("an opening's wall must be A, B, first or last")
     if not (o["width"] >= 300 and o["height"] >= 300 and o["sill"] >= 0):
         raise ValueError("an opening must be at least 300 × 300 mm, with its sill at 0 or above")
@@ -35,7 +45,7 @@ def _check(o: dict) -> None:
 def apply_openings(girts: list[dict], openings: list[dict], eave: float, jamb: str = "C200x65x20x2.0", bolt: str = "M12") -> dict:
     """girts: wall girt pieces (secondary_members side-wall girts with side A/B, endwall gable girts with id G F… / G L…),
     each with start/end/holes. Returns the new girt list and the opening members."""
-    d0 = HOLE[bolt]
+    d0, B = HOLE[bolt], cf_dims(jamb)["B"]
     out_members = []
     pieces = list(girts)
     for n, o in enumerate(openings, 1):
@@ -50,26 +60,30 @@ def apply_openings(girts: list[dict], openings: list[dict], eave: float, jamb: s
             raise ValueError(f"opening {n}: wall {wall} has no girts")
         rows = sorted({p["start"][2] for p in mine})
         face = mine[0]["start"][1 - ax]                  # the girt line (y on side walls, x on end walls)
-        g, rot = mine[0]["profile"], mine[0]["rotation"]
+        bg = cf_dims(mine[0]["profile"])["B"]
+        c0, c1 = t0 - B - GAP, t1 + B + GAP                # the cut girts stop at the jambs' flange tips
         kept = []
         for p in pieces:
             z = p["start"][2]
             ta, tb = sorted((p["start"][ax], p["end"][ax]))
-            if _wall_of(p) != wall or not (sill < z < head) or tb <= t0 or ta >= t1:
+            if _wall_of(p) != wall or not (sill < z < head) or tb <= c0 or ta >= c1:
                 kept.append(p)
                 continue
-            for lo, hi in ((ta, min(tb, t0)), (max(ta, t1), tb)):
+            for lo, hi in ((ta, min(tb, c0)), (max(ta, c1), tb)):
                 if hi - lo > 2 * LAP_END_EDGE:
-                    kept.append(_part(p, ax, lo, hi, t0, t1, gauge(p["profile"]), d0))
+                    kept.append(_part(p, ax, lo, hi, c0, c1, gauge(p["profile"]), d0))
         pieces = kept
-        z_lo = 0.0 if sill == 0 else max([r for r in rows if r <= sill] or [0.0])
-        z_hi = min([r for r in rows if r >= head] or [eave])
-        for t in (t0, t1):
-            out_members.append(_member(f"O{n}-J{1 if t == t0 else 2}", "jamb", jamb, ax, face, t, t, z_lo, z_hi, JAMB_ROT[wall], vertical=True))
-        if head not in rows:
-            out_members.append(_member(f"O{n}-H", "header", jamb, ax, face, t0, t1, head, head, rot))
-        if sill > 0 and sill not in rows:
-            out_members.append(_member(f"O{n}-S", "sill", jamb, ax, face, t0, t1, sill, sill, rot))
+        below, above = [r for r in rows if r <= sill], [r for r in rows if r >= head]
+        z_lo = max(below) + bg + GAP if sill > 0 and below else 0.0
+        z_hi = min(above) - bg - GAP if above else eave
+        for k, t, web in ((1, t0 - B / 2, 1), (2, t1 + B / 2, -1)):
+            up, rot = JAMB[wall][web]
+            out_members.append(_member(f"O{n}-J{k}", "jamb", jamb, ax, face, t, t, *((z_lo, z_hi) if up else (z_hi, z_lo)), rot, vertical=True))
+        rails = ([("H", "header", head + B / 2, -1)] if head not in rows else []) + ([("S", "sill", sill - B / 2, 1)] if sill > 0 and sill not in rows else [])
+        for tag, role, zc, web in rails:
+            fwd, rot = RAIL[wall][web]
+            a, b = t0 + GAP / 2, t1 - GAP / 2
+            out_members.append(_member(f"O{n}-{tag}", role, jamb, ax, face, *((a, b) if fwd else (b, a)), zc, zc, rot))
     return {"girts": pieces, "members": out_members}
 
 

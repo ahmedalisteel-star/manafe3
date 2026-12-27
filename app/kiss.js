@@ -27,6 +27,7 @@
  *   kissMetric(built) → true when any part is not an AISC shape or a plate (the default for the Metric flag)
  * Imperial files convert DetailCraft's millimeter plates and bolts to the nearest 1/16 in (sizes only; lengths stay mm).
  */
+import { outlineArea } from './plate.js';
 import { assemblyGeometry } from './drawings.js';
 import { boltList } from './marks.js';
 
@@ -102,7 +103,7 @@ export function kissFile(state, built, marks, { metric = kissMetric(built), date
   const dline = (dwg, rev, asm, mark, qty, part) => {
     const [type, size] = kissShape(part.profile, metric);
     put('D', clean(dwg, 30), clean(rev, 5), clean(asm, 16), clean(mark, 16), Math.round(qty), type, clean(size, 24), grade(part.material), f2(part.length), '', clean(part.role || ROLE[part.type], 40),
-      clean(part.name || part.role || ROLE[part.type], 30), '', W(part.weight), '', part.profile.kind === 'PL' ? area(part.profile.b * part.length / 1e6) : '');
+      clean(part.name || part.role || ROLE[part.type], 30), '', W(part.weight), '', part.profile.kind === 'PL' ? area((part.outline ? outlineArea(part.outline) : part.profile.b * part.length) / 1e6) : '');
   };
 
   for (const a of marks.assemblies) {
@@ -119,8 +120,8 @@ export function kissFile(state, built, marks, { metric = kissMetric(built), date
     for (const [ph, n] of [...seq].sort((x, y) => x[0] - y[0])) put('S', clean(String(ph), 10), n, clean('Phase ' + ph, 16));
     labor(main);
     const welds = new Map();
-    for (const w of weldsOf(main)) { const k = f2(w.length || 0) + '|' + f2(w.size || 0); welds.set(k, (welds.get(k) || 0) + 1); }
-    for (const [k, n] of welds) { const [len, size] = k.split('|'); put('L', 'Weld', n, len, size, 'Fillet'); }
+    for (const w of weldsOf(main)) { const k = f2(w.length || 0) + '|' + (w.size == null && w.m3 ? '' : f2(w.size || 0)) + '|' + (w.kind === 'cjp' ? 'CJP' : 'Fillet'); welds.set(k, (welds.get(k) || 0) + 1); }
+    for (const [k, n] of welds) { const [len, size, kind] = k.split('|'); put('L', 'Weld', n, len, size, kind); }   // Manafe3 (F2 weld rows): a blank size stays blank, a groove weld is not a fillet
     // attached parts by mark: total quantity
     const subs = new Map();
     for (const s of G.subs) { const m = marks.partMark.get(s.id); if (!subs.has(m)) subs.set(m, { part: s, n: 0 }); subs.get(m).n++; }

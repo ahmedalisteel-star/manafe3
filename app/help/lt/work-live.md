@@ -1,13 +1,13 @@
 ---
-title: Vieno statinio detalizavimas kartu su Live TeamWork
-summary: Kas keičiasi Manafe3, kai esate Live TeamWork sesijoje iš Manafe3 Desktop: visų elementai, jungtys ir pamatai viename modelyje, jūsų pačių atšaukimas ir prisijungimas iš naršyklės tame pačiame tinkle.
+title: Vieno statinio detalizavimas kartu su TeamWork
+summary: Kas keičiasi Manafe3, kai esate TeamWork sesijoje iš Manafe3 Desktop: visų elementai, jungtys ir pamatai viename modelyje, jūsų pačių atšaukimas ir prisijungimas iš naršyklės tame pačiame tinkle.
 keywords: gyvai, live teamwork, studio live, kartu, bendradarbiauti, sesija, bendrinti gyvai, prisijungti, elementai, jungtys, žymeklis, rodyklė, matyti vienas kitą, vardai, spalva, pasirinkimas, atšaukti, vedėjas, pamatai, laiptai, bendras modelis
 from: 22b1de62
 ---
 
 ## Ko išmoksite
 
-Kas nutinka modeliui, kai kelios asmenys jį detalizuoja tuo pačiu metu. Manafe3 Desktop pradeda ir prisijungia prie Live TeamWork sesijos (Bendrinti, Prisijungti); šis puslapis skirtas pačiam modeliui.
+Kas nutinka modeliui, kai kelios asmenys jį detalizuoja tuo pačiu metu. Manafe3 Desktop pradeda ir prisijungia prie TeamWork sesijos (Bendrinti, Prisijungti); šis puslapis skirtas pačiam modeliui.
 
 ## Visi dirba vienu metu
 

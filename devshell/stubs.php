@@ -54,9 +54,17 @@ if (!function_exists('shot_version')) {
     function shot_version(): string { return '0.9'; }
 }
 
+// FX.901: what app-about.inc calls. A packed page has no session, no form guard and no attachments: the dialog then links to the site (app-about.js, data-site).
+if (!function_exists('csrf_field')) { function csrf_field(): string { return ''; } }
+if (!function_exists('honeypot_field')) { function honeypot_field(): string { return ''; } }
+if (!class_exists('Attachments')) { final class Attachments { public const MAX_FILES = 3; public const MAX_BYTES = 52428800; public static function enabled(): bool { return false; } } }
+if (!class_exists('RevitShare')) { final class RevitShare { public static function configured(): bool { return false; } public static function maxMb(): int { return 500; } } }
+if (!class_exists('Auth')) { final class Auth { public static function displayName(array $m): string { return (string)($m['name'] ?? ''); } } }
+
 if (!class_exists('Catalog')) {
     final class Catalog
     {
+        public const TRADEMARKS = ['CadCraft'];   // as the site's Catalog (app-splash.inc)
         /** The app this shell runs, or one of the other apps (name only: they are not in this repo). */
         public static function app(string $slug): ?array
         {
@@ -136,17 +144,25 @@ if (!class_exists('AppBuilds')) {
         /** Hardware specs from the six apps without lib/compute (0.7 HW.2), as the site's AppBuilds::hardware. */
         public const HARDWARE_SCRIPT = '/assets/js/app-hardware.js';
         public static function hardware(array $build): bool { return ($build['manifest']['hardware'] ?? false) === true; }
+        /** FX.43: Problems and the node editor, as the site's AppBuilds::problems / nodes (manifest keys; the site's page prints the Problems tag, the adapter imports the node editor on first use). */
+        public const PROBLEMS_SCRIPT = '/assets/js/app-problems.js';
+        public const PROBLEMS_MODULES = ['/assets/js/problems.js', '/assets/js/problems-pdf.js', '/assets/js/app-problems.js', '/assets/js/app-workspace-popout.js', '/assets/js/app-windows.js'];
+        public const PROBLEMS_CSS = '/assets/css/app-problems.css';
+        public static function problems(array $build): bool { return ($build['manifest']['problems'] ?? false) === true; }
+        public const NODES_SCRIPT = '/assets/js/app-nodes.js';
+        public const NODES_CSS = '/assets/css/app-nodes.css';
+        public static function nodes(array $build): bool { return ($build['manifest']['nodes'] ?? false) === true; }
         /** Input devices (0.8 Track ID), as the site's AppBuilds::devices: a build opts in with manifest "devices": true. */
         public const DEVICES_SCRIPT = '/assets/js/app-devices-ui.js';
         public static function devices(array $build): bool { return ($build['manifest']['devices'] ?? false) === true; }
         /** Round 2 shell_PART_2: calc, reasons, totals, lessons, as the site's AppBuilds::extras / extraScript. */
-        public const EXTRA_KEYS = ['calc', 'reasons', 'totals', 'lessons', 'ai-suggest', 'ai-activity', 'ai-ask', 'access', 'fields'];
+        public const EXTRA_KEYS = ['calc', 'reasons', 'totals', 'lessons', 'ai-suggest', 'ai-activity', 'ai-ask', 'access', 'fields', 'engines', 'docinfo'];   // not 'teamwork': it talks to the site's /api/v1/team (FX.43)
         public const EXTRA_CSS = '/assets/css/app-tools.css';
         public static function extras(array $build): array { return array_values(array_filter(self::EXTRA_KEYS, fn($k) => ($build['manifest'][$k] ?? false) === true)); }
         public static function extraScript(string $key): string { return '/assets/js/app-' . $key . '.js'; }
         /** Workspace layouts (0.7 WS.6), as the site's AppBuilds::workspaces / workspaceAdapter / hasWorkspaces / workspaceConfig. */
-        public const WORKSPACE_BUILTINS = ['docked', 'toolbox', 'autorev', 'duncan', 'vector', 'sketch', 'rhino', 'pro-cad1', 'pro-cad2', 'pro-cad3', 'pro-cad4', 'drafting'];   // keep equal to AppBuilds::WORKSPACE_BUILTINS (it was left at two, so every browser edition and Studio showed the other layouts as "not in <app> yet")
-        public const WORKSPACE_MODULES = ['/assets/js/app-workspace.js', '/assets/js/app-workspace-format.js', '/assets/js/app-workspace-popout.js', '/assets/js/app-windows.js', '/assets/js/app-workspace-input.js', '/assets/js/app-workspace-extras.js', '/assets/js/app-workspace-icons.js', '/assets/js/app-workspace-vector.js', '/assets/js/app-workspace-arrange.js', '/assets/js/app-state.js', '/assets/js/app-workspace-blocks.js', '/assets/js/app-workspace-overflow.js', '/assets/js/app-workspace-tools.js', '/assets/js/app-workspace-edit.js', '/assets/js/app-cmdline.js', '/assets/js/i18n.js'];
+        public const WORKSPACE_BUILTINS = ['docked', 'toolbox', 'autorev', 'duncan', 'vector', 'sketch', 'rhino', 'pro-cad1', 'pro-cad2', 'pro-cad3', 'pro-cad4', 'simple', 'rail', 'focus'];   // keep equal to AppBuilds::WORKSPACE_BUILTINS (it was left at two, so every browser edition and Studio showed the other layouts as "not in <app> yet")
+        public const WORKSPACE_MODULES = ['/assets/js/app-workspace.js', '/assets/js/app-workspace-format.js', '/assets/js/app-workspace-popout.js', '/assets/js/app-windows.js', '/assets/js/app-workspace-input.js', '/assets/js/app-workspace-extras.js', '/assets/js/app-workspace-icons.js', '/assets/js/app-workspace-vector.js', '/assets/js/app-workspace-arrange.js', '/assets/js/app-state.js', '/assets/js/app-workspace-blocks.js', '/assets/js/app-workspace-overflow.js', '/assets/js/app-workspace-tools.js', '/assets/js/app-workspace-edit.js', '/assets/js/app-cmdline.js', '/assets/js/i18n.js', '/assets/js/app-launch.js'];
         public const WORKSPACE_BLOCK_MODULES = ['/assets/js/app-dock.js', '/assets/js/app-block-core.js', '/assets/js/app-block-index.js', '/assets/js/app-block-titlebar.js', '/assets/js/app-block-craft.js', '/assets/js/app-block-commandline.js', '/assets/js/app-block-viewoverlays.js', '/assets/js/app-block-ribbonx.js', '/assets/js/app-block-statusx.js', '/assets/js/app-block-modeltabs.js', '/assets/js/app-block-tone.js', '/assets/js/app-block-theme.js', '/assets/js/app-block-density.js', '/assets/js/app-block-labels.js', '/assets/js/app-block-menuset-drafting.js'];   // 0.11: keep equal to AppBuilds::WORKSPACE_BLOCK_MODULES (the site lists them behind WORKSPACE_BLOCK_FILES; a packed page always carries them)
         public const WORKSPACE_BLOCK_CSS = ['/assets/css/app-block.css', '/assets/css/app-dock.css'];
         public static function workspaces(array $build): array

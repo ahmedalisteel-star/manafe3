@@ -7,6 +7,8 @@
     POST /peb/frame/defaults  {span} -> the built-up placeholder sizes from the span rules
     POST /peb/design  {building, loads, settings, action: check | size} -> {job}; GET /peb/design/{job} -> progress / result
                       (Phase 4 step 9: every member check, the sizing loop; NOT FOR ISSUE; nothing is stored)
+    POST /ifc/complete  {web_flange, plate_welds, rod_ends, rod_lifts, flange_braces, bolted_flanges} -> assumed weld sizes and the numbers of
+                      the proposals for an imported IFC model (2026-12-26; NOT FOR ISSUE)
     /peb/frame takes section "builtup" (default, Phase 1) or "hot_rolled" (Phase 0), and optional sizes
 """
 
@@ -195,6 +197,7 @@ class BuildingRequest(BaseModel):
     wc_braces_first: int = Field(2, ge=0, le=10, description="wind-column flange braces at every n-th gable girt, first end wall; 0 = none")
     wc_braces_last: int = Field(2, ge=0, le=10, description="the same, last end wall")
     ridge_flange_braces: bool = Field(True, description="rafter flange braces at the ridge purlin, both sides (open item 11)")
+    gable_top_row_clear: bool = Field(True, description="the top gable girt row 50 mm down where that clears a sliding wind-column top (item 24)")
     wc_top_flange_braces: bool = Field(True, description="end-frame rafter flange braces at the wind-column tops (step 5d)")
     kink_flange_braces: bool = Field(True, description="apex haunch ON: rafter flange braces at the purlin nearest the bottom-flange kink, eave side (open item 17b)")
     brace_axial: bool = Field(True, description="the bracing's axial forces in the frame lines and the struts (open item 7)")
@@ -203,6 +206,7 @@ class BuildingRequest(BaseModel):
     roof_type: Literal["through_fastened", "standing_seam"] | None = Field(
         None, description="roof panel (open item 15): required for the R-factor (I6.2.1) and I6.2.3; not given → strict, bare DSM")
     fastener_x: float = Field(0.33, gt=0, le=1, description="AISI S100-16 I6.2.3 fastener position x (TO CONFIRM)")
+    cleat_sizes: dict[str, str] | None = Field(None, description='item 32: {"RA1@3": "PL10x100"}, the cleat of a line at a frame line (1-based)')
 
 
 @app.post("/peb/building")
@@ -227,8 +231,8 @@ def _building_input(req: BuildingRequest) -> BuildingInput:
         bolt=req.bolt, fixed_lap=req.fixed_lap, openings=tuple(o.model_dump() for o in req.openings),
         bays=tuple(req.bays) if req.bays else None, span_ref=req.span_ref, grid_inset=req.grid_inset,
         wc_braces_first=req.wc_braces_first, wc_braces_last=req.wc_braces_last, ridge_flange_braces=req.ridge_flange_braces,
-        wc_top_flange_braces=req.wc_top_flange_braces, kink_flange_braces=req.kink_flange_braces,
-        brace_axial=req.brace_axial, roof_type=req.roof_type, fastener_x=req.fastener_x,
+        wc_top_flange_braces=req.wc_top_flange_braces, gable_top_row_clear=req.gable_top_row_clear, kink_flange_braces=req.kink_flange_braces,
+        brace_axial=req.brace_axial, roof_type=req.roof_type, fastener_x=req.fastener_x, cleat_sizes=req.cleat_sizes,
         wind_column=req.wind_column.model_dump() if req.wind_column else None, end_rafter=req.end_rafter.model_dump() if req.end_rafter else None)
 
 
@@ -274,8 +278,45 @@ def peb_analysis(req: AnalysisRequest) -> dict:
         raise HTTPException(status_code=422, detail=str(e)) from e
 
 
+class ConnectionsRequest(BaseModel):
+    building: BuildingRequest
+    loads: LoadsIn
+
+
+@app.post("/peb/connections")
+def peb_connections(req: ConnectionsRequest) -> dict:
+    """F2 batch 1: the connection part list of a building (column bases, knee parts, holes, bolts, the K1 / K2 member
+    detail) and the parameters of the app's own base plate connections. Runs the analysis; nothing stored. NOT FOR ISSUE."""
+    from .connections.parts import building_connection_parts
+    try:
+        return building_connection_parts(_building_input(req.building), LoadsInput(**req.loads.model_dump()))
+    except (ValueError, BuiltUpError) as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+
 class DefaultsRequest(BaseModel):
     span: float
+
+
+class CompleteRequest(BaseModel):
+    """The facts of an imported IFC model (app/manafe3/complete.js); engine/connections/complete.py says what each row holds."""
+    web_flange: list[dict] = Field(default_factory=list, max_length=5000)
+    plate_welds: list[dict] = Field(default_factory=list, max_length=20000)
+    rod_ends: list[dict] = Field(default_factory=list, max_length=500)
+    rod_lifts: list[dict] = Field(default_factory=list, max_length=500)
+    flange_braces: list[dict] = Field(default_factory=list, max_length=500)
+    bolted_flanges: list[dict] = Field(default_factory=list, max_length=500)
+
+
+@app.post("/ifc/complete")
+def ifc_complete(req: CompleteRequest) -> dict:
+    """Sizes for what an imported IFC file leaves open and that need no design forces, and the numbers of the proposals a design
+    engineer has to approve. Nothing stored. NOT FOR ISSUE."""
+    from .connections.complete import complete
+    try:
+        return complete(req.model_dump())
+    except (KeyError, TypeError, ValueError, ZeroDivisionError) as e:
+        raise HTTPException(status_code=422, detail=f"{type(e).__name__}: {e}") from e
 
 
 @app.post("/peb/frame/defaults")

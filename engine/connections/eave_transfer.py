@@ -44,6 +44,14 @@ merged):
                        axial Mx / (d − tf) + P / 2 at that station — the largest over the frame's LRFD combinations (the
                        wind column's C&C reaction does not belong to one frame combination: an envelope, TO CONFIRM); FLAG
                        when no flange brace sits at the wind-column top.
+    END RAFTERS (item 14, 2026-12-23: an end wall that is not expandable; Claude's rules, TO CONFIRM):
+        eave node      the end-bay roof brace's F_x goes along the end rafter to the wall brace's top on it (else to the corner
+                       column's bolted top, whose bolts then take it): the rafter-end and top-flange-alone rules above over that
+                       distance, with the largest Case B / minimum force against EVERY LRFD station (an envelope).
+        column tops    bolted cap plates, no slots (post_top.py).
+    WIND-COLUMN PUSH (2026-12-23): the force on the rafter's bottom flange leaves it through the flange brace(s) either side: each
+                       takes its share (simple span) at 45 deg. Its bolt and the purlin web are checked here; step 5c checks the
+                       stability force only.
     Status: DESIGNED / FAILS (with the suggestion) / NOT EVALUATED / PARTIAL; never a pass for a missing input.
 """
 
@@ -229,7 +237,7 @@ def building_eave_transfer(b, jr: dict, out: dict, analysis: dict, endplates: di
         if bm["role"] != "roof_brace" or len(j["members"]) < 2:
             continue
         hm = mem[j["members"][1]["id"]]
-        if hm["role"] != "rafter":
+        if hm["role"] not in ("rafter", "end_rafter"):
             continue
         hs = _host_at(hm, j["point"])
         if hs is None:
@@ -238,6 +246,9 @@ def building_eave_transfer(b, jr: dict, out: dict, analysis: dict, endplates: di
         if key not in lows or hs["s"] < lows[key][2]["s"]:
             lows[key] = (j, bm, hs, hm)
     for (xf, side), (j, bm, hs, hm) in sorted(lows.items()):
+        if hm["role"] == "end_rafter":
+            eave.append(_end_rafter_node(j, bm, hs, hm, xf, side, out, jr, mem, analysis, forces, limits, torsion))
+            continue
         rec = {"joint": j["id"], "frame_x": xf, "side": side, "rafter": hm["id"], "a_from_knee": round(hs["s"], 1),
                "status": NOT_EVALUATED, "limits": limits, "torsion": torsion}
         far = bm["end"] if math.dist(bm["start"], j["point"]) < math.dist(bm["end"], j["point"]) else bm["start"]
@@ -332,6 +343,7 @@ def building_eave_transfer(b, jr: dict, out: dict, analysis: dict, endplates: di
     phiRv = bolt_shear_capacity(st.wc_bolt_grade, st.wc_bolt_d, threads=st.threads)
     Fy_c, Fu_c = get_grade(st.clip_grade, st.clip_t)
     efs = {e["end"]: e for e in out.get("end_walls", [])}
+    pushes = flange_push(out, jr)
     for j in jr["joints"]:
         if j["type"] != "wind_column_top":
             continue
@@ -342,10 +354,13 @@ def building_eave_transfer(b, jr: dict, out: dict, analysis: dict, endplates: di
         missing = []
         if F is None:
             missing.append("the wind column's top reaction (step 1)")
-        if rafter is None or rafter.get("role") != "rafter":
-            missing.append("a main-frame rafter above the wind column (an end-rafter wall: not wired in 5d)")
+        if rafter is None or rafter.get("role") not in ("rafter", "end_rafter"):
+            missing.append("a rafter above the wind column")
         if missing:
             wct.append({**rec, "missing": missing})
+            continue
+        if rafter["role"] == "end_rafter":
+            wct.append(_post_top(rec, wc, rafter, float(F), out, analysis, eave, pushes.get(round(rafter["start"][0])), endplates))
             continue
         ew = next((e for e in efs.values() if abs(e["x_face"] - wc["start"][0]) < 1.0 or abs(e["x_frame"] - rafter["start"][0]) < 1.0), None)
         offset = abs(ew["x_face"] - ew["x_frame"]) if ew else None
@@ -457,6 +472,7 @@ def building_eave_transfer(b, jr: dict, out: dict, analysis: dict, endplates: di
                     best = (u_, c, Ff)
             rows.append(_row("rafter", "rafter bottom flange alone: lateral F a b / L + flange axial (wind combinations, H1-1)",
                              "user rule 7a", Ml / 1000.0, 0.9 * Fy_r * Zf / 1e6, best[0], best[1]))
+            rows += _push_rows(F, pushes.get(round(rafter["start"][0])), uw)
             rec["flange"] = {"u_wind_column": round(uw, 1), "left": left, "right": right, "M_lat": round(float(Ml) / 1000.0, 3),
                              "Ff_axial": round(float(best[2]), 3), "at_brace": at_brace}
         else:
@@ -476,6 +492,186 @@ def building_eave_transfer(b, jr: dict, out: dict, analysis: dict, endplates: di
         counts[grp] = c_
     return {"banner": BANNER, "designed": False, "settings": asdict(st), "verified": dict(VERIFIED),
             "brace_forces_roof": forces, "eave": eave, "wind_column_tops": wct, "counts": counts}
+
+
+def _shares(u: float, pts: list[float]) -> dict:
+    """{brace point: share} of a unit push at u on the bottom flange as simple spans between the brace points; past the last
+    point the flange is a lever over it (its share is more than 1). One point alone takes it all."""
+    pts = sorted(pts)
+    if len(pts) < 2:
+        return {x: 1.0 for x in pts}
+    k = min(max(sum(1 for x in pts if x <= u) - 1, 0), len(pts) - 2)
+    a, b = pts[k], pts[k + 1]
+    return {a: abs(b - u) / (b - a), b: abs(u - a) / (b - a)}
+
+
+def flange_push(out: dict, jr: dict) -> dict:
+    """{round(frame x): {"pts": {u: [braces]}, "push": {u: kN}, "rows": {u: [rows]}}}: the wind columns' top reactions on the bottom flange of
+    every rafter pair that stands on wind columns, shared to its flange braces. u runs from A's knee (or eave) over the ridge to B's.
+    All columns push together and the shares add as they are (conservative)."""
+    from ..design.inputs import plate_strength
+    from ..peb.secondary import cf_dims
+    from .post_top import brace_rows
+    mem = {m["id"]: m for m in out["members"] if m.get("id")}
+    webs, res = {}, {}
+    for m in out["members"]:
+        if m["role"] in ("purlin", "ridge_purlin"):
+            t = cf_dims(m["profile"])["t"]
+            p = plate_strength(m["material"], t)
+            if m["line"] not in webs or t < webs[m["line"]][0]:
+                webs[m["line"]] = (t, p["Fy"], p["Fu"])
+    for j in jr["joints"]:
+        F = ((j.get("design") or {}).get("Vu") or {}).get("value") if j["type"] == "wind_column_top" else None
+        raf = mem.get(j["members"][1]["id"]) if F is not None and len(j["members"]) > 1 else None
+        if raf is None or raf.get("role") not in ("rafter", "end_rafter"):
+            continue
+        x = raf["start"][0]
+        pair = {m["side"]: m for m in out["members"] if m.get("role") == raf["role"] and abs(m["start"][0] - x) < 1.0}
+        LA, LB = (math.dist(pair[s]["start"], pair[s]["end"]) if s in pair else 0.0 for s in "AB")
+        to_u = lambda s_, v, a=LA, b=LB: v if s_ == "A" else a + b - v
+        e = res.get(round(x))
+        if e is None:
+            e = res[round(x)] = {"pts": {}, "push": {}, "rows": {}, "to_u": to_u}
+            for m in out["members"]:
+                if m.get("role") == "flange_brace" and m.get("host", "").startswith("rafter") and abs(m["start"][0] - x) < 1.0 and m["host"][-1] in pair:
+                    e["pts"].setdefault(round(to_u(m["host"][-1], _host_at(pair[m["host"][-1]], m["start"])["s"]), 1), []).append(m)
+        u = to_u(raf["side"], _host_at(raf, [x, *mem[j["members"][0]["id"]]["end"][1:]])["s"])
+        for q, share in _shares(u, list(e["pts"])).items():
+            e["push"][q] = e["push"].get(q, 0.0) + float(F) * share
+    for e in res.values():
+        for q, R in e["push"].items():
+            e["rows"][q] = brace_rows(R / len(e["pts"][q]), e["pts"][q][0], webs.get(e["pts"][q][0]["line"]))
+    return res
+
+
+def _push_rows(F: float, e: dict | None, u: float) -> list[dict]:
+    """The rows of the flange braces that take the push at u (the worst of them); none reads U = inf."""
+    best = {}
+    for q in _shares(u, list(e["pts"])) if e else ():
+        for r in e["rows"][q]:
+            if r["name"] not in best or r["U"] > best[r["name"]]["U"]:
+                best[r["name"]] = r
+    if not best:
+        return [_row("brace", "the push on the bottom flange: no flange brace takes it", "-", F, 0.0, math.inf)]
+    return [_row("brace", r["name"], r["ref"], r["demand"], r["capacity"], r["U"]) for r in best.values()]
+
+
+def _end_frame(analysis: dict, x: float, out: dict):
+    end = next((e["end"] for e in out.get("end_walls", []) if abs(e["x_frame"] - x) < 1.0), None)
+    return next((e for e in analysis.get("end_frames", []) if e["end"] == end), None)
+
+
+def _end_rafter_node(j, bm, hs, hm, xf, side, out, jr, mem, analysis, forces, limits, torsion) -> dict:
+    """Item 14: the eave node of an end rafter (module note, END RAFTERS)."""
+    from ..design.secondary_checks import end_rafter_inputs
+    from .brace_ends import _unit
+    rec = {"joint": j["id"], "frame_x": xf, "side": side, "rafter": hm["id"], "s_from_eave": round(hs["s"], 1), "status": NOT_EVALUATED, "limits": limits, "torsion": torsion}
+    why = []
+    if forces is None:
+        why.append("the bracing result has no Case B / minimum split (re-run the analysis)")
+    if not limits["ok"]:
+        why.append("the Ch. 28 envelope limits are not met: the longitudinal force is NOT EVALUATED")
+    ef = _end_frame(analysis, xf, out)
+    if ef is None:
+        why.append("no end-rafter frame analysis at this wall")
+    if why:
+        return {**rec, "missing": why}
+    # where the wall bracing takes F_x: its top on this rafter, else the corner column's top
+    tops = [q["point"] for q in jr["joints"] if q["type"] == "brace_end" and len(q["members"]) > 1 and q["members"][1]["id"] == hm["id"]
+            and mem[q["members"][0]["id"]]["role"] == "wall_brace"]
+    if tops:
+        s_to, to = max(_host_at(hm, p)["s"] for p in tops), "the wall brace's top on the end rafter"
+    else:
+        posts = [m for m in out["members"] if m["role"] == "wind_column" and abs(m["start"][0] - xf) < 500.0]
+        corner = min(posts, key=lambda m: abs(m["start"][1] - hm["start"][1]))
+        s_to, to = _host_at(hm, [hm["start"][0], *corner["end"][1:]])["s"], corner["id"]
+    a = abs(hs["s"] - s_to)
+    far = bm["end"] if math.dist(bm["start"], j["point"]) < math.dist(bm["end"], j["point"]) else bm["start"]
+    ux = abs(_unit([far[q] - j["point"][q] for q in range(3)])[0])
+    Fx = max(forces["T_caseB"], forces["T_minimum"]) * ux
+    inp = {row["id"]: i for row, i in end_rafter_inputs(out, ef)}
+    sec = hs["sec"]
+    Fy = get_grade(hs["grade"], max(sec["tf_top"], sec["tf_bot"]))[0]
+    mr = minor_axis(sec, Fy)
+    rows = []
+    for at in sorted({round(s_to, 1), round(hs["s"], 1)}):
+        for c, (u, f) in _p4_at(inp, hm["id"], at).items():
+            rows.append(_row("rafter", "end rafter: H1-1 with Phase 4's Pr/Pc, Mrx/Mcx + the weak-axis F_x × a", "AISC 360-16 H1-1, F6", Fx * a / 1000.0, mr["phiMny"] / 1000.0,
+                             h1(u["a"], u["fx"] + Fx * a / mr["phiMny"]), c))
+            rows.append(_row("rafter", "top flange alone: F_x × a + Mx/(d − tf) + P/2", "user rule (TO CONFIRM interaction)", None, None,
+                             top_flange_alone(sec, Fy, f.Mz, f.P, Fx, a)["U"], c))
+    worst = {}
+    for r in rows:
+        if r["name"] not in worst or r["U"] > worst[r["name"]]["U"]:
+            worst[r["name"]] = r
+    checks = sorted(worst.values(), key=lambda r: -r["U"])
+    notes = [torsion.get("why", "torsional load cases not exempt")] if torsion["status"] != "EXEMPT" else []
+    bad = [r for r in checks if r["U"] > 1.0]
+    return {**rec, "a": round(a, 1), "to": to, "brace": bm["id"], "u_x": round(ux, 4), "F_x": round(float(Fx), 3), "checks": checks, "governing": {k: checks[0][k] for k in ("name", "U")},
+            "status": FAILS if bad else (PARTIAL if notes else DESIGNED), "notes": notes, "minor_axis": {"rafter": mr},
+            "suggestion": f"{', '.join(r['name'] for r in bad)} fail: {SUGGEST}" if bad else None}
+
+
+def _post_top(rec: dict, wc: dict, rafter: dict, F: float, out: dict, analysis: dict, eave: list, push: dict | None, endplates: dict | None = None) -> dict:
+    """Item 14: a wind column's bolted top under an end rafter (post_top.py) and the bottom flange it pushes."""
+    from ..design.secondary_checks import end_rafter_inputs
+    from .post_top import post_checks
+    ef = _end_frame(analysis, rafter["start"][0], out)
+    if ef is None:
+        return {**rec, "missing": ["no end-rafter frame analysis at this wall"]}
+    span, y = float(out["input"]["span"]), float(wc["start"][1])
+    lrfd = [r for r in ef["results"].values() if r["set"] == "LRFD"]
+    d = {"Vx": F, "Vy": max(r["column_top"][wc["id"]]["H"] for r in lrfd), "T": max(r["column_top"][wc["id"]]["T"] for r in lrfd),
+         "P": max(max(0.0, r["column_P"][wc["id"]]) for r in lrfd)}
+    notes = [f"F_x {r['F_x']:g} kN of the roof bracing added: no wall brace on the end rafter" for r in eave if r.get("to") == wc["id"]]
+    d["Vx"] += sum(r["F_x"] for r in eave if r.get("to") == wc["id"])
+    hs = _host_at(rafter, [rafter["start"][0], y, wc["end"][2]])
+    sec, cs = hs["sec"], wc["section"]["segments"][-1]
+    try:
+        rows, geo = post_checks(d, {"hw": float(cs["hw_end"]), "tw": float(cs["tw"]), "bf": float(cs["bf_top"]), "tf": float(cs["tf_top"]), "grade": cs["grade"]},
+                                {"hw": sec["hw"], "tw": sec["tw"], "bf": sec["bf_bot"], "tf": sec["tf_bot"], "grade": hs["grade"], "end_distance": hs["end_distance"]})
+    except ValueError as exc:
+        return {**rec, "missing": [str(exc)]}
+    checks = [{**_row("post", r["name"], r["ref"], r["demand"], r["capacity"], r["U"]), "unit": r["unit"]} for r in rows]
+    # the bottom flange between the flange braces, along both end rafters (0 at the eave of A, the ridge, the eave of B)
+    pts = push["pts"] if push else {}
+    uw = push["to_u"](rafter["side"], hs["s"]) if push else hs["s"]
+    left, right = max((x for x in pts if x < uw), default=None), min((x for x in pts if x >= uw), default=None)
+    at = next((x for x in sorted(pts, key=lambda q: abs(q - uw)) if abs(x - uw) < 150.0), None)
+    if at is not None:
+        Ml = 0.0
+    elif left is None or right is None:
+        Ml = F * min((abs(uw - x) for x in (left, right) if x is not None), default=math.inf)        # a lever past the only brace
+    else:
+        Ml = flange_lateral(F, uw - left, right - uw)
+    Fy_r = get_grade(hs["grade"], sec["tf_bot"])[0]
+    Af, Zf = sec["bf_bot"] * sec["tf_bot"], sec["tf_bot"] * sec["bf_bot"] ** 2 / 4.0
+    inp = {row["id"]: i for row, i in end_rafter_inputs(out, ef)}[rafter["id"]]
+    best = (math.inf, None)
+    if math.isfinite(Ml):
+        best = max(((h1((abs(f.Mz) * 1000.0 / (sec["d"] - sec["tf_bot"]) + abs(f.P) / 2.0) / (0.9 * Fy_r * Af / 1000.0), Ml / (0.9 * Fy_r * Zf / 1000.0)), c)
+                    for c, sts in inp.forces.items() for f in [min(sts, key=lambda q: abs(q.station - hs["s"]))]), key=lambda q: q[0])
+    checks.append(_row("rafter", "end rafter's bottom flange alone: sideways between the flange braces + flange axial (H1-1)", "user rule 7a", Ml / 1000.0, 0.9 * Fy_r * Zf / 1e6, best[0], best[1]))
+    checks += _push_rows(F, push, uw)
+    checks.sort(key=lambda r: -r["U"])
+    ridge = abs(y - span / 2) < 1.0
+    if ridge:                                                # the clip on the ridge end plates (wc_top.py) replaces the cap plate's bolts
+        from .parts import rafter_joint_parts
+        from .wc_top import wind_column_tops
+        r_ = {**rec, "ridge": True, "F": F, "demand": d, "checks": []}
+        got = wind_column_tops(out, {"wind_column_tops": [r_]}, rafter_joint_parts(out, endplates or {})["plates"])
+        checks = [c for c in checks if c["key"] != "post"]
+        if got["joints"]:
+            geo = {k: got["joints"][0][k] for k in ("gap", "lever", "bolt_z")}
+            checks += [{**_row("post", c["name"], c["ref"], c["demand"], c["capacity"], c["U"]), "unit": c["unit"]} for c in got["joints"][0]["checks"]]
+            checks.sort(key=lambda r: -r["U"])
+        else:
+            geo = None
+            notes.append("ridge top NOT EVALUATED: " + got["not_modelled"][0]["why"])
+    bad = [r for r in checks if r["U"] > 1.0]
+    return {**rec, "status": FAILS if bad else (PARTIAL if geo is None else DESIGNED), "kind": "post", "ridge": ridge, "F": F, "demand": {k: round(float(v), 3) for k, v in d.items()}, "geometry": geo, "slot": None,
+            "checks": checks, "governing": {k: checks[0][k] for k in ("name", "U")}, "notes": notes,
+            "flange": {"u_wind_column": round(uw, 1), "left": left, "right": right, "M_lat": round(Ml / 1000.0, 3) if math.isfinite(Ml) else None, "at_brace": at is not None}}
 
 
 def _interp_xy(xs, ys, x):

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 /* SPDX-License-Identifier: Apache-2.0 */
+// module: run by bin/test-partcraft.mjs
 /**
  * test-sketch-tools.mjs — PartCraft sketch splines, intersections and editing tools (assets/apps/partcraft/dev/
  * sketch-spline.js, sketch-intersect.js, sketch-tools.js and the spline parts of sketch.js / solver.js / brep.js):
@@ -514,11 +515,369 @@ export async function runSketchToolTests({ ok, section, near, oc, skip = (m) => 
     const sv = solveSketch(t);
     ok(sv.ok && sv.dof === 0, 'projected geometry is fully defined (fixed)');
     const top = { o: [0, 0, 0], x: [1, 0, 0], y: [0, 0, -1], n: [0, 1, 0] };
-    ok(throws(() => T.projectEdge(S.newSketch(), top, circE), /ellipse/), 'a circle tilted to the sketch plane is refused (it would be an ellipse)');
+    ok(throws(() => T.projectEdge(S.newSketch(), top, circE), /edge-on|project_edge_on/), 'a circle seen edge-on is refused (ORS4.20: a tilted one now projects to its exact ellipse, test-ors4-sketch.mjs)');
     const vert = r.edges.find((e) => e.type === 'line' && Math.abs(e.a[0] - e.b[0]) < 1e-9 && Math.abs(e.a[1] - e.b[1]) < 1e-9);
     ok(throws(() => T.projectEdge(S.newSketch(), front, vert), /projects to a point/), 'an edge square to the sketch plane is refused (it projects to a point)');
     ok(throws(() => T.projectEdge(S.newSketch(), front, { type: 'curve', a: [0, 0, 0], b: [1, 1, 0] }), /free-form/), 'a free-form edge is refused');
   }
+  await runCurveFilletTests({ ok, section, near });
+  await runGuideFillTests({ ok, section, near });
+}
+
+// ---------------------------------------------------------------- 0.15 MW.738: guides from rested points, fill a length (no kernel needed)
+export async function runGuideFillTests({ ok, section, near }) {
+  const S = await import(DEV + 'sketch.js');
+  const G = await import(DEV + 'sketch-guides.js');
+  const LK = await import(DEV + 'sketch-link.js');
+  const { solveSketch, analyze } = await import(DEV + 'solver.js');
+
+  section('sketch guides: hit, relation, never over-defining');
+  {
+    let list = [];
+    for (const id of ['a', 'b', 'c', 'd', 'e', 'b']) list = G.remember(list, id);
+    ok(list.join('') === 'cdeb' && list.length === G.MAX_GUIDES, 'the last four rested points are kept, the newest last');
+    const refs = [{ id: 'p1', xy: [10, 20], at: [100, 200] }, { id: 'p2', xy: [50, 60], at: [500, 90] }];
+    const h = G.hit(refs, [300, 204], 7, [30, 19.6]);
+    ok(h && h.guide.length === 1 && h.guide[0].type === 'horizontal' && h.guide[0].ref === 'p1' && h.xy[0] === 30 && h.xy[1] === 20, 'level with a point: the pointer takes its height exactly, its side position stays');
+    const both = G.hit(refs, [497, 203], 7, [49.7, 19.7]);
+    ok(both && both.guide.length === 2 && both.xy[0] === 50 && both.xy[1] === 20, 'level with one and plumb with another: the corner of the two');
+    ok(G.hit(refs, [300, 150], 7, [30, 30]) === null, 'away from both: no guide');
+    const on = G.hit([refs[0]], [101, 201], 7, [10.1, 19.9]);
+    ok(on && on.guide.length === 1, 'on the point itself only one of the two is taken');
+
+    const sk = S.newSketch(), circle = S.addCircle(sk, [10, 20], 4);
+    const before = new Set(sk.entities.map((e) => e.id));
+    const pt = S.addPoint(sk, 40, 20);
+    const made = G.relateNew(sk, before, [{ xy: [40, 20], links: [{ ref: circle.c, type: 'horizontal' }] }]);
+    ok(made.length === 1 && made[0].type === 'horizontal' && made[0].refs.includes(pt) && made[0].refs.includes(circle.c), 'the point placed on a guide gets the Horizontal relation');
+    ok(G.relate(sk, pt, [{ ref: circle.c, type: 'horizontal' }]).length === 0 && sk.constraints.length === 1 && !analyze(sk).redundant.length, 'saying it again would over-define: not added');
+    // drag the circle: the point stays level with its centre
+    const c = S.byId(sk, circle.c); c.x = 3; c.y = 35;
+    solveSketch(sk, { pin: { [circle.c]: [3, 35] } });
+    ok(near(S.pointXY(sk, pt)[1], S.pointXY(sk, circle.c)[1], 1e-9), 'after the circle moves the point is still level with its centre');
+    const fixed = S.newSketch(), a = S.addPoint(fixed, 0, 5), b = S.addPoint(fixed, 9, 5);
+    S.addConstraint(fixed, 'fix', [a]); S.addConstraint(fixed, 'fix', [b]);
+    ok(G.relate(fixed, b, [{ ref: a, type: 'horizontal' }]).length === 0 && fixed.constraints.length === 2, 'between two fixed points nothing is added');
+  }
+
+  section('fill a length: the count and step, the size of a selection');
+  {
+    const r = LK.fillLength(100, 10, 8);
+    ok(r.count === 6 && near(r.step, 18.4, 1e-12) && near((r.count - 1) * r.step + 8, 100, 1e-12) && r.gap >= 10, '8 mm in 100 mm, gap at least 10: floor(110/18) = 6 copies, step 18.4, ends at 100');
+    ok(LK.fillLength(44, 10, 8).count === 3 && near(LK.fillLength(44, 10, 8).step, 18, 1e-12), 'a length that fits exactly counts: 3 × 8 + 2 × 10 = 44');
+    ok(LK.fillLength(25.999, 10, 8).bad === 'short' && LK.fillLength(25.999, 10, 8).need === 26 && LK.fillLength(26, 10, 8).count === 2, 'too short for two is refused and says the least length');
+    ok(LK.fillLength(0, 1, 1).bad === 'length' && LK.fillLength(10, -1, 1).bad === 'gap' && LK.fillLength(10, 0, 0).bad === 'gap' && LK.fillLength(1e9, 0, 1).bad === 'many', 'bad numbers and too many copies are refused');
+    ok(LK.unitAt(90)[0] === 0 && LK.unitAt(-90)[1] === -1 && LK.unitAt(180)[0] === -1, 'square directions are exact');
+    const sk = S.newSketch();
+    const cs = [0, 12, 24].map((x) => S.addCircle(sk, [x, 0], 4));
+    ok(near(LK.extentAlong(sk, [cs[0].id, cs[0].c], [1, 0]), 8, 1e-12), 'one 8 mm circle is 8 long');
+    ok(near(LK.extentAlong(sk, cs.flatMap((c) => [c.id, c.c]), [1, 0]), 32, 1e-12) && near(LK.extentAlong(sk, cs.map((c) => c.id), [0, 1]), 8, 1e-12), 'three circles 12 apart: 32 along, 8 across');
+    const arc = S.addArc(sk, [100, 0], [105, 0], [100, 5]);
+    ok(near(LK.extentAlong(sk, [arc.id], [1, 0]), 5, 1e-9), 'a quarter arc is its radius long, not its diameter');
+    const el = S.newSketch(), e = S.addEllipse(el, [0, 0], [6, 0], 2);
+    ok(near(LK.extentAlong(el, [e.id], [1, 0]), 12, 1e-9) && near(LK.extentAlong(el, [e.id], [0, 1]), 4, 1e-9), 'an ellipse measures its own axes (spline form)');
+    const fill = LK.fillLength(100, 10, LK.extentAlong(sk, [cs[0].id], [1, 0]));
+    const made = LK.addPattern(sk, [cs[0].id], { kind: 'linear', count: fill.count, step: [fill.step, 0] });
+    const last = sk.patterns[0].rows.at(-1).map((id) => S.byId(sk, id)).find((q) => q.type === 'circle');
+    ok(made.made.length && sk.patterns[0].kind === 'linear' && sk.patterns[0].count === 6 && near(S.pointXY(sk, last.c)[0] + 4, -4 + 100, 1e-9), 'the result is an ordinary linked linear pattern whose last copy ends 100 from the first one\'s start');
+  }
+
+  section('fill a rectangle: a second direction in one linked pattern');
+  {
+    const P = await import(DEV + 'part.js'), I18N = await import(DEV + 'i18n.js');
+    I18N.init({ locale: 'en', strings: JSON.parse(fs.readFileSync(path.join(DEV, 'lang/en.json'), 'utf8')) });
+    const sk = S.newSketch(), c = S.addCircle(sk, [0, 0], 5);
+    const w = LK.extentAlong(sk, [c.id], [1, 0]), a = LK.fillLength(100, 5, w), b = LK.fillLength(60, 5, LK.extentAlong(sk, [c.id], [0, 1]));
+    ok(a.count === 7 && near(a.step, 15, 1e-12) && b.count === 4 && near(b.step, 50 / 3, 1e-12), '10 mm circle: 7 along 100 (step 15), 4 along 60 (step 16.667)');
+    const made = LK.addPattern(sk, [c.id], { kind: 'linear', count: a.count, step: [a.step, 0], count2: b.count, step2: [0, b.step] });
+    const pat = sk.patterns[0];
+    const centres = () => [S.pointXY(sk, c.c), ...pat.rows.map((row) => S.pointXY(sk, S.byId(sk, row.find((id) => S.byId(sk, id).type === 'circle')).c))];
+    const span = () => { const p = centres(); return [Math.min(...p.map((q) => q[0])), Math.max(...p.map((q) => q[0])), Math.min(...p.map((q) => q[1])), Math.max(...p.map((q) => q[1]))]; };
+    ok(sk.patterns.length === 1 && pat.rows.length === 27 && made.made.length && new Set(centres().map((q) => q[0].toFixed(6) + ',' + q[1].toFixed(6))).size === 28, 'one pattern, 28 different places');
+    let [x0, x1, y0, y1] = span();
+    ok(near(x0 - 5, -5, 1e-9) && near(x1 + 5, -5 + 100, 1e-9) && near(y1 + 5, -5 + 60, 1e-9) && y0 === 0, 'the outer copies end on 100 and on 60');
+    S.byId(sk, c.id).r = 3; LK.applyPatterns(sk);
+    ok(sk.entities.filter((e) => e.type === 'circle').every((e) => e.r === 3), 'every copy follows the source radius');
+    const at = (col, row) => pat.rows[row * pat.count + col - 1].join();
+    const keep = at(2, 1);
+    LK.setPattern(sk, pat.id, { count: 4 });
+    ok(pat.rows.length === 15 && at(2, 1) === keep && sk.entities.filter((e) => e.type === 'circle').length === 16, 'fewer columns: the copies keep their column and row');
+    LK.setPattern(sk, pat.id, { count: 7, count2: 2 });
+    ok(pat.rows.length === 13 && at(2, 1) === keep && sk.entities.filter((e) => e.type === 'circle').length === 14, 'more columns, fewer rows');
+    let said = '';
+    try { LK.setPattern(sk, pat.id, { count: 50, count2: 5 }); } catch (e) { said = e.message; }
+    ok(/250/.test(said) && pat.count === 7, 'columns × rows over the limit is refused with the number: ' + said);
+    const part = P.newPart('Grid');
+    P.addFeature(part, 'sketch', { plane: { kind: 'base', name: 'front' }, sketch: sk });
+    const text = P.toJSON(part), back = P.readPart(text).features[0].sketch.patterns[0];
+    ok(JSON.parse(text).version >= 107 && back.count2 === 2 && back.rows.length === 13 && back.step2[1] === pat.step2[1], 'saved with the new file version and read back: ' + JSON.parse(text).version);
+    const one = S.newSketch(), c1 = S.addCircle(one, [0, 0], 5);
+    LK.addPattern(one, [c1.id], { kind: 'linear', count: 3, step: [15, 0] });
+    const p1 = P.newPart('Row'); P.addFeature(p1, 'sketch', { plane: { kind: 'base', name: 'front' }, sketch: one });
+    ok(!/count2|step2/.test(P.toJSON(p1)) && JSON.parse(P.toJSON(p1)).version === 3, 'without the second direction the file is as before');
+  }
+
+  section('a Surfaces curve as a path: arc length, nearest point, the file, a deleted curve');
+  {
+    const P = await import(DEV + 'part.js'), PJ = await import(DEV + 'path-joined.js'), C = await import(DEV + 'nurbs/curve.js'), D = await import(DEV + 'nurbs/doc.js');
+    const joined = C.join([C.line([0, 0, 0], [30, 0, 0]), C.arc([30, 10, 0], [0, -1, 0], [1, 0, 0], 10, 0, Math.PI / 2), C.line([40, 10, 0], [40, 10, 25])], 1e-6);
+    const L = 30 + 5 * Math.PI + 25, m = PJ.measure(joined);
+    ok(near(m.L, L, 1e-9) && !m.closed, 'line, quarter arc and rising line: length ' + m.L);
+    const q = m.at(30 + 2.5 * Math.PI).p;
+    ok(near(q[0], 30 + 10 * Math.SQRT1_2, 1e-9) && near(q[1], 10 - 10 * Math.SQRT1_2, 1e-9), 'the point half way round the arc');
+    ok(near(m.at(m.L).p[2], 25, 1e-9) && near(m.nearestS([10, -3, 0]), 10, 1e-9) && near(m.nearestS([45, 10, 12]), 30 + 5 * Math.PI + 12, 1e-9), 'the end, and the nearest points on the first and last pieces');
+    ok(PJ.measure(C.circle([0, 0, 0], [0, 0, 1], 10)).closed, 'a circle is closed');
+    let doc = D.add(D.newDoc(), 'curve', joined, { name: 'Joined curve' }).doc;
+    doc.items[0].key = 'kABC';
+    const part = P.newPart('Path');
+    P.registerStudyReader('nurbs', (raw) => JSON.parse(D.toJSON(D.fromJSON(JSON.stringify(raw)))));   // the page's reader is in surfaces-pc.js
+    part.studies = { nurbs: JSON.parse(D.toJSON(doc)) };
+    ok(part.studies.nurbs.items[0].key === 'kABC' && D.fromJSON(D.toJSON(doc)).items[0].key === 'kABC', 'the mark on the curve is kept by the Surfaces reader');
+    const items = [{ curve: doc.items[0].id, key: 'kABC', name: 'Joined curve' }];
+    const box = S.newSketch(); S.addRect(box, [0, 0], [2, 2]);
+    const s1 = P.addFeature(part, 'sketch', { plane: { kind: 'base', name: 'front' }, sketch: box });
+    const e1 = P.addFeature(part, 'extrude', { sketch: s1.id, op: 'add', end: 'blind', depth: 2 });
+    P.addFeature(part, 'pathpattern', { seeds: [e1.id], bodies: [], path: items, count: 4, spacing: 'equal', d: 20, orient: 'path', reverse: false });
+    const text = P.toJSON(part), back = P.readPart(text);
+    ok(JSON.parse(text).version >= 107 && JSON.stringify(back.features.at(-1).path) === JSON.stringify(items), 'the part file keeps the curve path, with the new version');
+    ok(!PJ.joinedPath(back, back.features.at(-1).path).error && PJ.usesJoinedPath(back), 'found again after reading');
+    const k1 = PJ.curvesKey(back, items);
+    back.studies.nurbs.items = [{ ...back.studies.nurbs.items[0], key: 'other' }];
+    ok(/Joined curve/.test(PJ.joinedPath(back, items).error) && PJ.curvesKey(back, items) !== k1, 'a new curve with the deleted one\'s id is not taken for it: ' + PJ.joinedPath(back, items).error);
+    delete back.studies;
+    ok(/missing/.test(PJ.joinedPath(back, items).error), 'no Surfaces set at all: said, not a crash');
+    ok(/whole path/.test(PJ.joinedPath(part, [...items, { sketch: s1.id }]).error), 'mixed with other pieces is refused');
+    (await import(DEV + 'i18n.js')).init({ locale: 'en', strings: {} });   // the sections after these read message keys, as before
+  }
+}
+
+// ---------------------------------------------------------------- 0.14 MW.197: fillets on arcs, circles and elliptical arcs (no kernel needed)
+export async function runCurveFilletTests({ ok, section, near }) {
+  const S = await import(DEV + 'sketch.js');
+  const CV = await import(DEV + 'sketch-curves.js');
+  const F = await import(DEV + 'sketch-fillet.js');
+  const { solveSketch } = await import(DEV + 'solver.js');
+  const dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const at = (sk, id) => S.pointXY(sk, id);
+  const same = (p, q, tol = 1e-9) => dist(p, q) <= tol;
+  const refused = (fn, re) => { try { fn(); return false; } catch (e) { return re.test(e.message); } };
+  const round = (sk, r) => { const a = S.byId(sk, r.arc); return { a, C: at(sk, a.c), s: at(sk, a.s), e: at(sk, a.e), sweep: S.arcAngles(sk, a).sweep }; };
+  const has = (sk, type, ...refs) => sk.constraints.some((k) => k.type === type && refs.every((r) => k.refs.includes(r)));
+  const ends = (f, p, q) => (same(f.s, p) && same(f.e, q)) || (same(f.s, q) && same(f.e, p));
+
+  section('sketch fillet: line and arc');
+  /** A quarter disc: line along y = 0, arc of R 10 about the origin, line back down x = 0. */
+  const quarter = () => {
+    const sk = S.newSketch();
+    const l = S.addLine(sk, [0, 0], [10, 0]);
+    const a = S.addArc(sk, [0, 0], [10, 0], [0, 10]);
+    const m = S.addLine(sk, [0, 10], [0, 0]);
+    for (const [p, q] of [[l.p2, a.s], [a.e, m.p1], [m.p2, l.p1]]) S.addConstraint(sk, 'coincident', [p, q]);
+    return { sk, l, a, m };
+  };
+  const C = [Math.sqrt(40), 3];   // 3 above the line, 10 − 3 from the arc's centre
+  const T1 = [C[0], 0], T2 = [C[0] * 10 / 7, C[1] * 10 / 7];
+  {
+    const { sk, l, a } = quarter();
+    const r = F.filletCurves(sk, l.id, a.id, 3, { atA: [8, 0], atB: [9.8, 2] });
+    const f = round(sk, r);
+    ok(same(f.C, C) && ends(f, T1, T2) && f.sweep < Math.PI, `inside the arc: centre (√40, 3), tangent points by hand (${f.C})`);
+    ok(same(at(sk, l.p2), T1) && same(at(sk, a.s), T2) && same(at(sk, a.e), [0, 10]), 'both curves are trimmed to the tangent points, their far ends stay');
+    ok(has(sk, 'tangent', l.id, r.arc) && has(sk, 'tangent', a.id, r.arc) && sk.constraints.some((k) => k.type === 'radius' && k.refs[0] === r.arc && k.value === 3), 'two tangent relations and a radius dimension of 3');
+    ok(!S.profile(sk).error && S.profile(sk).loops.length === 1, 'the outline is still one closed loop');
+    const sv = solveSketch(sk);
+    ok(sv.ok && sv.status !== 'over', `it solves and is not over defined (${sv.status}, ${sv.dof} free)`);
+    // drag the line's far end (and its corner partner): still tangent
+    const d = solveSketch(sk, { pin: new Map([[l.p1, [-6, -2]]]) });
+    const g = round(sk, r), c0 = at(sk, a.c), R = S.radiusOf(sk, a), p = at(sk, l.p1), q = at(sk, l.p2);
+    const toLine = Math.abs((q[0] - p[0]) * (g.C[1] - p[1]) - (q[1] - p[1]) * (g.C[0] - p[0])) / dist(p, q);
+    ok(d.ok && same(at(sk, l.p1), [-6, -2], 1e-6) && near(toLine, 3, 1e-7) && near(Math.abs(dist(g.C, c0) - R), 3, 1e-7), `after dragging the line's far end the round is still tangent to both (${toLine}, ${Math.abs(dist(g.C, c0) - R)})`);
+  }
+  {
+    const { sk, l, a } = quarter();
+    const f = round(sk, F.filletCurves(sk, a.id, l.id, 3, { corner: [10, 0] }));
+    ok(same(f.C, C) && ends(f, T1, T2), 'the corner point clicked (curves in either order) gives the same round');
+  }
+  {   // outside the arc: the line runs on outward from the corner
+    const sk = S.newSketch();
+    const l = S.addLine(sk, [10, 0], [30, 0]), a = S.addArc(sk, [0, 0], [10, 0], [0, 10]);
+    S.addConstraint(sk, 'coincident', [l.p1, a.s]);
+    const f = round(sk, F.filletCurves(sk, l.id, a.id, 3, { atA: [14, 0], atB: [9, 4] }));
+    const Co = [Math.sqrt(160), 3];
+    ok(same(f.C, Co) && ends(f, [Co[0], 0], [Co[0] * 10 / 13, Co[1] * 10 / 13]) && solveSketch(sk).status !== 'over', 'outside the arc: centre (√160, 3), tangent points by hand');
+  }
+  {   // curves that stop short of each other are run on
+    const sk = S.newSketch();
+    const l = S.addLine(sk, [0, 0], [4, 0]), a = S.addArc(sk, [0, 0], [10 * Math.cos(0.5), 10 * Math.sin(0.5)], [0, 10]);
+    const f = round(sk, F.filletCurves(sk, l.id, a.id, 3, { atA: [3, 0], atB: [8, 6] }));
+    ok(same(f.C, C) && same(at(sk, l.p2), T1) && same(at(sk, a.s), T2), 'curves that stop short: the line and the arc are both extended to the tangent points');
+  }
+  {
+    const { sk, l, a } = quarter(), was = JSON.stringify(sk);
+    ok(refused(() => F.filletCurves(sk, l.id, a.id, 500, { atA: [8, 0], atB: [9.8, 2] }), /use up a whole curve|too_big/) && JSON.stringify(sk) === was, 'radius 500 is refused in words and nothing changes');
+    ok(refused(() => F.filletCurves(sk, l.id, l.id, 3), /same curve|same_curve/), 'the same curve twice is refused');
+    ok(refused(() => F.filletCurves(sk, l.id, a.id, 0), /more than zero|radius_zero/), 'radius 0 is refused');
+  }
+
+  section('sketch fillet: two arcs, a circle');
+  {   // a lens: R 10 about (0, 0) and (12, 0), meeting at (6, ±8)
+    const sk = S.newSketch();
+    const a = S.addArc(sk, [0, 0], [6, -8], [6, 8]), b = S.addArc(sk, [12, 0], [6, 8], [6, -8]);
+    S.addConstraint(sk, 'coincident', [a.e, b.s]); S.addConstraint(sk, 'coincident', [b.e, a.s]);
+    const r = F.filletCurves(sk, a.id, b.id, 3, { atA: [8, 6], atB: [4, 6] });
+    const f = round(sk, r), Cl = [6, Math.sqrt(13)];
+    ok(same(f.C, Cl) && ends(f, [Cl[0] * 10 / 7, Cl[1] * 10 / 7], [12 - 6 * 10 / 7, Cl[1] * 10 / 7]), `two arcs: centre (6, √13), tangent points by hand (${f.C})`);
+    const r2 = F.filletCurves(sk, a.id, b.id, 3, { atA: [8, -6], atB: [4, -6] });
+    ok(same(round(sk, r2).C, [6, -Math.sqrt(13)]) && !S.profile(sk).error && solveSketch(sk).status !== 'over', 'the second corner of the same two arcs rounds too; closed outline, not over defined');
+    ok(has(sk, 'tangent', a.id, r.arc) && has(sk, 'tangent', a.id, r2.arc), 'the first round keeps its tangency after the second');
+  }
+  {   // a line 5 below a circle of R 5
+    for (const side of [1, -1]) {
+      const sk = S.newSketch();
+      const l = S.addLine(sk, [-20, 0], [20, 0]), c = S.addCircle(sk, [0, 10], 5);
+      const r = F.filletCurves(sk, l.id, c.id, 3, { atA: [side * 10, 0], atB: [side * 2, 5.4] });
+      const f = round(sk, r), Cc = [side * Math.sqrt(15), 3];
+      ok(same(f.C, Cc) && ends(f, [Cc[0], 0], [Cc[0] * 5 / 8, 10 - 7 * 5 / 8]), `line and circle, click side ${side}: the nearer of the two rounds, tangent points by hand`);
+      ok(S.byId(sk, c.id).type === 'circle' && S.byId(sk, c.id).r === 5 && same(at(sk, side > 0 ? l.p1 : l.p2), [Cc[0], 0]), 'the circle stays whole; the line is trimmed');
+      const sv = solveSketch(sk);
+      ok(sv.ok && sv.status !== 'over', `circle round solves, not over defined (${sv.status})`);
+      const d = solveSketch(sk, { pin: new Map([[c.c, [1, 10.5]]]) });
+      const g = round(sk, r), cc = at(sk, c.c), p = at(sk, l.p1), q = at(sk, l.p2);
+      const toLine = Math.abs((q[0] - p[0]) * (g.C[1] - p[1]) - (q[1] - p[1]) * (g.C[0] - p[0])) / dist(p, q);
+      ok(d.ok && near(toLine, 3, 1e-7) && near(dist(g.C, cc), S.byId(sk, c.id).r + 3, 1e-7), 'moving the circle: the round follows, tangent to both');
+    }
+    const sk = S.newSketch();
+    const l = S.addLine(sk, [-20, 0], [20, 0]), c = S.addCircle(sk, [0, 10], 5);
+    ok(refused(() => F.filletCurves(sk, l.id, c.id, 2, { atA: [3, 0], atB: [1, 5] }), /No round of that radius|no_round/), 'a radius too small to bridge the gap: no round touches both');
+  }
+
+  section('sketch fillet: elliptical arc');
+  {
+    const sk = S.newSketch();
+    const l = S.addLine(sk, [0, 0], [20, 0]);
+    const e = S.addEllipse(sk, [0, 0], [20, 0], 10, { s: [20, 0], e: [0, 10] });
+    const m = S.addLine(sk, [0, 10], [0, 0]);
+    for (const [p, q] of [[l.p2, e.s], [e.e, m.p1], [m.p2, l.p1]]) S.addConstraint(sk, 'coincident', [p, q]);
+    // by hand: the parameter whose point, 2 inward along the normal, is 2 above the line
+    const nrm = (t) => { const n = [Math.cos(t) / 20, Math.sin(t) / 10], k = Math.hypot(...n); return [n[0] / k, n[1] / k]; };
+    let lo = 0, hi = Math.PI / 2;
+    for (let i = 0; i < 200; i++) { const t = (lo + hi) / 2; if (10 * Math.sin(t) - 2 * nrm(t)[1] < 2) lo = t; else hi = t; }
+    const T = [20 * Math.cos(lo), 10 * Math.sin(lo)], Ce = [T[0] - 2 * nrm(lo)[0], 2];
+    const r = F.filletCurves(sk, l.id, e.id, 2, { atA: [17, 0], atB: [19.5, 2.2] });
+    const f = round(sk, r);
+    ok(same(f.C, Ce, 1e-6) && ends({ s: f.s, e: f.e }, at(sk, l.p2), at(sk, e.s)) && same(at(sk, l.p2), [Ce[0], 0], 1e-6) && same(at(sk, e.s), T, 1e-6), `line and elliptical arc: centre and tangent points to 1e-6 (${f.C} vs ${Ce})`);
+    ok(S.byId(sk, e.id).s && has(sk, 'tangent', e.id, r.arc) && !S.profile(sk).error, 'the elliptical arc is trimmed and tangent; the outline is closed');
+    const sv = solveSketch(sk);
+    ok(sv.ok && sv.status !== 'over' && near(S.arcAngles(sk, f.a).r, 2, 1e-7), `it solves, not over defined (${sv.status})`);
+    const d = solveSketch(sk, { pin: new Map([[e.m, [22, 0]]]) });
+    const el = S.ellipseOf(sk, S.byId(sk, e.id)), g = round(sk, r), p = at(sk, e.s);
+    const tg = CV.ellipseAngle(el, p), dv = [CV.ellipsePoint(el, tg + 1e-6), CV.ellipsePoint(el, tg - 1e-6)];
+    const dot = ((dv[0][0] - dv[1][0]) * (g.C[0] - p[0]) + (dv[0][1] - dv[1][1]) * (g.C[1] - p[1])) / dist(dv[0], dv[1]) / dist(g.C, p);
+    ok(d.ok && Math.abs(dot) < 1e-6, `stretching the ellipse: the round stays tangent (${dot})`);
+    const w = S.newSketch();
+    const l2 = S.addLine(w, [0, 0], [30, 0]), full = S.addEllipse(w, [0, 0], [20, 0], 10);
+    ok(refused(() => F.filletCurves(w, l2.id, full.id, 2), /whole ellipse|full_ellipse/), 'a whole ellipse is refused in words');
+  }
+
+  section('a square: Shift in the rectangle tools (MW.225)');
+  {
+    ok(same(S.squareCorner([0, 0], [30, 10]), [30, 30]) && same(S.squareCorner([0, 0], [-10, 30]), [-30, 30]) && same(S.squareCorner([1, 1], [-29, -4]), [-29, -29]) && same(S.squareCorner([0, 0], [5, -30]), [30, -30]),
+      'the side is the larger of |dx| and |dy|, into the pointer quadrant');
+    const sk = S.newSketch();
+    const r = S.addRect(sk, [5, 5], S.squareCorner([5, 5], [25, 12]), { square: true });
+    const len = (i) => { const l = S.byId(sk, r.lines[i]); return dist(S.pointXY(sk, l.p1), S.pointXY(sk, l.p2)); };
+    const eq = sk.constraints.filter((c) => c.type === 'equal');
+    ok(eq.length === 1 && eq[0].refs.includes(r.lines[0]) && eq[0].refs.includes(r.lines[1]) && [0, 1, 2, 3].every((i) => near(len(i), 20, 1e-12)), 'addRect square: four sides 20, one equal relation between neighbours');
+    S.addConstraint(sk, 'distance', [r.lines[0]], 35);
+    const sv = solveSketch(sk);
+    ok(sv.ok && sv.status !== 'over' && [0, 1, 2, 3].every((i) => near(len(i), 35, 1e-7)), `a dimension on one side: the other follows (${[0, 1, 2, 3].map(len)}, ${sv.status})`);
+    const plain = S.newSketch();
+    S.addRect(plain, [0, 0], [20, 10]);
+    ok(!plain.constraints.some((c) => c.type === 'equal'), 'a free rectangle has no equal relation');
+  }
+
+  section('sketch fillet: two lines, as before');
+  {
+    const make = () => { const sk = S.newSketch(); const r = S.addRect(sk, [0, 0], [40, 20]); return { sk, r }; };
+    const A = make(), B = make();
+    S.filletCorner(A.sk, S.byId(A.sk, A.r.lines[0]).p2, 4);
+    F.filletCurves(B.sk, B.r.lines[0], B.r.lines[1], 4, { atA: [30, 0], atB: [40, 8] });
+    ok(JSON.stringify(A.sk) === JSON.stringify(B.sk), 'two meeting lines picked one after the other give exactly the corner-click fillet');
+    const sk = S.newSketch();
+    const l = S.addLine(sk, [0, 0], [8, 0]), m = S.addLine(sk, [10, 2], [10, 10]);
+    const f = round(sk, F.filletCurves(sk, l.id, m.id, 3, { atA: [5, 0], atB: [10, 6] }));
+    ok(same(f.C, [7, 3]) && ends(f, [7, 0], [10, 3]), 'two lines that do not meet are run to the round');
+  }
+  // =====================================================================================
+  section('freehand (MW.273): a drawn stroke made into a few curves');
+  {
+    const F = await import(DEV + 'sketch-freehand.js');
+    const { solveSketch } = await import(DEV + 'solver.js');
+    const PI = Math.PI, dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+    let seed = 1;
+    const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647 - 0.5;
+    const noisy = (f, n, a = 1.5) => Array.from({ length: n }, (_, i) => { const p = f(i / (n - 1)); return [p[0] + a * rnd(), p[1] + a * rnd()]; });
+    /** The furthest sample from the curves addStroke puts in a sketch. */
+    const far = (samples, fit) => {
+      const sk = S.newSketch();
+      F.addStroke(sk, fit);
+      const polys = [];
+      for (const e of sk.entities) {
+        if (e.type === 'line') polys.push([S.pointXY(sk, e.p1), S.pointXY(sk, e.p2)]);
+        else if (e.type === 'arc') polys.push(S.tessArc(sk, e, 720));
+        else if (e.type === 'circle') { const q = S.tessCircle(S.pointXY(sk, e.c), e.r, 720); polys.push([...q, q[0]]); }
+        else if (e.type === 'spline') polys.push(S.tessSpline(sk, e, 200));
+      }
+      return Math.max(...samples.map((p) => Math.min(...polys.flatMap((q) => q.slice(1).map((b, i) => F.segDist(p, q[i], b))))));
+    };
+    const tol = 2;
+    const check = (label, samples, kind, maxPts, opts) => {
+      const f = F.fitStroke(samples, tol, opts);
+      const d = f ? far(samples, f) : Infinity;
+      ok(f && f.kind === kind && f.points <= maxPts && !f.raised && d <= tol + 0.01, `${label}: ${f?.kind} with ${f?.points} points (≤ ${maxPts}), furthest sample ${d.toFixed(3)} ≤ ${tol}`);
+      return f;
+    };
+    const lineS = noisy((u) => [100 * u, 30 * u], 80);
+    const circS = noisy((u) => [40 * Math.cos(6.2 * u), 40 * Math.sin(6.2 * u)], 150);
+    check('a noisy straight stroke', lineS, 'line', 2);
+    const arc = check('a noisy arc', noisy((u) => [50 * Math.cos(2 * u), 50 * Math.sin(2 * u)], 80), 'arc', 3);
+    ok(arc.runs[0].ccw && Math.abs(arc.runs[0].r - 50) < 1.5 && dist(arc.runs[0].c, [0, 0]) < 2, `its centre and radius are found (r ${arc.runs[0].r.toFixed(2)})`);
+    ok(!F.fitStroke(noisy((u) => [50 * Math.cos(-3 * u), 50 * Math.sin(-3 * u)], 120), tol).runs[0].ccw, 'an arc drawn clockwise is known as such');
+    const circle = check('a noisy closed round stroke', circS, 'circle', 1);
+    ok(circle.closed && Math.abs(circle.runs[0].r - 40) < 0.5, `its radius is found (${circle.runs[0].r.toFixed(3)})`);
+    check('a round stroke that runs past its start', noisy((u) => [40 * Math.cos(6.6 * u), 40 * Math.sin(6.6 * u)], 150, 1), 'circle', 1);
+    check('an S curve', noisy((u) => [200 * u, 40 * Math.sin(2 * PI * u)], 150, 1), 'spline', 7);
+    const corner = check('two sides of a corner', noisy((u) => (u < 0.5 ? [200 * u, 0] : [100, 200 * (u - 0.5)]), 100, 1), 'chain', 3);
+    ok(corner.runs.length === 2 && corner.runs.every((r) => r.kind === 'line') && dist(corner.runs[0].b, [100, 0]) < 3, 'the corner is kept: two lines that meet at it');
+    const sq = (u) => { const w = (u * 4 + 0.5) % 4, k = Math.floor(w), f = w - k; return [[100 * f, 0], [100, 100 * f], [100 - 100 * f, 100], [0, 100 - 100 * f]][k]; };
+    const square = check('a square started half way along a side', noisy(sq, 300, 1), 'chain', 4);
+    ok(square.closed && square.runs.length === 4 && square.runs.every((r) => r.kind === 'line'), 'four lines, closed');
+    const sqk = S.newSketch(); F.addStroke(sqk, square);
+    ok(sqk.constraints.filter((c) => c.type === 'coincident').length === 4 && !S.profile(sqk).error && S.profile(sqk).loops.length === 1, 'joined by four coincident relations into one closed profile');
+    check('Keep as drawn: a straight stroke stays a spline', lineS, 'spline', 3, { keep: true });
+    const kc = check('Keep as drawn: a round stroke stays a closed spline', circS, 'spline', 6, { keep: true });
+    ok(kc.closed && kc.runs[0].closed, 'and closed');
+    ok(F.closeIfNear([0, 0], [3, 4], 5) && !F.closeIfNear([0, 0], [3, 4], 4.9), 'closeIfNear: ends within reach meet');
+    const gap = noisy((u) => [60 * Math.cos(5.6 * u), 30 * Math.sin(5.6 * u)], 150, 0.5);
+    ok(!F.fitStroke(gap, tol, { reach: 5 }).closed && F.fitStroke(gap, tol, { reach: 60 }).closed, 'a stroke closes only when its ends are within reach');
+    // two strokes make a closed outline that is one solved profile
+    const sk = S.newSketch();
+    const first = F.fitStroke(noisy((u) => [100 * u, 60 * Math.sin(PI * u)], 100, 1), tol);
+    F.addStroke(sk, first);
+    const [a, b] = F.endPoints(sk).slice(1);
+    const back = noisy((u) => [100 * (1 - u), 0], 60, 1);
+    back[0] = S.pointXY(sk, b); back[back.length - 1] = S.pointXY(sk, a);
+    const made = F.addStroke(sk, F.fitStroke(back, tol, { reach: 1e-9 }), { start: b, end: a });
+    const solved = solveSketch(sk);
+    ok(made.joined === 2 && !S.profile(sk).error && S.profile(sk).loops.length === 1 && !solved.conflicts.length && !solved.redundant.length, 'a second stroke from one end of the first to the other closes the outline (2 relations, none redundant)');
+    const off = S.newSketch(); F.addStroke(off, square, { auto: false });
+    ok(!off.constraints.length, 'with relations-as-you-draw off no relation is added');
+    // too many points: the tolerance is raised and said
+    const busy = F.fitStroke(noisy((u) => [600 * u, 20 * Math.sin(60 * PI * u)], 900, 0.5), 1);
+    ok(busy && busy.raised && busy.points <= F.MAX_POINTS && busy.tol > 1, `a stroke that would need more than ${F.MAX_POINTS} points follows less closely (${busy?.points} points at ${busy?.tol.toFixed(2)})`);
+    ok(F.fitStroke([[0, 0], [0.5, 0.5], [0, 0]], tol) === null && F.fitStroke([], tol) === null, 'a tap makes nothing');
+  }
+
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
