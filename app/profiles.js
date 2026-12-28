@@ -172,9 +172,20 @@ function withDerived(p) {
 export function holeFaces(p) {
   if (!p) return [];
   if (p.kind === 'I' || p.kind === 'C' || p.kind === 'CFC' || p.kind === 'CFZ') return ['web', 'top', 'bottom'];   // Manafe3: + lipped C/Z
-  if (p.kind === 'RHS') return ['web', 'top', 'bottom'];
+  if (p.kind === 'RHS' || p.kind === 'CHS') return ['web', 'top', 'bottom'];   // a round tube as a square one: web = across u through both walls, top / bottom = one wall
+  if (p.kind === 'L') return ['web', 'bottom'];                                   // an angle's legs: web = the leg along v (the elevation's), bottom = the leg along u
   if (p.kind === 'PL') return ['plate'];
+  if (p.kind === 'SPL') return ['web'];   // Manafe3: a shaped (tapered) web takes holes through its thickness
   return [];
+}
+
+/**
+ * Is this hole on a face the section does not have, like a top flange hole left on a beam that became an angle? Wider than holeFaces, which is
+ * what the hole tool offers: an angle's legs ('web' and 'bottom') and a round tube's faces take holes from files and connections too.
+ */
+export function missesSteel(p, h) {
+  const faces = p.kind === 'L' ? ['web', 'bottom'] : p.kind === 'CHS' ? ['web', 'top', 'bottom'] : holeFaces(p);
+  return !faces.includes(h.face);
 }
 
 /** Thickness a hole on a face goes through. */

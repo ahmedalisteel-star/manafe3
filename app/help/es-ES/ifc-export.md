@@ -28,7 +28,7 @@ Si el modelo no tiene piezas, zapatas ni barras, la barra de estado indica "Toda
 | Zapatas | IfcFooting (zapata aislada), con el texto del hormigón como material |
 | Cada barra | IfcReinforcingBar con su marca, diámetro, área y longitud, barrida a lo largo de su eje real con arcos reales en los dobleces |
 
-La etiqueta de cada pieza es su marca de pieza. Cada elemento lleva además un conjunto de propiedades "Manafe3" con sus marcas, perfil y peso. Cada elemento se sitúa en la planta más alta que esté a su altura más baja o por debajo de ella. Los materiales se agrupan por grado.
+La etiqueta de cada pieza es su marca de pieza. Cada elemento lleva además un conjunto de propiedades "Manafe3" con sus marcas, perfil y peso. Cada elemento se sitúa en la planta más alta que esté a su altura más baja o por debajo de ella. Los materiales se agrupan por grado. Una pieza curva se escribe recta, sobre la línea entre sus extremos, con su longitud desarrollada como longitud.
 
 ## Identificadores estables para las re-exportaciones
 
@@ -53,8 +53,8 @@ Los archivos IFC de Manafe3 se leen de nuevo con un lector IFC independiente de 
 {{ui:Importar IFC}} en el grupo {{ui:Archivo}} (o arrastrar un archivo `.ifc` a la vista) crea un modelo nuevo a partir de un archivo IFC2X3 o IFC4:
 
 - **Vigas, pilares, diagonales y placas** cuyo cuerpo sea una extrusión de un perfil que Manafe3 conoce, asociados al catálogo o conservados como perfil personalizado; **ejes** y **niveles** a partir de la malla y las plantas del archivo.
-- **Agujeros:** todo hueco circular (IfcOpeningElement que vacía una pieza importada) perpendicular a una de las caras de la pieza: el alma o las alas de un perfil en I o en U, las paredes de un tubo, una placa, las alas de un angular. Un agujero que atraviesa ambas paredes de un tubo se importa una sola vez.
+- **Agujeros:** todo hueco circular (IfcOpeningElement que vacía una pieza importada) perpendicular a una de las caras de la pieza: el alma o las alas de un perfil en I o en U, las paredes de un tubo, una placa, las alas de un angular. Un agujero que atraviesa ambas paredes laterales de un tubo se importa una sola vez; el que atraviesa ambas alas, o las paredes superior e inferior de un tubo, se importa como un agujero en cada una.
 - **Rebajes:** un hueco rectangular que ocupa todo el ancho de un perfil en I o en U desde un extremo, hacia abajo desde arriba o hacia arriba desde abajo.
-- **Tornillos:** todo IfcMechanicalFastener o IfcFastener, con su diámetro, longitud, grado y tipo (tornillo o barra de anclaje), como **tornillo suelto**. Los tornillos sueltos se ven en la vista, en la lista de materiales y en la exportación IFC, y permanecen en su sitio cuando mueve elementos. El panel {{ui:Propiedades}}, sin nada seleccionado, los cuenta y tiene {{ui:Quitar tornillos sueltos}} para cuando añada uniones en su lugar.
+- **Tornillos:** todo IfcMechanicalFastener o IfcFastener, con su diámetro, longitud, grado y tipo (tornillo o barra de anclaje), como **tornillo suelto**. Uno dibujado con varias varillas redondas entra como otros tantos tornillos. Los tornillos sueltos se ven en la vista, en la lista de materiales y en la exportación IFC, y permanecen en su sitio cuando mueve elementos. El panel {{ui:Propiedades}}, sin nada seleccionado, los cuenta y tiene {{ui:Quitar tornillos sueltos}} para cuando añada uniones en su lugar.
 
 El informe enumera todo lo demás por clase, con el motivo por el que se dejó fuera: muros y forjados, zapatas y barras, agujeros ranurados, agujeros en tubos redondos, uniones (un archivo IFC contiene sus placas y tornillos, pero no la regla que los generó).

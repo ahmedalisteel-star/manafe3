@@ -8,18 +8,19 @@
 import { t as tr } from './i18n.js';
 import { writeIfc } from './ifc.js';
 import { IFC_CHOICES, exportInSchema, lastChoice, noteLines, rememberChoice } from './ifc/export-schema.js';
-import { ncRefusal, writeNc1 } from './nc1.js';
+import { ncRefusal, writeNc1, markOutlines } from './nc1.js';
 import { cutFiles } from './cutfile.js';   // FX.852: DXF cutting files of the plates
 import { zip } from './zip.js';
 import { bomTables } from './marks.js';
 import { sectionsCsv, toCsv } from './csv.js';
-import { cutListTables, plateCutTable } from './nest.js';
+import { cutListTables, plateCutTable, plateSheetTable } from './nest.js';
 import { phaseReport, reportCsv, reportSheets } from './report.js';
 import { toPdf } from './pdf.js';
 import { paperLabel } from './paper.js';
 import { kissMetric, kissFile } from './kiss.js';
 import { revsByNumber } from './issues.js';
 import { scheduleTable } from './rebar.js';
+import { barOf as rcBarOf } from './rc-detail.js';   // MW.1795
 
 export function mountExports(ctx) {
   const { print, safeName, download, nestResult, ask } = ctx;
@@ -35,7 +36,7 @@ export function mountExports(ctx) {
     return k;
   }
   async function exportIfc(o = {}) {
-    if (!ctx.built.parts.length && !ctx.model.state.footings.length && !ctx.rcb.items.length && !ctx.rcb.loose.length) { print(tr('app.export.nothing')); return; }
+    if (!ctx.built.parts.length && !ctx.model.state.footings.length && !ctx.rcb.items.length && !ctx.rcb.loose.length && !ctx.rcb.hand.length) { print(tr('app.export.nothing')); return; }
     const schema = await pickIfcSchema(o);
     if (!schema) return;
     let txt = writeIfc(ctx.model.state, ctx.built, ctx.marks, ctx.schedule, {});
@@ -49,7 +50,7 @@ export function mountExports(ctx) {
     }
     download(safeName() + '.ifc', txt, 'application/x-step');
     print(tr('app.export.ifc', { parts: ctx.built.parts.length, bolts: ctx.built.bolts.length, footings: ctx.model.state.footings.length, bars: ctx.built.footings.reduce((s, f) => s + f.bars.reduce((t, g) => t + g.count, 0), 0) }));
-    if (ctx.rcb.items.length || ctx.rcb.loose.length) print(tr('app.export.ifc', { parts: ctx.built.parts.length, bolts: ctx.built.bolts.length, footings: ctx.model.state.footings.length, bars: ctx.built.footings.reduce((s, f) => s + f.bars.reduce((t, g) => t + g.count, 0), 0) }) + ' ' + tr('rc.export.ifc', { n: ctx.rcb.items.length, bars: ctx.rcb.items.reduce((s, i) => s + i.res.groups.reduce((t2, g) => t2 + g.count, 0), 0) + ctx.rcb.loose.reduce((s, g) => s + g.count, 0) }));
+    if (ctx.rcb.items.length || ctx.rcb.loose.length || ctx.rcb.hand.length) print(tr('app.export.ifc', { parts: ctx.built.parts.length, bolts: ctx.built.bolts.length, footings: ctx.model.state.footings.length, bars: ctx.built.footings.reduce((s, f) => s + f.bars.reduce((t, g) => t + g.count, 0), 0) }) + ' ' + tr('rc.export.ifc', { n: ctx.rcb.items.length, bars: ctx.rcb.items.reduce((s, i) => s + i.res.groups.reduce((t2, g) => t2 + g.count, 0), 0) + ctx.rcb.loose.reduce((s, g) => s + g.count, 0) + ctx.rcb.hand.reduce((s, g) => s + g.count, 0) }));
   }
   // 0.7 XF.8 (session usd): the steel model as USD — usd-detailcraft.js on cc-usd (./usd/, lib/usd synced)
   async function exportUsd() {
@@ -63,28 +64,42 @@ export function mountExports(ctx) {
       print(tr('usd.done', { name: safeName() + '.' + k, n: r.report.parts }) + (r.report.notes.length ? ' ' + tr('usd.steel.not_in') : ''));
     } catch (err) { print(tr('usd.export.failed', { why: String(err.message || err) })); }
   }
-  /** The NC1 files of every part that can have one: { files: [{ name, data }], skipped: [marks] }. */
+  /**
+   * The NC1 files of every part that can have one: { files: [{ name, data }], skipped: [marks] }. With "Markings in NC files" on in Settings, also
+   * unmarked: the marks whose pieces have their welded plates at different places, so their file has no plate outlines, and unsigned: those with
+   * no room for the part mark.
+   */
   function ncFiles() {
-    const files = [], skipped = [];
+    const files = [], skipped = [], unmarked = [], unsigned = [];
     for (const row of ctx.marks.parts) {
       const part = ctx.built.byId.get(row.ids[0]);
       const why = ncRefusal(part);
       if (why) { skipped.push(row.mark); continue; }
-      files.push({ name: row.mark + '.nc1', data: writeNc1(part, { order: ctx.model.state.name, mark: row.mark, count: row.count, phase: String(part.phase || 1) }) });
+      const info = { order: ctx.model.state.name, mark: row.mark, count: row.count, phase: String(part.phase || 1) };
+      if (ctx.settings.ncMarks) {
+        const ko = markOutlines(row.ids, ctx.built);
+        Object.assign(info, { sign: true, outlines: ko.outlines, under: ko.under });
+        if (ko.differ) unmarked.push(row.mark);
+      }
+      const data = writeNc1(part, info);
+      if (info.sign && !/^SI\r$/m.test(data)) unsigned.push(row.mark);
+      files.push({ name: row.mark + '.nc1', data });
     }
-    return { files, skipped };
+    return { files, skipped, unmarked, unsigned };
   }
+  /** What the person is told about the marks with no file, with no plate outlines and with no part mark in it. */
+  const ncNotes = (made) => [['skipped3', made.skipped], ['unmarked', made.unmarked], ['unsigned', made.unsigned]].map(([k, marks]) => (marks.length ? ' ' + tr('app.export.nc.' + k, { marks: marks.join(', ') }) : '')).join('');
   // 0.8 round 3 (EG.40): "Send NC to a machine…". Studio's desktop shell offers `window.ccSendToMachine({ app, kind, files: [{ name, bytes }], note }) → Promise<{ ok, sent, error? }>`
   // (the dialog that picks the machine, studio_PART_3) and the bridge `cadcraftDesktop.machines`; without both the button stays hidden. Files are uploaded, never started from here.
   const machinesReady = () => !!(window.ccSendToMachine && window.cadcraftDesktop && window.cadcraftDesktop.machines);
   async function sendNc() {
     if (!machinesReady()) { print(tr('ncsend.none')); return; }
-    const { files, skipped } = ncFiles();
+    const made = ncFiles(), { files } = made;
     if (!files.length) { print(tr(ctx.built.parts.length ? 'app.export.nc.none2' : 'app.export.nothing')); return; }
     const enc = new TextEncoder();
     try {
       const r = await window.ccSendToMachine({ app: 'detailcraft', kind: 'nc1', files: files.map((f) => ({ name: f.name, bytes: typeof f.data === 'string' ? enc.encode(f.data) : f.data })), note: ctx.model.state.name });
-      if (r && r.ok) print(tr('ncsend.done', { n: r.sent ?? files.length }) + (skipped.length ? ' ' + tr('app.export.nc.skipped2', { marks: skipped.join(', ') }) : '') + ' ' + tr('app.export.nc.check'));
+      if (r && r.ok) print(tr('ncsend.done', { n: r.sent ?? files.length }) + ncNotes(made) + ' ' + tr('app.export.nc.check'));
       else if (r && r.cancelled) print(tr('ncsend.cancelled'));
       else print(tr('ncsend.failed', { error: String((r && r.error) || '') }));
     } catch (err) { print(tr('ncsend.failed', { error: String(err && err.message || err) })); }
@@ -115,10 +130,10 @@ export function mountExports(ctx) {
     } catch (err) { print(tr('app.export.addon.failed', { label: ex.label, error: String(err && err.message || err) })); }
   }
   function exportNc1() {
-    const { files, skipped } = ncFiles();
+    const made = ncFiles(), { files } = made;
     if (!files.length) { print(tr(ctx.built.parts.length ? 'app.export.nc.none2' : 'app.export.nothing')); return; }
     download(safeName() + ' NC.zip', new Blob([zip(files)], { type: 'application/zip' }));
-    print(tr('app.export.nc.done', { n: files.length }) + (skipped.length ? ' ' + tr('app.export.nc.skipped2', { marks: skipped.join(', ') }) : '') + ' ' + tr('app.export.nc.check'));
+    print(tr('app.export.nc.done', { n: files.length }) + ncNotes(made) + ' ' + tr('app.export.nc.check'));
   }
   // NC files: with an add-on that writes another file set switched on (window.ccAddons.exporters()), ask which; with none, the DSTV files at once, as before
   function exportNc() {
@@ -147,7 +162,8 @@ export function mountExports(ctx) {
 
   function exportNest() {
     const T = cutListTables(nestResult()), plates = plateCutTable(ctx.built, ctx.marks);
-    download(safeName() + ' ' + tr('nest.file') + '.csv', '\ufeff' + sectionsCsv([[tr('nest.summary'), T.summary], [tr('nest.bars'), T.bars], ...(T.splices.length ? [[tr('nest.splices', { n: T.splices.at(-1)[3] }), T.splices]] : []), ...(plates.length ? [[tr('nest.plates'), plates]] : [])]), 'text/csv');
+    const sheets = plateSheetTable(ctx.built, ctx.marks, ctx.settings.nest).table;   // FX.1358
+    download(safeName() + ' ' + tr('nest.file') + '.csv', '\ufeff' + sectionsCsv([[tr('nest.summary'), T.summary], [tr('nest.bars'), T.bars], ...(T.splices.length ? [[tr('nest.splices', { n: T.splices.at(-1)[3] }), T.splices]] : []), ...(plates.length ? [[tr('nest.plates'), plates]] : []), ...(sheets.length ? [[tr('nest.sheet.title', { n: sheets.length - 1 }), sheets]] : [])]), 'text/csv');
     print(tr('nest.saved'));
   }
   function exportReport() {
@@ -171,7 +187,7 @@ export function mountExports(ctx) {
   }
   function exportBending() {
     if (!ctx.schedule.rows.length) { print(tr('app.export.bending.none')); return; }
-    download(safeName() + ' ' + tr('app.export.bending.file') + '.csv', '﻿' + toCsv(scheduleTable(ctx.schedule.rows, { codes: ctx.settings.shapeCodes, naming: ctx.bn() })), 'text/csv');
+    download(safeName() + ' ' + tr('app.export.bending.file') + '.csv', '﻿' + toCsv(scheduleTable(ctx.schedule.rows, { codes: ctx.settings.shapeCodes, naming: ctx.bn(), fittings: ctx.schedule.fittings, barOf: rcBarOf })), 'text/csv');
     print(tr('app.export.bending', { n: ctx.schedule.rows.length }));
   }
 

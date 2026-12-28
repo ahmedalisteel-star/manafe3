@@ -15,8 +15,11 @@
  * EXC1 to EXC4 are only the labels the person picks between; nothing here reads or applies an execution standard.
  */
 import { toWorld, toLocal, sub, len } from './geom.js';
+import { rolledPoint } from './curve.js';
 import { centroid, tessellate, inPolygon } from './plate.js';
+import { formed } from './bend.js';   // a plate bent on a press brake
 import { cell } from './csv.js';
+import { edgeWeldPath } from './edge-weld.js';   // FX.1358
 import { t } from './i18n.js';
 import { weldName } from './manafe3/welds.js';   // Manafe3 (F2 weld rows)
 
@@ -81,6 +84,8 @@ export function effective(state, ref) {
 /** The middle of a part: of a shaped plate its centroid, else halfway along it at the middle of its section. */
 export function partMiddle(p) {
   if (p.outline) { const c = centroid(p.outline); return toWorld(p.frame, c[0], c[1], 0, p.voff); }
+  if (p.curve) return rolledPoint(p, p.length / 2, 0, 0);
+  if (p.bends) { const [v, x] = formed(p.bends, 0, p.length / 2); return toWorld(p.frame, x, 0, v, p.voff); }
   return toWorld(p.frame, p.length / 2, 0, 0, p.voff);
 }
 
@@ -127,7 +132,14 @@ export function weldRows(state, built, marks) {
     if (!on) continue;
     const q = effective(state, { conn: w.conn || null, asm: asmOf(on.id) });
     const [x, y, z] = partMiddle(on);
-    welds.push({ mark: markOf(on.id), parts: w.between.map((id) => marks.partMark.get(id) || '').filter(Boolean).join(' + '), kind: w.kind, size: w.size, length: w.length, class: q.cls, treatment: q.treatment, x, y, z, name: weldName(w) });   // Manafe3 (changed file, F2 weld rows): the name column says what the engine knows of the weld
+    welds.push({ mark: markOf(on.id), parts: w.between.map((id) => marks.partMark.get(id) || '').filter(Boolean).join(' + '), kind: w.kind, size: w.size || !(w.open || w.pending) ? w.size : '', length: w.length, class: q.cls, treatment: q.treatment, x, y, z, name: weldName(w) });   // Manafe3 (changed file, F2 weld rows): the name column says what the engine knows of the weld
+  }
+  for (const w of state.edgeWelds || []) {   // FX.1358: fillet welds along plate edges
+    const on = built.byId.get(w.on), path = edgeWeldPath(on, w);
+    if (!path) continue;
+    const q = effective(state, { conn: on.conn || null, asm: asmOf(on.id) });
+    const [x, y, z] = path.mid;
+    welds.push({ mark: markOf(on.id), parts: marks.partMark.get(on.id) || '', kind: 'fillet', size: w.size, length: path.length, class: q.cls, treatment: q.treatment, x, y, z, name: '' });
   }
   const spots = [];
   for (const s of state.spotWelds || []) {
@@ -140,7 +152,7 @@ export function weldRows(state, built, marks) {
 
 /** Numbers to a thousandth of a millimeter, as written in the files and the table. */
 export const fmt = (v) => (typeof v === 'number' ? String(Number(v.toFixed(3))) : String(v ?? ''));
-export const kindText = (k) => (k === 'spot' ? t('weld.kind.spot') : k === 'fillet' ? t('weld.kind.fillet') : k === 'cjp' ? 'CJP groove' : k);   // Manafe3: + cjp
+export const kindText = (k) => (k === 'spot' ? t('weld.kind.spot') : k === 'fillet' ? t('weld.kind.fillet') : k === 'cjp' || k === 'pjp' ? t('weld.kind.' + k) : k);
 /** The weld list as CSV: a header line, then one line per weld. */
 export function weldCsv(rows) {
   const head = COLUMNS.map((c) => t('weld.col.' + c));

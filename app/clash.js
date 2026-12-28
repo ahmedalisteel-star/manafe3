@@ -2,7 +2,7 @@
 /**
  * clash.js — clash check between the steel parts and footings (0.4 D15). No DOM. Millimeters.
  *
- *   clashCheck(state, built, { tol = 1, phases = null }) → { clashes: [clash], pairs, checked, ms }
+ *   clashCheck(state, built, { tol = 1, phases = null, only = null }) → { clashes: [clash], pairs, checked, ms }
  *   clash = { a, b (refs), aPart, bPart (part ids or 'footing:<id>'), depth (mm, how far one is in the other),
  *             at ([x, y, z] a point inside both), kind: 'steel' | 'concrete' }
  *
@@ -10,8 +10,8 @@
  * base plate on its footing) do not. Not reported, because the model means them to meet:
  *   - the parts of one connection with each other and with the members it joins (an end plate, its beam, the column
  *     flange it is bolted to; a base plate and its column), and the members a connection joins;
- *   - bolts and anchor rods (they pass through holes) and rebar;
- *   - the parts of one stair (0.4 D23: treads welded between its stringers);
+ *   - bolts and anchor rods (they pass through holes; clash-fix.js looks at the bolts that do not) and rebar;
+ *   - the parts of one stair (0.4 D23: treads welded between its stringers), and of one ladder or guard rail (rungs through its stiles);
  *   - a base plate's shear lug and a footing (0.4 D20: the lug sits in a grout pocket the concrete is formed with).
  * A brace or beam that runs into a column with no connection between them is a clash: that joint still needs one.
  * Hidden phases can be left out (`phases` = the phase numbers to check).
@@ -20,7 +20,8 @@
  * against every other with the separating-axis test; for boxes that meet, points across one part's section (corners,
  * edge midpoints, points just inside each edge and an inner grid) at stations along the stretch where it can meet the other are tested inside the
  * other's true section (with its copes), and the other way round. depth = the largest distance from such a point
- * to the outside of the other part.
+ * to the outside of the other part. Two stations can stand on both sides of a thin web or flange, so where the points find nothing the lines through
+ * them (along the part, and round its two ends) are followed through the other part too.
  * Manafe3 (changed file, item 19, F2 batch 2): a thin element (a 2 mm purlin web) can hide an overlap between those samples
  * (a point of a 2 mm sheet is never more than 1 mm inside it, and the stations can step over a 5 mm leg crossing it). When a
  * pair has an element thinner than 2 (tol + 1) and the samples find nothing, a dense pass looks again (thinPass): stations
@@ -32,8 +33,9 @@
  * The dense pass is ON by default since 2026-12-23 (`thin: false` turns it off): with those two rules building1 takes about 1.4 s.
  */
 import { holeGeom } from './drawings.js';   // Manafe3 (item 19)
+import { copeDepthAt, copeIn } from './cope.js';
 import { tessellate } from './plate.js';
-import { toLocal, toWorld, clipLoopV } from './geom.js';
+import { toLocal, toWorld, clipLoopV, endX } from './geom.js';
 import { membersOf } from './connections.js';
 import { add3 as add, cross3 as cross, dot3 as dot, scale3 as mul, sub3 as sub } from './geom-vec.js';   // shared helpers (0.11 PERF.74; tools/perf/util-copies.mjs)
 import { pointInRing } from './geom2d.js';   // shared helpers (0.11 PERF.74)
@@ -57,8 +59,8 @@ export function solids(state, built, phases) {
         box: { c, ax: [p.frame.v, p.frame.x, p.frame.u], h: [d / 2, p.length / 2, w / 2] } });
       continue;
     }
-    out.push({ ref: p.member ? { kind: 'member', id: p.member } : p.stair ? { kind: 'stair', id: p.stair } : { kind: 'conn', id: p.conn }, id: p.id, kind: 'steel', part: p, holes: p.holes, phase: p.phase || 1, conn: p.conn, member: p.member, stair: p.stair || null,
-      frame: p.frame, L: p.length, loops: p.profile.loops, voff: p.voff, cuts: p.cuts.filter((k) => k.kind === 'cope'), depth: d, lug: !!p.conn && p.id === p.conn + '.lug', segment: p.segment ?? null, outline: p.profile.kind === 'SPL' ? p.profile.outline : null, thick: p.profile.t, bevelP: p.profile.bevel ? p.profile : null,
+    out.push({ ref: p.member ? { kind: 'member', id: p.member } : p.stair ? { kind: 'stair', id: p.stair } : { kind: 'conn', id: p.conn }, id: p.id, kind: 'steel', part: p, holes: p.holes, phase: p.phase || 1, conn: p.conn, member: p.member, stair: p.stair || null, plant: p.plant || null,
+      frame: p.frame, L: p.length, loops: p.profile.loops, voff: p.voff, cuts: p.cuts.filter((k) => k.kind === 'cope'), depth: d, lug: !!p.conn && p.id === p.conn + '.lug', segment: p.segment ?? null, outline: p.profile.kind === 'SPL' ? p.profile.outline : null, thick: p.profile.t, bevelP: p.profile.bevel ? p.profile : null, ends: p.endCuts ? { endCuts: p.endCuts, length: p.length } : null,   // ends cut on a plane
       box: { c, ax: [p.frame.x, p.frame.u, p.frame.v], h: [p.length / 2, w / 2, d / 2] } });
   }
   for (const f of state.footings) {
@@ -165,7 +167,8 @@ function loopsAt(S, x) {
   for (const c of S.cuts) {
     const inCope = c.end === 'start' ? x < c.length : x > S.L - c.length;
     if (!inCope) continue;
-    loops = loops.map((l, k) => (k === 0 ? (c.side === 'top' ? clipLoopV(l, S.depth / 2 - c.depth, true) : clipLoopV(l, -S.depth / 2 + c.depth, false)) : l)).filter((l) => l && l.length);
+    const cd = copeDepthAt(c, c.end === 'start' ? x : S.L - x);   // a cut at an angle: its depth here
+    loops = loops.map((l, k) => (k === 0 ? (c.side === 'top' ? clipLoopV(l, S.depth / 2 - cd, true) : clipLoopV(l, -S.depth / 2 + cd, false)) : l)).filter((l) => l && l.length);
   }
   return loops;
 }
@@ -185,9 +188,11 @@ export function depthIn(S, w) {
   const loops = S.outline || S.cuts.length ? loopsAt(S, x) : S.loops;   // Manafe3 (0.11 merge): a shaped plate's strip at x, never its box
   if (!loops.length) return 0;
   const p = [d0 * f.u[0] + d1 * f.u[1] + d2 * f.u[2], d0 * f.v[0] + d1 * f.v[1] + d2 * f.v[2] - S.voff];
+  const x0 = S.ends ? endX(S.ends, 'start', p[0], p[1]) : 0, x1 = S.ends ? endX(S.ends, 'end', p[0], p[1]) : S.L;
+  if (x <= x0 || x >= x1) return 0;
   if (!inPoly(p, loops[0])) return 0;
   for (let k = 1; k < loops.length; k++) if (inPoly(p, loops[k])) return 0;
-  let best = Math.min(x, S.L - x);
+  let best = Math.min(x - x0, x1 - x);
   for (let k = 0; k < loops.length; k++) { const e = edgeDist(p, loops[k]); if (e < best) best = e; }
   return best;
 }
@@ -204,26 +209,31 @@ function rayExit(p, d, loops) {
   }
   return best;
 }
-/** Points across A's section (corners, edge midpoints, an inner grid) at stations over [t0, t1]. */
-function samples(A, t0, t1, tol) {
-  const sec = A.outline ? null : sectionPoints(A, tol);   // Manafe3: never the cached rectangle points for a shaped plate (its strip changes along it)
-  const pts = [], step = tol + 1;
-  const n = Math.max(2, Math.min(40, Math.ceil((t1 - t0) / 10)));
+/** Is station x, height v of a solid taken away by one of its copes? */
+const coped = (S, x, v) => S.cuts.some((c) => (c.end === 'start' ? x < c.length : x > S.L - c.length) && (c.side === 'top' ? v : -v) > S.depth / 2 - copeDepthAt(c, c.end === 'start' ? x : S.L - x));
+/** Is the point at station x and section (u, v) of a solid beyond an end cut on a plane? */
+const pastCut = (S, x, u, v) => !!S.ends && (x < endX(S.ends, 'start', u, v) || x > endX(S.ends, 'end', u, v));
+/** Points across A's section (corners, edge midpoints, an inner grid) at stations over [t0, t1]: every 10 mm and 40 at most, or every `step` mm and 400 at most. */
+function samples(A, t0, t1, tol, step = 0) {
+  const sec = A.outline ? [] : sectionPoints(A, tol);   // Manafe3: never the cached rectangle points for a shaped plate (its strip changes along it)
+  const pts = [], in1 = tol + 1;
+  const n = Math.max(2, Math.min(step ? 400 : 40, Math.ceil((t1 - t0) / (step || 10))));
   for (let k = 0; k <= n; k++) {
     const x = t0 + (t1 - t0) * k / n;
     if (A.outline) {   // Manafe3 (changed file, field fixes 11-13): a shaped plate is sampled on its own strip at each station (corners, edges, a 3 x 9 grid)
       const [r] = stripAt(A, x); if (!r && !A.bevelP) continue;
-      const h = A.thick / 2, s0 = Math.min(step, h);
+      const h = A.thick / 2, s0 = Math.min(in1, h);
       for (let i = 0; i <= 2; i++) {
         const u = i === 0 ? -h + s0 : i === 2 ? h - s0 : 0;
         const [ri] = A.bevelP ? stripAt(A, x, u) : [r]; if (!ri) continue;   // Manafe3 (F2 #6): a shaped end's strip at this u
-        const [, v0] = ri[0], [, v1] = ri[2], s2 = Math.min(step, (v1 - v0) / 2);
+        const [, v0] = ri[0], [, v1] = ri[2], s2 = Math.min(in1, (v1 - v0) / 2);
         for (let j = 0; j <= 8; j++) { const v = j === 0 ? v0 + s2 : j === 8 ? v1 - s2 : v0 + (v1 - v0) * j / 8; pts.push(toWorld(A.frame, x, u, v, A.voff)); }
       }
       continue;
     }
-    for (const [u, v] of sec) pts.push(toWorld(A.frame, x, u, v, A.voff));
+    for (const [u, v] of sec) if (!coped(A, x, v) && !pastCut(A, x, u, v)) pts.push(toWorld(A.frame, x, u, v, A.voff));
   }
+  if (A.ends) for (const [u, v] of sec) for (const end of ['start', 'end']) { const x = endX(A.ends, end, u, v); if (A.ends.endCuts[end] && x >= t0 && x <= t1) pts.push(toWorld(A.frame, x, u, v, A.voff)); }   // the cut face itself
   return pts;
 }
 /** The points across A's section that samples() takes at each station; worked once per solid and tolerance (0.11 PERF.36: they were worked per pair). */
@@ -397,8 +407,42 @@ function reach(A, B) {
   return t1 > t0 ? [t0, t1] : null;
 }
 
+/** The lines samples() puts its points on, over [t0, t1], and the edges of A's two ends: each two world points. */
+function linesOf(A, t0, t1, tol) {
+  const W = (x, [u, v]) => toWorld(A.frame, x, u, v, A.voff), out = sectionPoints(A, tol).map((q) => [W(t0, q), W(t1, q)]);
+  for (const x of [0, A.L]) if (x >= t0 && x <= t1) for (const l of A.loops) l.forEach((q, i) => { const at = (p) => W(A.ends ? endX(A.ends, x === 0 ? 'start' : 'end', p[0], p[1]) : x, p); out.push([at(q), at(l[(i + 1) % l.length])]); });
+  return out;
+}
+/**
+ * Where the line a → b of part P is deepest in Q: { depth, at } or null. The line is divided wherever it can pass a face of Q or the edge of a
+ * cope, so each piece is all inside or all outside and its middle tells.
+ */
+function deepestOn(P, Q, a, b, tol) {
+  const d = sub(b, a), at = [0, 1], put = (s) => { if (s > 0 && s < 1) at.push(s); };
+  for (const S of P.cuts.length ? [Q, P] : [Q]) {
+    const p = toLocal(S.frame, a, S.voff), dx = dot(d, S.frame.x), du = dot(d, S.frame.u), dv = dot(d, S.frame.v);
+    put(-p.x / dx); put((S.L - p.x) / dx);
+    if (S.ends) for (const end of ['start', 'end']) { const c = S.ends.endCuts[end]; if (c) put(((end === 'start' ? 0 : S.L - S.ends.length) + c.x0 + c.ku * p.u + c.kv * p.v - p.x) / (dx - c.ku * du - c.kv * dv)); }
+    for (const c of S.cuts) { put(((c.end === 'start' ? c.length : S.L - c.length) - p.x) / dx); const sg = c.side === 'top' ? 1 : -1, k = (copeIn(c) - c.depth) / c.length, s0 = c.end === 'start' ? p.x : S.L - p.x;   // where the line crosses the cut, level or at an angle
+      put((S.depth / 2 - c.depth - k * s0 - sg * p.v) / (sg * dv + k * (c.end === 'start' ? dx : -dx))); }
+    if (S === Q) for (const l of Q.loops) for (let i = 0, j = l.length - 1; i < l.length; j = i++) {   // the edges of Q's section
+      const eu = l[i][0] - l[j][0], ev = l[i][1] - l[j][1], wu = l[j][0] - p.u, wv = l[j][1] - p.v, den = du * ev - dv * eu, k = (wu * dv - wv * du) / den;
+      if (k >= -1e-9 && k <= 1 + 1e-9) put((wu * ev - wv * eu) / den);
+    }
+  }
+  at.sort((x, y) => x - y);
+  let best = null;
+  for (let i = 1; i < at.length; i++) {
+    const w = add(a, mul(d, (at[i] + at[i - 1]) / 2)), depth = depthIn(Q, w);
+    if (!(depth > (best ? best.depth : tol))) continue;
+    if (P.cuts.length || P.ends) { const l = toLocal(P.frame, w, P.voff); if (coped(P, l.x, l.v) || pastCut(P, l.x, l.u, l.v)) continue; }
+    best = { depth, at: w };
+  }
+  return best;
+}
+
 /** The pairs a connection means to meet: Set of "idA|idB" (part ids, both ways). */
-function intended(state, built) {
+export function intended(state, built) {
   const ok = new Set();
   const pair = (a, b) => { ok.add(a + '|' + b); ok.add(b + '|' + a); };
   // 0.11 PERF.36: the parts of each connection grouped once (it was a filter over every part per connection: connections x parts, 8 s at 28,500)
@@ -416,7 +460,37 @@ function intended(state, built) {
   return ok;
 }
 
-export function clashCheck(state, built, { tol = 1, phases = null, thin = true } = {}) {   // Manafe3 (item 19): thin = the dense pass, on since 2026-12-23 (0.4 s more on building1)
+/**
+ * How far two solids are in each other: { depth, at } at the deepest point found, or null when that is no more than tol. `step`: look every so many mm
+ * (samples above). `at(point)`: the first point found that it is true for is enough.
+ */
+export function overlapOf(A, B, tol = 1, { step = 0, at = null } = {}) {
+  let best = null;
+  for (const [P, Q] of [[A, B], [B, A]]) {
+    const r = reach(P, Q);
+    if (!r) continue;
+    for (const w of samples(P, r[0], r[1], tol, step)) {
+      const d = depthIn(Q, w);
+      if (!(d > tol) || (best && d <= best.depth) || (at && !at(w)) || inHole(Q, w) || inHole(P, w)) continue;   // Manafe3 (item 19): + inHole
+      best = { depth: d, at: w };
+      if (at) return best;
+    }
+  }
+  if (!best) for (const [P, Q] of [[A, B], [B, A]]) {   // two stations can stand on both sides of a thin web or flange: follow the lines through
+    const r = reach(P, Q);
+    if (!r || P.outline || Q.outline) continue;   // Manafe3: a shaped plate has no straight lines along it (samples and the dense pass look at its strips)
+    for (const [a, b] of linesOf(P, r[0], r[1], tol)) {
+      const d = deepestOn(P, Q, a, b, tol);
+      if (!d || (best && d.depth <= best.depth) || (at && !at(d.at)) || inHole(Q, d.at) || inHole(P, d.at)) continue;   // Manafe3 (item 19): + inHole
+      best = d;
+      if (at) return best;
+    }
+  }
+  return best;
+}
+
+/** `only` = a Set of part ids: just the pairs one of them is in (a trial in clash-fix.js). */
+export function clashCheck(state, built, { tol = 1, phases = null, only = null, thin = true } = {}) {   // Manafe3 (item 19): thin = the dense pass, on since 2026-12-23 (0.4 s more on building1)
   const t0 = Date.now();
   const S = solids(state, built, phases);
   const skip = intended(state, built);
@@ -425,24 +499,18 @@ export function clashCheck(state, built, { tol = 1, phases = null, thin = true }
   let pairs = 0;
   for (const [i, j] of solidIndex(S, { margin: tol + 1 }).pairs()) {
     const A = S[i], B = S[j];
+    if (only && !only.has(A.id) && !only.has(B.id)) continue;
     if (A.kind === 'concrete' && B.kind === 'concrete') continue;
     if (skip.has(A.id + '|' + B.id)) continue;
     if (A.conn && A.conn === B.conn) continue;                  // two plates of one connection
+    if (A.plant && A.plant === B.plant) continue;                // the rungs and stiles of one ladder, the rails and posts of one guard rail
     if (A.stair && A.stair === B.stair) continue;                // the stringers and treads of one stair (welded together)
     if (A.member && A.member === B.member && A.segment === B.segment) continue;   // Manafe3 (field fix 16): the plates of one built-up segment (welded together; a splice between segments still shows)
     if ((A.kind === 'concrete' && B.lug) || (B.kind === 'concrete' && A.lug)) continue;
     if (!obbOverlap(A.box, B.box, tol)) continue;
     if (roles.size && isLap(A, B, roles)) { laps.push({ a: A.ref, b: B.ref, aPart: A.id, bPart: B.id }); continue; }   // Manafe3 (item 19)
     pairs++;
-    let best = null;
-    for (const [P, Q] of [[A, B], [B, A]]) {
-      const r = reach(P, Q);
-      if (!r) continue;
-      for (const w of samples(P, r[0], r[1], tol)) {
-        const d = depthIn(Q, w);
-        if (d > tol && (!best || d > best.depth) && !inHole(Q, w) && !inHole(P, w)) best = { depth: d, at: w };   // Manafe3 (item 19): + inHole
-      }
-    }
+    let best = overlapOf(A, B, tol);
     // Manafe3 (item 19): a thin element can hide an overlap from the samples: look again, densely, only then
     if (thin && !best && A.kind === 'steel' && B.kind === 'steel' && Math.min(thinOf(A), thinOf(B)) < 2 * (tol + 1) && elements(A).some((p) => elements(B).some((q) => obbOverlap(p, q, tol)))) {
       for (const [P, Q] of [[A, B], [B, A]]) { const b2 = thinPass(P, Q, tol); if (b2 && (!best || b2.depth > best.depth)) best = { ...b2, thin: true }; }

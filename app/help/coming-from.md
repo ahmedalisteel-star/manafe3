@@ -57,7 +57,7 @@ At rotation 0 a column's flanges face along the numbered-grid direction. Beams t
 
 ### Selection, copy and move
 
-Select several parts with {{key:Shift}}+click or {{key:Mod+A}}, then copy, cut, paste (on a grid intersection, at a typed offset, or in place) and duplicate them, connections included ([Copy, paste and duplicate](topic:copy-paste)). There is no window selection, no select filter, no move, mirror or array, and properties are changed one member at a time in the {{ui:Properties}} panel.
+Select several parts with {{key:Shift}}+click or {{key:Mod+A}}, then copy, cut, paste (on a grid intersection, at a typed offset, or in place) and duplicate them, connections included ([Copy, paste and duplicate](topic:copy-paste)). {{ui:Select similar}} takes every member of the same type and profile. There is no window selection, no move, mirror or array, and properties are changed one member at a time in the {{ui:Properties}} panel.
 
 ### Grids do not drag members along
 
@@ -75,9 +75,9 @@ Holes show as dark plugs. They are true holes in the NC files, the shop drawings
 
 The steel weight does not deduct holes or copes, and the bolt weight is not included.
 
-### Millimeters only
+### Shown in millimeters
 
-Everything is typed and shown in millimeters, even for AISC shapes. Profile names keep their published form (W12x50, HSS6x6x1/4).
+The app shows millimeters, even for AISC shapes; drawings and lists can be set to feet and inches ([Feet and inches](topic:drawings#feet-and-inches)). You can type a length in feet and inches, and it is turned into millimeters ([Lengths in feet and inches](topic:select-and-change#lengths-in-feet-and-inches)). Profile names keep their published form (W12x50, HSS6x6x1/4).
 
 ### No drawings to manage
 

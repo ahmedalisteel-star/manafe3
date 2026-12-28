@@ -6,7 +6,7 @@ order: 90
 keywords: footing, pad footing, foundation, rebar, reinforcement, bars, mat, starters, dowels, bending schedule, bar list, concrete, hooks, cover
 ---
 
-This topic is about rectangular pad footings. Beams, columns, slabs and walls are in [Detail reinforced concrete](topic:reinforced-concrete). Each footing gets a bottom mat both ways and, if you want them, starter bars standing up out of it. Bars are US sizes #3 to #11.
+This topic is about rectangular pad footings. Beams, columns, slabs and walls are in [Detail reinforced concrete](topic:reinforced-concrete). Each footing gets a bottom mat both ways and, if you want them, starter bars standing up out of it. Bars are US sizes #3 to #11 or metric BS 4449 sizes H8 to H40.
 
 ## Place a footing
 
@@ -61,15 +61,15 @@ Each change is checked before it is kept. A change that cannot be built is refus
 Changes that can be built but need a look are listed under the footing and in the {{ui:Problems}} tab:
 
 - "#11 bars at 59.6 mm leave less than 35.8 mm clear (ACI 318-19 25.2.1)." The clear gap between bars must be at least the bar diameter and at least 25.4 mm.
-- "#5 hooks need 254 mm of depth; only 150 mm fits inside the cover." The hook legs are then cut short to fit, so they are no longer standard hooks.
-- "The starter hooks reach into the cover."
+- "#5 hooks need 254 mm of depth; only 150 mm fits inside the cover." The short bars lie on the long bars, so they have one bar diameter less. The hook legs are then cut short to fit, so they are no longer standard hooks.
+- "The starter hooks reach into the cover.", or by how much they reach past the side of the footing. Each hook is checked against the side it points at.
 - "Starter bars are closer than the minimum clear spacing."
 
 ## Bar marks and the bending schedule
 
 Identical bars (same size, shape and dimensions to the millimeter) share a bar mark across all footings. Marks are written `<bar number>F<n>`: 5F1, 5F2 for #5 bars, 6F1 for the first #6 bar, and so on. Footings with the same size, concrete, mat and starters share a footing mark: F1, F2 …
 
-1. Open the {{ui:Bending schedule}} tab at the bottom. Each row is one bar mark: size, shape, dimensions A, B and C, count, cut length, total length, mass per meter, weight each, total weight, and what the bar is used for.
+1. Open the {{ui:Bending schedule}} tab at the bottom. Each row is one bar mark: size, shape, dimensions A, B and C, count, cut length, total length, steel volume, mass per meter, weight each, total weight, and what the bar is used for. Below the bars are a total line for each bar size and the grand total. See [Bending schedule columns](topic:rebar-reference#bending-schedule-columns).
 2. Choose {{ui:Download CSV}} in the tab, or {{ui:Bending}} in the {{ui:Output}} group's {{ui:More}} menu, for `<name> bending schedule.csv`.
 
 Shapes are Manafe3's own codes, not a standard's: S straight, L one bend, U two bends. Dimensions are out to out; the cut length is the exact centerline length through the bends. See [Rebar reference](topic:rebar-reference).

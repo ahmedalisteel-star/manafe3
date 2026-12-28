@@ -25,16 +25,17 @@ For a shear tab the table starts with the bolt group resistance VRd: the number 
 |---|---|
 | Shear tab (fin plate) | bolts in shear, bearing on the plate and the beam web, block tearing of both, shear and bending of the plate (the moment is V times the distance from the column face to the bolt line), and the welds |
 | End plate, shear only | shear of the beam web, bolts in shear, bearing on the plate and on the column, the web welds |
-| Base plate | concrete in bearing, and with a moment the T-stub and the concrete together; anchor rods in tension; base shear by friction and the rods |
+| Base plate | concrete in bearing, and with a moment the T-stub and the concrete together; in uplift, the anchor rods in tension and the bending of the plate; base shear by friction and the rods |
 | Gusset with a bolted angle or flat bar | bolts, bearing on the brace and the gusset, gross and net section of the brace, the weld to the support as a force over its length |
 
 ### What is not checked
 
 - An end plate that carries moment (it needs the component method). It says "not checked".
-- Splices and miters. They say "not checked".
-- Preloaded bolts, long joints, packing, oversized and slotted holes, prying, and the column or beam the connection is made to.
+- [Flange plates](topic:flange-plates), splices and miters. They say "not checked".
+- Preloaded bolts, long joints, packing, oversized holes, slotted holes (a shear tab with them is not checked), prying, and the column or beam the connection is made to.
+- In uplift, the weld of the column to the base plate, how the anchor rods hold in the concrete, and the rods in tension and shear at once.
 - A single angle bolted through one leg loses strength by its eccentricity; that reduction is not built.
-- A tube slotted over a gusset.
+- A tube slotted over a gusset, or bolted to it through a plate in its end.
 
 ## EN values
 
@@ -52,7 +53,7 @@ The partial factors are the editable National Annex values of Analysis › Desig
 2. Press {{ui:Check connections}} in the Analysis tab.
 3. Each connection gets one row: the worst strength combination, its ratio, and the check that governs. A connection over 1 is listed in {{ui:Problems}}.
 
-The forces come from the end of the member the connection is on. A shear tab is checked for the shear only; its own moment is V times e. A connection that is not in the analysis, or has no EN values, says so.
+The forces come from the end of the member the connection is on. A shear tab is checked for the shear only; its own moment is V times e. If that beam or one with an end plate also carries an axial force that counts, the connection says "not checked", and so does a base plate with a moment the method does not cover. A connection that is not in the analysis, or has no EN values, says so.
 
 ## The autopilot
 

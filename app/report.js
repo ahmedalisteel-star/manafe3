@@ -20,13 +20,14 @@ import { BARS } from './rebar.js';
 import { boltList } from './marks.js';
 import { toCsv } from './csv.js';
 import { textWidth } from './pdf.js';
+import { cutLength } from './curve.js';
 import { paperOf } from './paper.js';
 
 const kg1 = (v) => (Math.round(v * 10) / 10).toFixed(1);
 const m2 = (v) => (Math.round(v * 100) / 100).toFixed(2);
 // Manafe3 (changed file, 0.16 merge): a built-up web (profile kind SPL) has its outline in the profile, no perimeter: both faces + its edges, as upstream's plates with an outline
 const splPaint = (p) => (2 * p.outlineArea + p.t * p.outline.reduce((s, a, i) => { const b = p.outline[(i + 1) % p.outline.length]; return s + Math.hypot(b[0] - a[0], b[1] - a[1]); }, 0)) / 1e6;
-export const paintArea = (part) => (part.profile.kind === 'SPL' ? splPaint(part.profile) : part.outline ? (2 * outlineArea(part.outline) + outlinePerimeter(part.outline) * part.profile.t) / 1e6 : part.profile.perimeter * part.length / 1e6);
+export const paintArea = (part) => (part.profile.kind === 'SPL' ? splPaint(part.profile) : part.outline ? (2 * outlineArea(part.outline) + outlinePerimeter(part.outline) * part.profile.t) / 1e6 : part.profile.perimeter * cutLength(part) / 1e6);
 
 export function phaseReport(state, built, marks, schedule) {
   const phases = (state.phases?.length ? state.phases : [{ n: 1, name: '' }]).map((p) => ({ n: p.n, name: p.name, rows: [], bolts: [], rebar: 0, totals: { parts: 0, weight: 0, paint: 0, bolts: 0, rebar: 0 } }));
@@ -37,7 +38,7 @@ export function phaseReport(state, built, marks, schedule) {
     const ph = of(part.phase);
     const mark = marks.partMark.get(part.id) || part.id;
     const key = ph.n + '|' + mark;
-    if (!rows.has(key)) { const r = { mark, type: part.type, profile: part.profileName, material: part.material, length: part.length, count: 0, unitWeight: part.weight, weight: 0, paint: 0 }; rows.set(key, r); ph.rows.push(r); }
+    if (!rows.has(key)) { const r = { mark, type: part.type, profile: part.profileName, material: part.material, length: cutLength(part), count: 0, unitWeight: part.weight, weight: 0, paint: 0 }; rows.set(key, r); ph.rows.push(r); }
     const r = rows.get(key);
     r.count++; r.weight += part.weight; r.paint += paintArea(part);
   }

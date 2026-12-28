@@ -22,9 +22,11 @@
  * point of its section box between its end faces (length = overall length, its smallest x is 0), and `part.endCuts`
  * { start, end } holds each cut face as { x0, ku, kv } (geom.js endX); a square end is null.
  */
-import { getProfile } from './profiles.js';
-import { frame, voffFor, toLocal, add, mul, sub, dot } from './geom.js';
-import { buildEndPlate, buildBasePlate, buildShearTab, buildSplice, buildGusset, buildMitre, mainOf, membersOf } from './connections.js';
+import { getProfile, missesSteel } from './profiles.js';
+import { saddleFace, saddleX, saddleMisses } from './saddle.js';   // a round tube's end on another round tube
+import { cutFace, frame, voffFor, toLocal, add, mul, sub, dot } from './geom.js';
+import { buildEndPlate, buildBasePlate, buildShearTab, buildClipAngles, buildMoment, buildSplice, buildGusset, buildMitre, mainOf, membersOf } from './connections.js';
+import { boltCode, underCode, boltLimits } from './bolt-limits.js';   // AISC 360 bolt spacing and edges, where AISC applies
 import { footingBars, footingProblems } from './rebar.js';
 import { stairGeometry } from './stair.js';
 import { build as plantBuild } from './plantsteel/plantsteel.js';   // 0.13 FX.745: guard rails, ladders and decks of the plant steel records
@@ -37,20 +39,55 @@ import { m3Welds } from './manafe3/welds.js';   // Manafe3 (F2 weld rows)
 import { shapedPlatePart } from './manafe3/shaped-plate.js';   // Manafe3 (F2 #6): knee stiffeners / diagonals with shaped ends and clips
 import { engineBase } from './manafe3/engine-base.js';   // Manafe3 (F2 batch 1): a base plate made by "Connection parts…"   // Manafe3 (F1 steps 4, 6): plates welded to their host member; output flags
 import { outlineArea } from './plate.js';   // FX.852: plates with any outline
+import { buildPurlinCleat } from './purlin.js';
 import { STEEL_DENSITY } from './profiles.js';
+import { cleanSlot } from './slot.js';
+import { partCurve, cutLength } from './curve.js';   // a member rolled to an arc
+import { layout as bendLayout } from './bend.js';   // a plate bent on a press brake
 
 export const IFC_CLASS = { beam: 'IfcBeam', column: 'IfcColumn', brace: 'IfcMember', plate: 'IfcPlate', stringer: 'IfcMember' };
 const ROLE = { beam: 'build.role.beam', column: 'build.role.column', brace: 'build.role.brace', plate: 'build.role.plate' };
 
 /** 0.11 PERF.78 (perf-finish-11 r2): the generator for each connection type (was a ?: chain in build()); the gusset also reads the other connections. */
 const CONN_BUILDERS = {
+  purlin: (c, parts) => buildPurlinCleat(c, { parts }),
   endplate: (c, parts) => buildEndPlate(c, { parts }),
   sheartab: (c, parts) => buildShearTab(c, { parts }),
+  clipangle: (c, parts) => buildClipAngles(c, { parts }),
+  moment: (c, parts) => buildMoment(c, { parts }),
   baseplate: (c, parts) => buildBasePlate(c, { parts }),
   splice: (c, parts) => buildSplice(c, { parts }),
   gusset: (c, parts, conns) => buildGusset(c, { parts, conns }),
   mitre: (c, parts) => buildMitre(c, { parts }),
 };
+
+const SAME = 0.1;   // mm: two connections' holes or bolts in one place
+/**
+ * Two connections back to back on one web (a beam each side of a column or a girder) share their bolts: one bolt goes through both plates. The first
+ * is kept, its grip and length taken over both (`also`: the other connection); the other goes. Bolts of another size or grade are left as they are.
+ */
+function shareBolts(bolts, problems = []) {
+  const told = new Set();
+  const at = new Map(), gone = new Set(), cell = (p) => p.map((v) => Math.floor(v / 300));   // 300: more than two plates and the thickest web
+  bolts.forEach((b, i) => { if (b.conn && b.kind === 'BOLT') { const k = cell(b.head).join(); if (at.has(k)) at.get(k).push(i); else at.set(k, [i]); } });
+  for (let i = 0; at.size && i < bolts.length; i++) {
+    const b = bolts[i];
+    if (!b.conn || b.kind !== 'BOLT' || gone.has(i)) continue;
+    const [x, y, z] = cell(b.head), near = [-1, 0, 1].flatMap((p) => [-1, 0, 1].flatMap((q) => [-1, 0, 1].flatMap((s) => at.get([x + p, y + q, z + s].join()) || [])));
+    for (const j of near) {
+      const q = bolts[j];
+      if (j <= i || gone.has(j) || q.conn === b.conn || q.d !== b.d || q.grade !== b.grade || dot(b.axis, q.axis) > -0.999) continue;
+      const d = sub(q.head, b.head), s = dot(d, b.axis);   // from one head to the other: both plates and the web between them
+      const off = Math.hypot(...sub(d, mul(b.axis, s)));   // bolts of two joints that miss each other by little cannot both go in
+      if (off > 0.5 && off < 2.4 * b.d && s >= 0 && s <= b.length + q.length && !told.has(b.conn + q.conn)) { told.add(b.conn + q.conn); problems.push({ ref: b.conn, text: t('build.warn.bolts-across', { e: Math.round(off * 10) / 10 }) }); }
+      if (s <= Math.max(b.grip, q.grip) || s >= b.grip + q.grip || Math.hypot(...sub(d, mul(b.axis, s))) > SAME) continue;
+      bolts[i] = { ...b, grip: s, length: Math.ceil((s + b.length - b.grip) / 5 - 1e-9) * 5, also: q.conn };
+      gone.add(j);
+      break;
+    }
+  }
+  return gone.size ? bolts.filter((b, i) => !gone.has(i)) : bolts;
+}
 
 /**
  * build(state, { cache }) (0.11 PERF.36): `cache` is any object the caller keeps between calls. A connection's generator result is a pure function
@@ -98,7 +135,7 @@ export function build(state, opts = {}) {
       if (cache) cache.base.set(m.id, base);
     }
     if (!base.profile) { problems.push({ ref: m.id, text: t('build.err.profile', { name: m.profile }) }); continue; }
-    drafts.set(m.id, { m, profile: base.profile, frame: base.frame, voff: base.voff, setback: { start: 0, end: 0 }, plane: { start: null, end: null }, extraHoles: [] });
+    drafts.set(m.id, { m, profile: base.profile, frame: base.frame, voff: base.voff, setback: { start: 0, end: 0 }, plane: { start: null, end: null }, bevels: { start: null, end: null }, cuts: [], extraHoles: [] });
   }
   if (cache && !fast && (cache.mver.size > state.members.length || cache.cver.size > state.connections.length)) {   // a member or connection went: let its entries go
     const ids = new Set(state.members.map((m) => m.id));
@@ -106,7 +143,7 @@ export function build(state, opts = {}) {
     const cids = new Set(state.connections.map((c) => c.id));
     for (const id of [...cache.cver.keys()]) if (!cids.has(id)) { cache.cver.delete(id); cache.ctext.delete(id); }
   }
-  const plates = [], worldHoles = [], holeConn = [], bolts = [], welds = [], infos = new Map();
+  const plates = [], worldHoles = [], holeConn = [], connBolts = [], welds = [], infos = new Map();
   // Manafe3 (field fix 10): a base plate on a built-up column sees the column's BASE section (an I of that end's size,
   // centred on the section) — a stand-in for the connection only; the column's parts stay its plates
   const buBase = new Map();
@@ -122,7 +159,7 @@ export function build(state, opts = {}) {
   /** Manafe3 (0.11 merge): the built-up base plate as a generator result — its plate and welds belong to the bottom segment's web (its assembly).
    *  Kept in the 0.11 cache like any other: the key carries the column's version (built-up members have one, see the member loop). */
   const buBasePlate = (c) => {
-    const r = CONN_BUILDERS.baseplate(c, connParts), web = c.column + '.s' + buBase.get(c.column).bottomSeg + '.web';
+    const r = underCode(boltCode(state, c.params?.grade, c.params?.boltClass), () => CONN_BUILDERS.baseplate(c, connParts)), web = c.column + '.s' + buBase.get(c.column).bottomSeg + '.web';
     if (!r.plates) return r;
     const out = { ...r, plates: r.plates.map((p) => (p.attachTo === c.column ? { ...p, attachTo: web } : p)), welds: (r.welds || []).map((w) => ({ ...w, between: w.between.map((x) => (x === c.column ? web : x)) })) };
     return engineBases.has(c.id) ? engineBase(out, c.params.tp) : out;   // Manafe3 (F2 batch 1)
@@ -132,21 +169,25 @@ export function build(state, opts = {}) {
   const holeSrc = cache ? new Map() : null;
   for (const c of state.connections) {
     let r, ck = null;
+    const code = boltCode(state, c.params?.fpGrade || c.params?.grade, c.params?.boltClass);
     if (cache && c.type !== 'gusset') {
       let cv;
       if (fast && !fast.conns.has(c.id) && cache.cver.has(c.id)) cv = cache.cver.get(c.id);
       else { const tx = JSON.stringify(c); if (cache.ctext.get(c.id) !== tx) { cache.ctext.set(c.id, tx); cache.cver.set(c.id, ++cache.n); } cv = cache.cver.get(c.id); }
-      ck = c.id + '#' + cv + '#' + membersOf(c).map((id) => cache.mver.get(id) ?? '-').join(',');
+      ck = c.id + '#' + code + cv + '#' + membersOf(c).map((id) => cache.mver.get(id) ?? '-').join(',');
       r = cache.conns.get(ck);
     }
     if (!r && c.type === 'baseplate' && buBase.has(c.column)) r = buBasePlate(c);   // Manafe3 (field fix 10)
-    if (!r) r = Object.hasOwn(CONN_BUILDERS, c.type) ? CONN_BUILDERS[c.type](c, drafts, state.connections) : { problems: [t('build.err.connection')] };   // 0.11 PERF.78: the table above build()
+    if (!r) r = Object.hasOwn(CONN_BUILDERS, c.type) ? underCode(code, () => CONN_BUILDERS[c.type](c, drafts, state.connections)) : { problems: [t('build.err.connection')] };   // 0.11 PERF.78: the table above build()
     if (ck) { seen.set(ck, r); if (!cache.rsn.has(r)) cache.rsn.set(r, ++cache.n); }
     for (const text of r.problems || []) problems.push({ ref: c.id, text, hard: !r.plates });
+    if (r.welds?.some((w) => w.pending)) problems.push({ ref: c.id, text: t('conn.warn.weld-pending'), hard: false });
     if (r.info) infos.set(c.id, r.info);
     if (!r.plates) continue;
     for (const s of r.setbacks) { const d = drafts.get(s.member); if (d) d.setback[s.end] = Math.max(d.setback[s.end], s.by); }
+    for (const c of r.cuts || []) { const d = drafts.get(c.member); if (d && !d.m.cuts.some((x) => x.kind === c.kind && x.end === c.end && x.side === c.side)) d.cuts.push({ kind: c.kind, end: c.end, side: c.side, length: c.length, depth: c.depth, conn: true }); }   // a cope typed at that corner stays as typed
     for (const pl of r.planes || []) { const d = drafts.get(pl.member); if (d) d.plane[pl.end] = pl; }
+    for (const g of r.bevels || []) { const d = drafts.get(g.member); if (d) d.bevels[g.end] = g.groove; }   // an end whose flanges are beveled for a groove weld to a plate
     r.plates.forEach((p, i) => plates.push({ ...p, conn: c.id, r, i }));   // r, i: where a kept plate part is found again (0.11 PERF.36)
     for (const h of r.holes) { worldHoles.push(h); holeConn.push(c.id); }   // 0.11 PERF.36: no copy of every hole per build; read below for the parts made fresh
     if (holeSrc && r.holes.length) {
@@ -159,10 +200,12 @@ export function build(state, opts = {}) {
     }
     const main = drafts.get(mainOf(c));
     const ph = main?.m.phase || buBase.get(mainOf(c))?.m.phase || 1;   // Manafe3: a built-up column's base plate bolts take the column's phase
-    bolts.push(...r.bolts.map((b) => ({ ...b, phase: ph })));
+    connBolts.push(...r.bolts.map((b) => ({ ...b, phase: ph })));
     welds.push(...r.welds);
   }
 
+
+  const bolts = shareBolts(connBolts, problems);
   const parts = [];
   const byId = new Map();
   const fresh = new Set();   // parts made by this call (a part kept from the last call is finished already: holes sorted, weight set)
@@ -177,7 +220,7 @@ export function build(state, opts = {}) {
     // a member's part is a function of the member, its section, the cuts connections made on it and the holes they drilled (0.11 PERF.36)
     let pk = null;
     if (cache) {
-      pk = cache.mver.get(id) + '|' + (d.m.attach && drafts.has(d.m.attach) ? 'a' : '') + '|' + d.setback.start + '|' + d.setback.end + '|' + (d.plane.start ? JSON.stringify(d.plane.start) : '') + '|' + (d.plane.end ? JSON.stringify(d.plane.end) : '') + '|' + (holeSrc.has(id) ? holeSrc.get(id).join('|') : '')
+      pk = cache.mver.get(id) + '|' + (d.m.attach && drafts.has(d.m.attach) ? 'a' : '') + '|' + d.setback.start + '|' + d.setback.end + '|' + (d.plane.start ? JSON.stringify(d.plane.start) : '') + '|' + (d.plane.end ? JSON.stringify(d.plane.end) : '') + '|' + (d.cuts.length ? JSON.stringify(d.cuts) : '') + '|' + (holeSrc.has(id) ? holeSrc.get(id).join('|') : '') + (d.bevels.start || d.bevels.end ? '|' + JSON.stringify(d.bevels) : '')
         + (d.m.m3weldTo ? '|w' + (cache.mver.get(d.m.m3weldTo) ?? '-') : '');   // Manafe3 (F1 step 4): a welded plate's attachment follows its host's version
       const had = cache.parts.get(id);
       if (had && had.pk === pk) { keep(had.part); seenParts.set(id, had); continue; }
@@ -188,7 +231,17 @@ export function build(state, opts = {}) {
     let a = d.setback.start, b = L0 - d.setback.end;
     const w2 = d.profile.width / 2, h2 = d.profile.depth / 2, box = [[-w2, -h2], [w2, -h2], [w2, h2], [-w2, h2]];
     for (const end of ['start', 'end']) {
-      const pl = d.plane[end];
+      const pl = d.plane[end], cutHere = !pl && !d.m.curve && d.m.cuts.find((c) => c.kind !== 'cope' && c.end === end), sad = cutHere && cutHere.kind === 'saddle' ? cutHere : null, own = sad ? null : cutHere;   // plumb or at an angle (geom.js cutFace), or a saddle
+      if (sad && d.profile.kind !== 'CHS') problems.push({ ref: id, text: t('build.err.saddle-round') });
+      else if (sad) {   // a saddle cut (saddle.js): the part ends at the cut's longest point, on either wall; the face keeps the other tube's cylinder
+        const S = saddleFace(sad, end === 'start' ? a : b), xs = d.profile.loops.flatMap((l) => l.map(([u, v]) => saddleX(S, u, v)));
+        if (sad.d + 2 * sad.gap < d.profile.depth - 1e-6) problems.push({ ref: id, text: t('build.warn.saddle-wider', { d: String(Math.round(d.profile.depth)), on: String(Math.round(sad.d)) }) });
+        if (d.profile.loops[0].some(([u, v]) => saddleMisses(S, u, v))) problems.push({ ref: id, text: t('build.warn.saddle-miss') });
+        if (end === 'start') a = Math.min(...xs); else b = Math.max(...xs);
+        faces[end] = { c: end === 'start' ? a : b, ku: 0, kv: 0, saddle: { ...S, cut: { ...sad } } };
+      }
+      if (own && end === 'start') a += own.back || 0; else if (own) b -= own.back || 0;
+      if (own) faces[end] = cutFace({ ...own, back: 0 }, d.frame, d.profile.width, d.profile.depth, end === 'start' ? a : b);   // its longest point is where the part ends
       if (!pl) continue;
       const nx = dot(pl.n, d.frame.x);
       if (end === 'start' ? nx > -0.1 : nx < 0.1) { problems.push({ ref: id, text: t('build.err.cut-plane'), hard: true }); continue; }
@@ -200,16 +253,20 @@ export function build(state, opts = {}) {
     if (b - a < 1) { problems.push({ ref: id, text: t('build.err.cut-to-nothing'), hard: true }); continue; }
     const o = add(d.frame.o, mul(d.frame.x, a));
     const f = { ...d.frame, o, len: b - a };
-    const endCuts = faces.start || faces.end ? { start: faces.start ? { x0: faces.start.c - a, ku: faces.start.ku, kv: faces.start.kv } : null,
-      end: faces.end ? { x0: faces.end.c - a, ku: faces.end.ku, kv: faces.end.kv } : null } : null;
+    const face = (F) => (F ? { x0: F.c - a, ku: F.ku, kv: F.kv, ...(F.saddle ? { saddle: { ...F.saddle, P: [F.saddle.P[0] - a, F.saddle.P[1], F.saddle.P[2]] } } : {}) } : null);
+    const endCuts = faces.start || faces.end ? { start: face(faces.start), end: face(faces.end) } : null;
     const made = {
       id, member: id, conn: null, type: d.m.type, role: ROLE[d.m.type] && t(ROLE[d.m.type]), ifc: IFC_CLASS[d.m.type], name: d.m.name,
       profile: d.profile, profileName: d.profile.name, material: d.m.material, frame: f, voff: d.voff, length: f.len,
       start: o, end: add(o, mul(f.x, f.len)), position: d.m.position, rotation: d.m.rotation, phase: d.m.phase || 1,
-      holes: d.m.holes.map((h) => ({ face: h.face, x: h.x, y: h.y, d: h.d, id: h.id, ...(h.cone ? { cone: h.cone } : {}), ...(h.sl ? { sl: h.sl, sa: h.sa } : {}) })), cuts: d.m.cuts.map((c) => ({ ...c })),
+      holes: d.m.holes.map((h) => ({ face: h.face, x: h.x, y: h.y, d: h.d, id: h.id, ...(h.cone ? { cone: h.cone } : {}), ...(h.slot ? { slot: h.slot } : {}), ...(h.wall ? { wall: h.wall } : {}) })), cuts: [...d.m.cuts.filter((c) => c.kind === 'cope').map((c) => ({ ...c })), ...d.cuts],
       setback: { ...d.setback }, endCuts, attachTo: d.m.attach && drafts.has(d.m.attach) ? d.m.attach : null,
       ...(d.m.outline ? { outline: d.m.outline } : {}), ...(d.m.preps ? { preps: d.m.preps } : {}), ...(d.m.asmAs ? { asmAs: d.m.asmAs } : {}), ...(d.m.noLift ? { noLift: true } : {}), ...(d.m.role ? { builtRole: d.m.role } : {}),
+      ...(d.bevels.start || d.bevels.end ? { endBevels: { ...d.bevels } } : {}),
     };
+    const cv = d.m.curve && partCurve(d.m.curve, L0, a, f.len);   // curve.js: drawn on the arc, made from its developed length
+    if (cv) made.curve = cv;
+    if (d.m.bends && d.profile.kind === 'PL') made.bends = { list: d.m.bends.map((q) => ({ ...q })), ...bendLayout(d.m.bends, d.profile.t, a) };   // bend.js: made flat, drawn bent
     finish(made);
     if (cache) seenParts.set(id, { pk, part: made });
   }
@@ -257,9 +314,9 @@ export function build(state, opts = {}) {
     const profile = getProfile(p.profileName, state.profiles);
     const f = frame(p.start, p.end, p.rotation);
     const madeP = {
-      id: p.key, member: null, conn: p.conn, type: 'plate', role: p.role, ifc: 'IfcPlate', name: p.role,
+      id: p.key, member: null, conn: p.conn, type: p.type || 'plate', role: p.role, ifc: p.ifc || 'IfcPlate', name: p.role,
       profile, profileName: profile.name, material: p.material, frame: f, voff: 0, length: f.len, start: p.start, end: p.end,
-      position: 'middle', rotation: p.rotation, holes: [], cuts: [], setback: { start: 0, end: 0 }, attachTo: p.attachTo, loose: !!p.loose, ...(p.outline ? { outline: p.outline } : {}), ...(p.m3fw ? { m3fw: true } : {}),   // 0.14 MW.502: a clipped stiffener; Manafe3 (changed file, F2 #3): a loose plate washer field welded
+      position: 'middle', rotation: p.rotation, holes: [], cuts: [], setback: { start: 0, end: 0 }, attachTo: p.attachTo, loose: !!p.loose, ...(p.outline ? { outline: p.outline } : {}), ...(p.preps ? { preps: p.preps } : {}), ...(p.m3fw ? { m3fw: true } : {}),   // 0.14 MW.502: a clipped stiffener; Manafe3 (changed file, F2 #3): a loose plate washer field welded
       phase: drafts.get(p.attachTo)?.m.phase || 1,
     };
     finish(madeP);
@@ -275,8 +332,7 @@ export function build(state, opts = {}) {
       if (!profile) { problems.push({ ref: st.id, text: t('stair.gen.prob.section', { name: q.profileName }), hard: true }); continue; }   // a generator stair names more sections (posts, rails, balusters)
       let f = frame(q.start, q.end, q.rotation), a0 = 0, endCuts = null, start = q.start, end = q.end;
       if (q.planes) {   // 0.11 SU.1814c: a stringer's ends cut on planes (level on the floor, plumb at the floor's edge): as a mitre, the part runs between the faces' extreme points
-        const turned = Math.abs(q.rotation % 180) === 90;   // a flat bar on edge: its depth lies where the frame's v is, so the box turns with it
-        const w2 = (turned ? profile.depth : profile.width) / 2, h2 = (turned ? profile.width : profile.depth) / 2, box = [[-w2, -h2], [w2, -h2], [w2, h2], [-w2, h2]], faces = {};
+        const w2 = profile.width / 2, h2 = profile.depth / 2, box = [[-w2, -h2], [w2, -h2], [w2, h2], [-w2, h2]], faces = {};
         let a = 0, b = f.len, bad = false;
         for (const e of ['start', 'end']) {
           const pl = q.planes[e];
@@ -299,7 +355,7 @@ export function build(state, opts = {}) {
         endCuts,
         id: st.id + '.' + q.key, member: null, conn: null, stair: st.id, type: q.type, role: q.role, ifc: q.type === 'stringer' ? 'IfcMember' : q.type === 'column' ? 'IfcColumn' : 'IfcPlate', name: q.role,
         profile, profileName: profile.name, material: q.material, frame: f, voff: 0, length: f.len, start, end,
-        position: 'middle', rotation: q.rotation, holes: (q.holes || []).map((h) => ({ face: h.face, x: h.x - a0, y: h.y, d: h.d, conn: null })), cuts: [], setback: { start: 0, end: 0 }, attachTo: q.attachTo ? st.id + '.' + q.attachTo : null,
+        position: 'middle', rotation: q.rotation, holes: (q.holes || []).map((h) => ({ face: profile.kind === 'PL' ? 'plate' : h.face, x: h.x - a0, y: h.y, d: h.d, conn: null })), cuts: [], setback: { start: 0, end: 0 }, attachTo: q.attachTo ? st.id + '.' + q.attachTo : null,
         phase: st.phase || 1,
       });
     }
@@ -331,17 +387,22 @@ export function build(state, opts = {}) {
     const h = worldHoles[k], part = byId.get(h.target);
     if (!part || !fresh.has(part)) continue;
     const l = toLocal(part.frame, h.world, part.voff);
-    part.holes.push({ face: h.face, x: l.x, y: h.face === 'web' ? l.v : l.u, d: h.d, conn: holeConn[k] });
+    const y = h.face === 'web' ? l.v : l.u;
+    // the connection on the other side of the web drilled it already: one hole
+    if (part.holes.some((q) => q.conn && q.conn !== holeConn[k] && q.face === h.face && q.d === h.d && !q.wall && !h.wall && Math.abs(q.x - l.x) < SAME && Math.abs(q.y - y) < SAME)) continue;
+    const slot = h.slot ? cleanSlot({ run: h.slot.run, a: Math.atan2(dot(h.slot.dir, h.face === 'web' ? part.frame.v : part.frame.u), dot(h.slot.dir, part.frame.x)) * 180 / Math.PI }) : null;   // a connection says the way it runs in the model
+    part.holes.push({ face: h.face, x: l.x, y, d: h.d, conn: holeConn[k], ...(slot ? { slot } : {}), ...(h.wall ? { wall: dot(h.wall, part.frame.u) < 0 ? -1 : 1 } : {}) });   // wall: a tube drilled on one side only
   }
   for (const p of parts) {
     if (fresh.has(p)) {
       p.holes.sort((a, b) => a.x - b.x || a.y - b.y);
       p.weight = p.plateWeight ?? (p.outline ? outlineArea(p.outline) * p.profile.t * (p.profile.density || STEEL_DENSITY) * 1e-9   // FX.852: the true face
-        : p.profile.mass * p.length / 1000);        // gross: holes and copes are not deducted (Manafe3: a built-up plate's own outline weight)
+        : p.profile.mass * cutLength(p) / 1000);        // gross: holes and copes are not deducted; a rolled part by its developed length (Manafe3: a built-up plate's own outline weight)
       if (p.member && isConcrete(p.material)) { p.concreteM3 = p.profile.area * p.length * 1e-9; p.weight = 0; p.concrete = true; }   // Manafe3 (field fix 2/15): a concrete member is a volume, never steel weight
     }
     if (p.concrete) problems.push({ ref: p.member, text: (p.name || p.profileName) + ' (' + p.material + '): ' + CONCRETE_NOTE });   // Manafe3: kept parts too
     for (const h of p.holes) if (h.x < -0.5 || h.x > p.length + 0.5) problems.push({ ref: p.member || p.conn || p.stair, text: t('build.err.hole-off', { part: p.role + ' ' + (p.name || '') }) });
+    if (p.member && p.holes.some((h) => !h.conn && missesSteel(p.profile, h))) problems.push({ ref: p.member, text: t('build.err.hole-face', { part: p.role + ' ' + (p.name || ''), profile: p.profileName }) });
   }
   { const cm = state.members.find((m) => m.gen && m.gen.startsWith('crane')); if (cm) problems.push({ ref: cm.id, text: CRANE_WARNING }); }   // Manafe3 (field fix 13)
   const footSeen = cache ? new Map() : null;
@@ -355,5 +416,6 @@ export function build(state, opts = {}) {
   for (const ft of footings) for (const pr of ft.problems) problems.push({ ref: ft.f.id, text: pr.text });
   welds.push(...m3Welds(state, parts, byId));   // Manafe3 (F2 weld rows)
   if (cache) { cache.conns = seen; cache.parts = seenParts; cache.foot = footSeen; cache.pl = plSeen; cache.bu = buSeen; }
+  for (const p of boltLimits(state, { parts, bolts })) problems.push(p);
   return { parts, byId, bolts, welds, footings, problems, infos };
 }

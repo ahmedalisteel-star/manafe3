@@ -16,7 +16,7 @@ Manafe3 marks the model by itself. There is no numbering command and nothing to 
 
 ## How parts are marked
 
-- **Part marks:** c for columns, b for beams, br for braces, st for stair stringers, p for plates (including end plates and base plates). Then a number: c1, c2, b1, p1 … When parts sit in more than one phase, a phase number comes first, for example 2-b1.
+- **Part marks:** c for columns, b for beams, br for braces, st for stair stringers, p for plates (including end plates and base plates), a for clip angles. Then a number: c1, c2, b1, p1 … When parts sit in more than one phase, a phase number comes first, for example 2-b1.
 - **Assembly marks:** C, B, BR or P. An assembly is a main member and the plates welded to it, such as a beam with its two end plates, or a column with its base plate.
 - Two parts share a mark when they have the same profile, material and cut length, and the same holes and copes, all within 1 mm, even if one is turned end for end or upside down relative to the other.
 - Numbering runs columns first, then beams, braces and plates; within each, by profile name, then longest first.
@@ -32,7 +32,7 @@ Until a mark is kept it can change: adding a part, changing a profile or adding 
 Issuing a sheet ([Issue drawings and revisions](topic:drawings#issue-drawings-and-revisions)) keeps the marks of the assemblies, parts and footings it shows. {{ui:Keep all marks}}, at the top of the {{ui:Bill of materials}} tab, keeps every mark of the model at once. The line beside it says how many are kept.
 
 - A kept mark stays with its piece whatever else changes. New and changed pieces take numbers nobody has had.
-- When every piece with a kept mark is changed, the mark stays: it is a revision of that drawing, and an issued assembly sheet says it changed since its last issue. Part drawings are not issued, so they do not say so: send the changed ones to the shop again.
+- When every piece with a kept mark is changed, the mark stays: it is a revision of that drawing, and an issued sheet says it changed since its last issue: an assembly drawing, and a part drawing too once you have issued it ([Issue a part drawing](topic:shop-drawings#issue-a-part-drawing)). Re-issue it and send it to the shop again.
 - When only some of them are changed, those take a new mark and the others keep theirs.
 - The number of a piece that was deleted is not used again.
 - {{ui:Renumber everything}} lets the kept marks go. Use it only before anything has gone to the shop: an issued drawing may then name another piece. Undo brings them back.
