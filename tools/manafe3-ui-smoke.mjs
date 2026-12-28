@@ -79,13 +79,13 @@ await step('Clashes: Check now, the list and the hide-generated box', H + `
   const tab = document.querySelector('[data-tab="clashes"]'); tab.click(); await sleep(500);
   const runBtn = rep().querySelector('[data-clash-run]'); if (!runBtn) return { noButton: true };
   runBtn.click(); await sleep(4000);
-  const rows = rep().querySelectorAll('[data-clash]').length, groups = rep().querySelectorAll('[data-clash-group]').length;
+  const rows = rep().querySelectorAll('[data-clash]').length, groups = rep().querySelectorAll('[data-clash-cause]').length;
   const box = rep().querySelector('#dc-clash-hidegen'), count = document.querySelector('[data-count-clashes]').textContent;
   let after = null;
   if (box) { box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true })); await sleep(800); after = { rows: rep().querySelectorAll('[data-clash]').length, text: rep().textContent.match(/\\d+ hidden, \\d+ shown/)?.[0] || '', count: document.querySelector('[data-count-clashes]').textContent }; }
   return { rows, groups, box: !!box, count, after };`,
 (v) => [...(v.noButton ? ['no Check now button'] : []), ...(v.rows > 0 ? [] : ['no clash rows']), ...(v.box ? [] : ['no hide-generated box']), ...(v.after && v.after.text ? [] : ['the box did not redraw the list']),
-  ...(v.after && v.after.count === '(' + v.after.rows + ' of ' + v.rows + ')' ? [] : ['the Clashes tab does not read "(shown of all)" with the box ticked: ' + v.after?.count])]);
+  ...(v.after && v.after.text && v.after.count === '(' + v.after.text.match(/, (\d+) shown/)[1] + ' of ' + v.count.slice(1) ? [] : ['the Clashes tab does not read "(shown of all)" with the box ticked: ' + v.after?.count])]);
 
 await step('Every report-panel tab renders', H + `
   const out = [];
@@ -141,7 +141,7 @@ await step('Connection parts (F2): parts drawn, Design still current and the sam
   r.designStaleAfter = !d.querySelector('[data-m3-d-stale]').hidden;
   d.close();
   document.querySelector('[data-act="drawings"]').click(); await sleep(2500);
-  const sel = $('[data-dwg-sheet]'), opt = [...sel.options].find((o) => /PREVIEW, NOT FOR ISSUE/.test(o.textContent));
+  const sel = $('[data-dwg-sheet]'), opt = [...sel.options].find((o) => /^A-.*PREVIEW, NOT FOR ISSUE/.test(o.textContent));
   r.sheet = opt ? opt.textContent.slice(0, 120) : null;
   if (opt) { sel.value = opt.value; sel.dispatchEvent(new Event('change', { bubbles: true })); await sleep(2000); }
   const cv = $('[data-dwg-canvas]'); r.png = opt && cv ? cv.toDataURL('image/png').length : 0;

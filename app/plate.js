@@ -11,6 +11,7 @@
  * is not stored as an outline: it is an ordinary plate.
  */
 import { frame, dot, add, mul, sub, cross, norm, toWorld } from './geom.js';
+import { slotEnds } from './slot.js';
 
 export const MAX_POINTS = 2000, MAX_INNER = 100;
 const EPS = 1e-6;
@@ -346,8 +347,6 @@ export function mirrorOutline(o) {
  * points start at: the same piece of steel gives the same text within `tol`. → { sig, maps }; each map takes plate
  * coordinates to the canonical ones: { at(x, y) → [x, y], flip (the plate was turned over) } (several when symmetric).
  */
-/** Manafe3 (changed file): the way a slot lies in a turned plate, whole degrees 0 … 179. */
-const slotWay = (h, mir, at) => { const a = h.sa * Math.PI / 180, p = at(...mir([h.x, h.y])), q = at(...mir([h.x + Math.cos(a), h.y + Math.sin(a)])); return (Math.round(Math.atan2(q[1] - p[1], q[0] - p[0]) * 180 / Math.PI) + 360) % 180; };
 export function canonicalPlate(outline, holes = [], tol = 1) {
   outline = tidyOutline(outline);
   const q = (v, g = tol) => Math.round(v / g) + 0;
@@ -367,7 +366,7 @@ export function canonicalPlate(outline, holes = [], tol = 1) {
       const pt = (p) => { const r = at(p[0], p[1]); return [q(r[0]), q(r[1]), q(p[2] || 0, 0.001)].join(); };
       const turned = [...outer.slice(i), ...outer.slice(0, i)].map(pt).join(';');
       const ins = inner.map((l) => { const rows = l.map(pt); let m = null; for (let k = 0; k < rows.length; k++) { const t = [...rows.slice(k), ...rows.slice(0, k)].join(';'); if (m === null || t < m) m = t; } return m; }).sort().join('|');
-      const hs = holes.map((h) => { const m = mir([h.x, h.y]); const r = at(m[0], m[1]); return [q(r[0]), q(r[1]), q(h.d, 0.1), ...(h.sl ? [q(h.sl), slotWay(h, mir, at)] : [])].join(); }).sort().join(';');
+      const hs = holes.map((h) => { const m = mir([h.x, h.y]); const r = at(m[0], m[1]); const e = slotEnds(h).map((c) => { const k = mir(c); return at(k[0], k[1]).map((v) => q(v)).join(','); }).sort(); return [q(r[0]), q(r[1]), q(h.d, 0.1), ...(h.slot ? e : [])].join(); }).sort().join(';');
       const text = turned + '#' + ins + '#' + hs;
       const map = { flip, at: (x, y) => { const m = mir([x, y]); return at(m[0], m[1]); } };
       if (sig === null || text < sig) { sig = text; maps = [map]; } else if (text === sig) maps.push(map);

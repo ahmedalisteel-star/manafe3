@@ -45,8 +45,8 @@ for (let k = 0; k <= 60; k++) {
 }
 ok(depths.every((d) => d > 1), 'a clash (over tol 1) in every alignment', depths);
 ok(thin.every((x) => { const d = depths[x / 0.5]; return d >= 2 - 0.2 && d <= 3.5 + 0.2; }), 'the dense pass reports depth 2 … 3.5 (one + the other)', depths);
-ok(thin.length > 0, 'some alignments are found only by the dense pass (the coarse samples miss them: the old item 19 defect)', thin);
-ok(thin.length < 61, 'and some by the coarse samples (both alignments covered)', thin.length);
+// 0.17: upstream's own samples now find every one of the 61 alignments, so our dense pass has nothing left to add here (it stays as a second look)
+ok(thin.length === 0, 'the first samples find every alignment (before 0.17 some were found only by the dense pass)', thin);
 
 ok(run([sheet, leg(500, 400)]).clashes.length === 0, 'negative control: 400 mm clear, no clash');
 const flat = (ov) => part('pad', 'PL5x50', [400, 1 + 2.5 - ov, 0], [600, 1 + 2.5 - ov, 0], 90);

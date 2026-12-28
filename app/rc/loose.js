@@ -8,9 +8,12 @@
  *   readRebar(acc)       → { bars: [loose bar], hosts: Map(guid → { cls, name, guid }), skipped: [{ code, n }], read, lengthDiff }
  *   cleanLoose(b, bars)  → loose bar | null        (untrusted, from a saved model)
  *   looseGroups(list)    → groups (elements.js shape) for the schedule, the view and the IFC writer
- *   classify(pts)        → 'S' | 'L' | 'U' | 'T' | 'K'
+ *   classify(pts)        → 'S' | 'L' | 'U' | 'T' | 'T90' | 'K'
  *   barFor(db, bars)     → the bar size of the table within 0.6 mm of a diameter, or null
- *   loose bar = { id, bar, db, pts: [[x,y,z]…] (leg vertices, mm), rc (centre-line bend radius, 0 = sharp), mark, host?: { guid, cls, name },
+ *   bendKey(pts)         → [{ a, d }] each bend's angle and how far its plane is turned from the one before (to half a degree): tells apart
+ *                          bars whose legs are the same and whose bends are not
+ *   loose bar = { id, bar, db, pts: [[x,y,z]…] (leg vertices, mm), rc (centre-line bend radius, 0 = sharp), radii? (one per inner corner
+ *                 when they differ, MW.1645), mark, host?: { guid, cls, name },
  *                 fileLength? (BarLength as written in the file) }
  *
  * acc (what the IFC reader hands over, cc-ifc's call surface): { ids(TYPE) → [expressId], line(id), ref(x), val(x), clsName(line),
@@ -43,6 +46,15 @@ export function bends(pts) {
   for (let i = 1; i < pts.length - 1; i++) { const a = norm(sub(pts[i], pts[i - 1])), b = norm(sub(pts[i + 1], pts[i])); o.push(Math.acos(Math.max(-1, Math.min(1, dot(a, b)))) * 180 / Math.PI); }
   return o;
 }
+export function bendKey(pts) {
+  const n = [], half = (v) => Math.round(v * 2) / 2 + 0;
+  for (let i = 1; i < pts.length - 1; i++) n.push(norm(cross(sub(pts[i], pts[i - 1]), sub(pts[i + 1], pts[i]))));
+  return bends(pts).map((a, i) => {
+    if (!i) return { a: half(a), d: 0 };
+    const leg = norm(sub(pts[i + 1], pts[i])), d = half(Math.atan2(dot(cross(n[i - 1], n[i]), leg), dot(n[i - 1], n[i])) * 180 / Math.PI);
+    return { a: half(a), d: d === -180 ? 180 : d };
+  });
+}
 export function classify(pts) {
   const bd = bends(pts);
   if (!bd.length) return 'S';
@@ -52,6 +64,7 @@ export function classify(pts) {
     const n1 = cross(sub(pts[1], pts[0]), sub(pts[2], pts[1])), n2 = cross(sub(pts[2], pts[1]), sub(pts[3], pts[2]));
     if (dot(norm(n1), norm(n2)) > 0.99) return 'U';
   }
+  if (bd.length === 5 && bd.every((v) => near(v, 90)) && len(sub(pts[1], pts[5])) < 0.2 * len(sub(pts[2], pts[1]))) return 'T90';
   if (bd.length === 5 && near(bd[0], 135) && near(bd[4], 135) && bd.slice(1, 4).every((v) => near(v, 90))) return 'T';
   return 'K';
 }
@@ -115,7 +128,7 @@ export function readRebar(acc) {
     if (k === 'IfcIndexedPolyCurve') {
       const pts = listPts(ref(c.Points), M);
       if (!c.Segments || !c.Segments.length) return { pts, rc: 0 };
-      const verts = [];
+      const verts = [], radOf = new Map();   // MW.1645: each arc keeps its own radius
       let rc = 0;
       for (const sg of c.Segments) {
         const ii = (Array.isArray(sg?.value) ? sg.value : []).map((v) => Number(val(v)) - 1);
@@ -127,15 +140,16 @@ export function readRebar(acc) {
           if (!verts.length) verts.push(pts[ii[0]]);
           verts.push(av.v);
           rc = av.r;
+          radOf.set(av.v, av.r);
           verts.push(pts[ii[2]]);
         } else {
           for (const j of ii) if (!verts.length || len(sub(verts[verts.length - 1], pts[j])) > 1e-6) verts.push(pts[j]);
         }
       }
-      return { pts: verts, rc };
+      return { pts: verts, rc, radOf };
     }
     if (k === 'IfcCompositeCurve') {
-      const verts = [];
+      const verts = [], radOf = new Map();
       let rc = 0;
       for (const sid of c.Segments || []) {
         const s = line(ref(sid));
@@ -160,59 +174,67 @@ export function readRebar(acc) {
           if (!av) return { why: 'half-circle' };
           if (!verts.length) verts.push(p1);
           verts.push(av.v, p2);
+          radOf.set(av.v, r);
           rc = r;
           continue;
         }
         return { why: 'curve' };
       }
-      return { pts: verts, rc };
+      return { pts: verts, rc, radOf };
     }
     return { why: 'curve' };
   }
-  function solidOf(el) {
+  /** Every bar body of an element: one IfcReinforcingBar may hold several bars. [{ pts, rc, d } | { why }] */
+  function solidsOf(el) {
     const pds = line(ref(el.Representation));
-    if (!pds) return { why: 'no-shape' };
-    const M0 = placementOf(el);
+    if (!pds) return [{ why: 'no-shape' }];
+    const M0 = placementOf(el), other = [];
     for (const rid of pds.Representations || []) {
       const rep = line(ref(rid));
+      const got = [], items = [];
       for (const iid of rep?.Items || []) {
-        let it = line(ref(iid)), M = M0;
+        const it = line(ref(iid));
         if (it && clsName(it) === 'IfcMappedItem') {
-          const src = line(ref(it.MappingSource));
-          M = acc.mapped ? acc.mapped(M0, src, it) : M0;
-          const mr = line(ref(src?.MappedRepresentation));
-          it = mr ? line(ref((mr.Items || [])[0])) : null;
-        }
+          const src = line(ref(it.MappingSource)), mr = line(ref(src?.MappedRepresentation));
+          for (const x of mr?.Items || []) items.push([line(ref(x)), acc.mapped ? acc.mapped(M0, src, it) : M0]);
+        } else items.push([it, M0]);
+      }
+      for (const [it, M] of items) {
         if (!it) continue;
         const k = clsName(it);
         if (k === 'IfcSweptDiskSolid' || k === 'IfcSweptDiskSolidPolygonal') {
           const cv = curve(ref(it.Directrix), M);
-          if (!cv || cv.why) return { why: cv?.why || 'curve' };
+          if (!cv || cv.why) { got.push({ why: cv?.why || 'curve' }); continue; }
           const rad = Number(val(it.Radius)) * toMm;
           let rc = cv.rc;
           if (k === 'IfcSweptDiskSolidPolygonal' && it.FilletRadius !== undefined && it.FilletRadius !== null) rc = Number(val(it.FilletRadius)) * toMm;
-          return { pts: cv.pts, rc, d: 2 * rad };
-        }
+          got.push({ pts: cv.pts, rc, d: 2 * rad, radOf: rc === cv.rc ? cv.radOf : null });
+        } else other.push({ why: 'not-swept-disk' });
       }
+      if (got.length) return [...got, ...other];
+      other.length = 0;
     }
-    return { why: 'not-swept-disk' };
+    return [{ why: 'not-swept-disk' }];
   }
   let read = 0, lengthDiff = 0;
   for (const id of ids(T.REINFORCINGBAR)) {
     const el = line(id);
     if (!el) continue;
-    const s = solidOf(el);
-    if (s.why) { skip(s.why); continue; }
-    const pts = tidy(s.pts);
-    if (pts.length < 2) { skip('curve'); continue; }
-    if (pts.some((p) => p.some((v) => !Number.isFinite(v) || Math.abs(v) > 1e7))) { skip('far'); continue; }
-    const dNom = el.NominalDiameter !== undefined && el.NominalDiameter !== null ? Number(val(el.NominalDiameter)) * toMm : s.d;
-    const bar = { pts: pts.map((p) => p.map(r3)), rc: r3(s.rc || 0), db: r3(dNom || s.d), mark: String(val(el.Tag) || '').slice(0, 20), name: String(val(el.Name) || '').slice(0, 60) };
-    if (el.BarLength !== undefined && el.BarLength !== null) bar.fileLength = r3(Number(val(el.BarLength)) * toMm);
-    const h = hostOf.get(id);
-    if (h) { bar.host = h; if (h.guid) hosts.set(h.guid, h); }
-    out.push(bar);
-    read++;
+    for (const s of solidsOf(el)) {
+      if (s.why) { skip(s.why); continue; }
+      const pts = tidy(s.pts);
+      if (pts.length < 2) { skip('curve'); continue; }
+      if (pts.some((p) => p.some((v) => !Number.isFinite(v) || Math.abs(v) > 1e7))) { skip('far'); continue; }
+      const dNom = el.NominalDiameter !== undefined && el.NominalDiameter !== null ? Number(val(el.NominalDiameter)) * toMm : s.d;
+      const bar = { pts: pts.map((p) => p.map(r3)), rc: r3(s.rc || 0), db: r3(dNom || s.d), mark: String(val(el.Tag) || '').slice(0, 20), name: String(val(el.Name) || '').slice(0, 60) };
+      // MW.1645: corners with their own radii
+      if (s.radOf?.size && pts.length > 2) { const radii = pts.slice(1, -1).map((p) => r3(s.radOf.get(p) || 0)); if (radii.some((v) => Math.abs(v - bar.rc) > 0.5)) bar.radii = radii; }
+      if (el.BarLength !== undefined && el.BarLength !== null) bar.fileLength = r3(Number(val(el.BarLength)) * toMm);
+      const h = hostOf.get(id);
+      if (h) { bar.host = h; if (h.guid) hosts.set(h.guid, h); }
+      out.push(bar);
+      read++;
+    }
   }
   return { bars: out, hosts, skipped: [...skipped].map(([code, n]) => ({ code, n })), read, lengthDiff };
 }
@@ -227,6 +249,7 @@ export function cleanLoose(b, bars) {
   const tx = (v, n) => String(v ?? '').replace(/[\u0000-\u001f\u007f‪-‮⁦-⁩]/g, '').trim().slice(0, n);
   const size = bars.has(String(b.bar)) ? String(b.bar) : barFor(db, bars)?.name || null;
   const out = { pts, db, rc, bar: size, mark: tx(b.mark, 20) };
+  if (Array.isArray(b.radii) && b.radii.length === pts.length - 2 && b.radii.every((v) => typeof v === 'number' && v >= 0 && v <= 1e6)) out.radii = b.radii.slice();   // MW.1645
   if (b.host && typeof b.host === 'object') out.host = { guid: tx(b.host.guid, 22), cls: tx(b.host.cls, 40), name: tx(b.host.name, 60) };
   if (Number.isFinite(Number(b.fileLength)) && b.fileLength > 0) out.fileLength = Number(b.fileLength);
   if (Number.isInteger(b.phase) && b.phase >= 1 && b.phase <= 999) out.phase = b.phase;

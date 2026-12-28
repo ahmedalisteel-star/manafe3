@@ -15,11 +15,14 @@
  * State `rc` is optional (an older build drops the key; same file version 2), so every older model opens unchanged.
  */
 import { BARS } from './rebar.js';
-import { cleanElement, cleanSettings, elementBars, checkElement, bodyOf, SETTINGS_DEFAULTS, DEFAULTS, KINDS } from './rc/elements.js';
+import { cleanElement, cleanSettings, elementBars, checkElement, bodyOf, beamFrame, columnFrame, SETTINGS_DEFAULTS, DEFAULTS, KINDS } from './rc/elements.js';
+import { placedOf, placedChecks } from './placed-rc.js';   // MW.1506: dapped ends and corbels placed on members
 import { rcSchedule } from './rc/schedule.js';
 import { cleanSheetType, assignMarks, meshList } from './rc/mesh.js';
-import { cleanLoose, classify } from './rc/loose.js';
+import { cleanLoose, classify, bendKey } from './rc/loose.js';
+import { cleanPlaced, placedGroups, formOf, bendOf, MAX_PLACED } from './rc/handbars.js';   // MW.1513: bars placed by hand
 import { outDims, centerLength } from './rc/bars.js';
+import { tw } from './curved-words.js';   // MW.1645
 import { t } from './i18n.js';
 
 export { SETTINGS_DEFAULTS, DEFAULTS, KINDS, cleanSettings as cleanSettingsRc };
@@ -64,6 +67,17 @@ export function cleanRc(j, uid = (id, p) => id || p + '1') {
     const ph = Number(e.phase);
     out.elements.push({ id: uid(e.id, 'r'), phase: Number.isInteger(ph) && ph >= 1 && ph <= 999 ? ph : 1, ...r.element });
   }
+  // MW.1513: bars placed by hand and sets along a path (only a file that has them gets the key)
+  const hand = [];
+  let badHand = 0;
+  for (const b of (Array.isArray(j.placed) ? j.placed : []).slice(0, MAX_PLACED)) {
+    const r = cleanPlaced(b, BARS);
+    if (!r.ok) { badHand++; continue; }
+    const ph = Number(b.phase);
+    hand.push({ id: uid(b.id, 'b'), phase: Number.isInteger(ph) && ph >= 1 && ph <= 999 ? ph : 1, ...r.rec });
+  }
+  if (hand.length) out.placed = hand;
+  if (badHand) warnings.push(t('rc.warn.hand-dropped', { n: badHand }));
   let dropped = 0;
   for (const b of (Array.isArray(j.loose) ? j.loose : []).slice(0, MAX_LOOSE)) {
     const c = cleanLoose(b, BARS);
@@ -73,7 +87,7 @@ export function cleanRc(j, uid = (id, p) => id || p + '1') {
   }
   if (dropped) warnings.push(t('rc.warn.loose-dropped', { n: dropped }));
   out.warnings = warnings;
-  return out.elements.length || out.loose.length || j.settings || mt.length ? out : null;
+  return out.elements.length || out.loose.length || out.placed || j.settings || mt.length ? out : null;
 }
 
 /** The saved sheet types of a file: named, each cleaned, no repeated name, at most 100. */
@@ -97,10 +111,18 @@ export function rcLabels(rc) {
 /** What a bar does, in words, for the schedule's "used for" column. */
 export function roleText(el, g) {
   const base = g.role.replace(/:.*$/, '');
-  if (el.kind === 'loose') return g.hostName ? t('rc.role.loose-in', { host: g.hostName }) : t('rc.role.loose');
+  // MW.1645: a corner radius of its own and a bar out of plane are said in words
+  const curve = (g.radii ? ', ' + tw('rc.role.radius', { r: [...new Set(g.radii)].join(' / ') }) : '') + (g.space ? ', ' + tw('rc.role.space') : '');
+  if (el.kind === 'placed') return t(g.set ? 'rc.role.hand-set' : 'rc.role.hand') + curve;
+  if (el.kind === 'loose') return (g.hostName ? t('rc.role.loose-in', { host: g.hostName }) : t('rc.role.loose')) + curve + (g.bends ? ': ' + g.bends : '');
   return t('rc.role.' + base) + ' (' + t('rc.kind.' + el.kind).toLowerCase() + ')';
 }
 
+/** The bends of a bar with no standard shape, as the schedule shows them: "45° / −45°" (− = back the other way), "90° ∠30°" (its plane turned 30°). */
+function bendText(pts) {
+  let way = 1;
+  return bendKey(pts).map(({ a, d }) => { if (d === 180) way = -way; return (way < 0 ? '−' : '') + a + '°' + (d && d !== 180 ? ' ∠' + String(d).replace('-', '−') + '°' : ''); }).join(' / ');
+}
 /** Loose bars as groups (identical bars of one host together), for the schedule, the view and the IFC writer. */
 export function looseGroups(list) {
   const groups = [], byKey = new Map();
@@ -108,11 +130,14 @@ export function looseGroups(list) {
     const bar = barOf(b.bar);
     if (!bar) continue;
     const shape = classify(b.pts);
-    const dims = outDims(shape === 'T' || shape === 'K' || shape === 'S' || shape === 'L' || shape === 'U' ? shape : 'K', b.pts, bar, b.rc);
-    const length = centerLength(b.pts, b.rc);
-    const key = [b.bar, shape, b.mark || '', b.host?.guid || '', ...Object.values(dims).map((v) => Math.round(v)), Math.round(length)].join('|');
+    const rc = b.radii || b.rc;   // MW.1645: a corner radius of its own
+    const dims = outDims(shape === 'T' || shape === 'T90' || shape === 'K' || shape === 'S' || shape === 'L' || shape === 'U' ? shape : 'K', b.pts, bar, b.rc);
+    const length = centerLength(b.pts, rc);
+    const form = shape === 'K' ? formOf(b.pts, rc, b.radii ? bendOf({ shape: 'K' }, bar) : b.rc) : null;
+    const bends = shape === 'K' ? bendText(b.pts) : '';
+    const key = [b.bar, shape, bends, b.mark || '', b.host?.guid || '', ...Object.values(dims).map((v) => Math.round(v)), Math.round(length), form?.key || ''].join('|');
     let g = byKey.get(key);
-    if (!g) { g = { role: 'loose', bar: b.bar, shape, dims, length, rc: b.rc, polys: [], ids: [], count: 0, mark: b.mark || '', hostName: b.host?.name || '', host: b.host || null }; byKey.set(key, g); groups.push(g); }
+    if (!g) { g = { role: 'loose', bar: b.bar, shape, bends, dims, length, rc, ...(form ? { radii: form.radii, space: form.space, form: form.key } : {}), polys: [], ids: [], count: 0, mark: b.mark || '', hostName: b.host?.name || '', host: b.host || null }; byKey.set(key, g); groups.push(g); }
     g.polys.push(b.pts); g.ids.push(b.id); g.count++;
   }
   return groups;
@@ -122,22 +147,25 @@ export function rcBuild(state) {
   const rc = state.rc || null;
   const settings = rc ? rc.settings : cleanSettings({});
   const elements = rc?.elements || [];
-  const ctx = { bars: barsMap, settings, elements, footings: state.footings || [] };
+  const placed = placedOf(state);
+  const ctx = { bars: barsMap, settings, elements, footings: state.footings || [], placed };
   const items = [], byId = new Map();
   for (const el of elements) {
     let res, checks;
     try { res = elementBars(el, ctx); checks = checkElement(el, res, ctx); }
-    catch (e) { res = { groups: [], laps: [], anchors: [], body: bodyOf(el), info: {} }; checks = [{ id: 'build', code: 'build', clause: '', status: 'fail', severity: 'error', vars: { why: String(e.message || e).slice(0, 80) } }]; }
+    catch (e) { res = { groups: [], laps: [], anchors: [], body: bodyOf(el, placed.get(el.id)), info: {} }; checks = [{ id: 'build', code: 'build', clause: '', status: 'fail', severity: 'error', vars: { why: String(e.message || e).slice(0, 80) } }]; }
     const it = { el, res, checks };
     items.push(it); byId.set(el.id, it);
   }
+  const seats = placedChecks(items, placed, barsMap, { beamFrame, columnFrame });
   const loose = looseGroups(rc?.loose || []);
+  const hand = placedGroups(rc?.placed || [], BARS, settings);   // MW.1513; MW.1514: lapped bars as their pieces
   // mesh sheets: marked over the whole structure, one list (MW.407)
   const meshLaids = items.flatMap((i) => i.res.info?.mesh || []);
   assignMarks(meshLaids);
   const mesh = { ...meshList(meshLaids), laids: meshLaids };
-  const schedule = rcSchedule([...items.map((i) => ({ el: i.el, groups: i.res.groups })), ...(loose.length ? [{ el: { id: 'loose', kind: 'loose' }, groups: loose }] : [])], { bars: barsMap, barOf, roleLabel: roleText });
-  return { items, loose, schedule, byId, settings, mesh, labels: rcLabels(rc) };
+  const schedule = rcSchedule([...items.map((i) => ({ el: i.el, groups: i.res.groups })), ...(hand.length ? [{ el: { id: 'placed', kind: 'placed' }, groups: hand }] : []), ...(loose.length ? [{ el: { id: 'loose', kind: 'loose' }, groups: loose }] : [])], { bars: barsMap, barOf, roleLabel: roleText });
+  return { items, loose, hand, schedule, byId, settings, mesh, placed, seats, labels: rcLabels(rc) };
 }
 
 /** The mesh list as a table (header, rows, total) for the tab and the CSV: sizes in mm, areas in m², weight in kg. */
@@ -150,14 +178,15 @@ export function meshTable(mesh) {
 }
 
 export function mergeSchedule(foot, rcs) {
-  return { rows: [...foot.rows, ...rcs.schedule.rows], byFooting: foot.byFooting, byElement: rcs.schedule.byElement, footRows: foot.rows, rcRows: rcs.schedule.rows };
+  return { rows: [...foot.rows, ...rcs.schedule.rows], byFooting: foot.byFooting, byElement: rcs.schedule.byElement, fittings: rcs.schedule.fittings, footRows: foot.rows, rcRows: rcs.schedule.rows };
 }
 
 const r1 = (v) => (typeof v === 'number' ? Math.round(v * 10) / 10 : v);
 /** A check in words. */
 export function checkText(c) {
-  const vars = { ...c.vars, clause: c.clause, found: r1(c.found?.value), req: r1(c.req?.value), unit: c.req?.unit === 'pct' ? '%' : c.req?.unit || '' };
-  if (vars.role) vars.role = t('rc.role.' + String(vars.role).replace(/:.*$/, ''));
+  const rnd = c.req?.unit === 'pct' ? (v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v) : r1;   // 0.17 % against 0.18 % must not read as 0.2 and 0.2
+  const vars = { ...c.vars, clause: c.clause, found: rnd(c.found?.value), req: rnd(c.req?.value), unit: c.req?.unit === 'pct' ? '%' : c.req?.unit || '' };
+  if (vars.role) vars.role = t('rc.role.' + String(vars.role).replace(/:.*$/, '').replace(/^(f[12])-u$/, '$1-h'));
   if (vars.end !== undefined) vars.end = t(vars.end ? 'rc.end.end' : 'rc.end.start');
   if (vars.zone) vars.zone = t('rc.zone.' + vars.zone);
   if (vars.exposure) vars.exposure = t('rc.exposure.' + vars.exposure);
@@ -189,6 +218,7 @@ export function rcProblems(rb, labelOf = (id) => rb.labels.get(id) || id) {
 export function rcAnchor(state, ref) {
   if (!ref || !state?.rc) return null;
   if (ref.kind === 'rcbar') { const b = state.rc.loose.find((x) => x.id === ref.id); return b ? b.pts[Math.floor(b.pts.length / 2)].slice() : null; }
+  if (ref.kind === 'rchand') { const b = state.rc.placed?.find((x) => x.id === ref.id); return b ? (b.set ? b.set.path[0] : b.frame.o).slice() : null; }
   if (ref.kind !== 'rc') return null;
   const el = state.rc.elements.find((x) => x.id === ref.id);
   if (!el) return null;

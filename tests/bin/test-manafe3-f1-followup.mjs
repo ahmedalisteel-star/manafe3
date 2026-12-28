@@ -72,9 +72,12 @@ const OLD = {
   // DetailCraft 0.16.0 merge (2026-12-23): upstream's assembly-sheet changes (plate marks and weld symbols kept readable, notes
   // clear of the title block, paint surface in the part list) re-measured rest / P1: ea823e435707da0e / a080ab38310b,
   // 99be2bcb0770bb96 / 4315b67107fb, 8294e3948f9d5b80 / 349ae91cba4b before (pre-merge code d736ca2a gives those, checked)
-  'building1.json': { rest: [76, '4b5ae89b16afb82b'], P1: '8072d271db9f', P2: 'a9a6d54e376c', marks: ['p5', 'p7'] },
-  'building1-apex-result.json': { rest: [75, '601b61910b107baa'], P1: '855aaf46d744', P2: '6555598eb1f2', marks: ['p4', 'p6'] },
-  'building1-post-beam.json': { rest: [78, '683c5e18bc23de69'], P1: '9802aa36a3ae', P2: 'eb43399d7779', marks: ['p4', 'p6'] },
+  // DetailCraft 0.17.0 merge (2026-12-28): 5 sheets of field connection details join each set, dimension rows and the 3D view of the assembly sheets are
+  // upstream's new ones (docs/reports/detailcraft-0.17.md). Was, rest / P1: 76 4b5ae89b16afb82b / 8072d271db9f, 75 601b61910b107baa / 855aaf46d744,
+  // 78 683c5e18bc23de69 / 9802aa36a3ae
+  'building1.json': { rest: [81, '8fbf1d9aefaa20c6'], P1: '4eeb16edc677', P2: 'a9a6d54e376c', marks: ['p5', 'p7'] },
+  'building1-apex-result.json': { rest: [80, '6fb20728f63f8921'], P1: '6ecab3d3b5df', P2: '6555598eb1f2', marks: ['p4', 'p6'] },
+  'building1-post-beam.json': { rest: [83, '2bcd98ad61901d53'], P1: 'a2caf95bcd20', P2: 'eb43399d7779', marks: ['p4', 'p6'] },
 };
 const NA = 'NOT ATTACHED - needs detail (item 28)';
 for (const [name, o] of Object.entries(OLD)) {

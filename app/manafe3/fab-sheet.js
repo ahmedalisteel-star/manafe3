@@ -47,10 +47,14 @@ function platesOf(part) {
   const p = part.profile;
   if (p.kind === 'SPL' || p.kind === 'PL') return [{ ...flat(part), n: 1, name: '', holes: part.holes || [] }];
   if (p.kind !== 'I' || !/^W\d+x\d+(\.\d+)?-F/.test(part.profileName)) return [];   // a rolled section is not cut from plate
-  const at = (f) => (part.holes || []).filter((h) => h.face === f), r = (l, w, t, n, name, holes) => ({ pts: [[0, 0], [l, 0], [l, w], [0, w]], x0: 0, y0: -w / 2, t, n, name, holes });
-  const [web, a, b] = [at('web'), at('top'), at('bottom')], same = a.length === b.length && a.every((h) => b.some((q) => Math.abs(q.x - h.x) < 0.5 && Math.abs(q.y - h.y) < 0.5 && q.d === h.d));
-  const fl = same ? [r(part.length, p.width, p.tf, 2, ' flange', a)] : [r(part.length, p.width, p.tf, 1, ' top flange', a), r(part.length, p.width, p.tf, 1, ' bottom flange', b)];
-  return [r(part.length, p.depth - 2 * p.tf, p.tw, 1, ' web', web), ...fl];   // i18n-ignore: Manafe3 words
+  const at = (f) => (part.holes || []).filter((h) => h.face === f), face = (end, u, v) => { const F = part.endCuts?.[end]; return F ? F.x0 + F.ku * u + F.kv * v : end === 'start' ? 0 : part.length; };
+  // each plate to its longest line: the web's corners at the flanges, a flange's at its two edges (its end is taken square through its thickness)
+  const cut = (c, y0, t, n, name, holes) => { const x0 = Math.min(...c.map((q) => q[0])); return { pts: c.map((q) => [q[0] - x0, q[1] - y0]), x0, y0, t, n, name, holes }; };
+  const h2 = p.depth / 2 - p.tf, b2 = p.width / 2, far = (u, sg) => [Math.min(face('start', u, sg * h2), face('start', u, sg * p.depth / 2)), Math.max(face('end', u, sg * h2), face('end', u, sg * p.depth / 2))];
+  const wing = (sg, n, name, holes) => { const l = far(-b2, sg), r = far(b2, sg); return cut([[l[0], -b2], [l[1], -b2], [r[1], b2], [r[0], b2]], -b2, p.tf, n, name, holes); };
+  const [web, a, b] = [at('web'), at('top'), at('bottom')], same = !part.endCuts && a.length === b.length && a.every((h) => b.some((q) => Math.abs(q.x - h.x) < 0.5 && Math.abs(q.y - h.y) < 0.5 && q.d === h.d));
+  const fl = same ? [wing(1, 2, ' flange', a)] : [wing(1, 1, ' top flange', a), wing(-1, 1, ' bottom flange', b)];
+  return [cut([[face('start', 0, -h2), -h2], [face('end', 0, -h2), -h2], [face('end', 0, h2), h2], [face('start', 0, h2), h2]], -h2, p.tw, 1, ' web', web), ...fl];   // i18n-ignore: Manafe3 words
 }
 const boxOf = (q) => [Math.max(...q.pts.map((r) => r[0])), Math.max(...q.pts.map((r) => r[1]))];
 const words = (t, [a, b]) => `PL ${+t.toFixed(1)}x${n0(Math.min(a, b))}x${n0(Math.max(a, b))}`;
@@ -255,7 +259,7 @@ function pack(newSheet, parts, { W, H, name, mark, count, ...file }, smaller) {
 
 /** The holes and slots of a plate, drawn: [[x, y, d, sl], …] from its lower left corner. */
 function holesIn(S, c, M) {
-  const hs = c.holes.map((h) => [h.x - c.x0, h.y - c.y0, h.d, h.sl || 0, h.sa || 0]);
+  const hs = c.holes.map((h) => [h.x - c.x0, h.y - c.y0, h.d, h.slot ? h.slot.run + h.d : 0, h.slot?.a || 0]);
   for (const [x, y, d, sl, sa] of hs) {
     if (!sl) { S.C(M([x, y]), Math.max(0.5, d / 2 / c.s), { w: 0.3 }); continue; }
     const a = sa * Math.PI / 180;

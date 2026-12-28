@@ -6,9 +6,10 @@
  *
  *   checkFooting(footing, loads, soil) → { checks: [check], pressure, ... }   bearing, sliding, overturning (service) and shear, punching, flexure,
  *                                                                    development, minimum steel and depth (strength, ACI 318-19 chapters 13, 22, 25)
+ *   worstSet(footing, sets, soil, kind) → { i, uplift }              of several service or strength sets, the one the checks go worst with
  *   pressureField(N, ex, ey, L, B) → plane   the contact pressure under a rigid rectangle, with part of it lifting off when the resultant is
  *                                                                    outside the kern (no tension in the soil)
- *   pileGroup(piles, load, capacity) → { reactions, checks }          the elastic method, R = P/n ± Mx·y/Σy² ± My·x/Σx²
+ *   pileGroup(piles, load, capacity) → { reactions, checks }          the elastic method, R = P/n − Mx·y/Σy² + My·x/Σx²
  *   retainingWall(wall, soil) → { checks }                            cantilever wall on level backfill: Rankine pressure, overturning, sliding, bearing
  *   toFootingAxes(reaction, rotationDeg) → load                      an Analysis support reaction as the load on a footing, in the footing's axes
  *   check = { id, clause, demand, capacity, unit, ratio, status: 'ok' | 'fail' | 'note', vars, at? }
@@ -25,24 +26,31 @@
  * capacity (qa is yours), the footing as a flexible plate on springs (a mat of many columns), seismic detailing (ACI 318-19 chapter 18).
  * Clauses are cited from ACI 318-19 chapters 13 (foundations), 22 (sectional strength), 25 (development), 24.4.3 and 7.6.1 (minimum steel).
  */
-import { BARS, hookLeg } from './rebar.js';
+import { BARS, hookLeg, layout } from './rebar.js';
 import { requiredAs, beamShear } from './frame/rc-aci318.js';
 import { FORMAT as FRAME_FORMAT, VERSION as FRAME_VERSION, cleanFrame } from './frame/frame-model.js';
 import { solveFrame } from './frame/frame-solve.js';
+import { develop, hookDevelop } from './rc/anchorage.js';
 import { slabPlates } from './frame/plate-mesh.js';
 import { plateNodeResults } from './frame/plate-solve.js';
 
+/** ACI 318-19 7.6.1.1 and 24.4.3.2: the least steel of a slab or footing, the same for every fy. */
+const RHO_MIN = 0.0018;
+
 export const SOIL_DEFAULTS = Object.freeze({ qa: 0, mu: 0, fill: 0, gammaSoil: 18, gammaConc: 24, fsSlide: 1.5, fsOt: 1.5, fy: 420, lambda: 1, Es: 0, nu: 0.3, slim: 25, ks: 0 });   // qa 0 and mu 0 = not entered: those two checks are skipped, and said
-const PHI_FLEX = 0.9, PHI_SHEAR = 0.75;
+const PHI_FLEX = 0.9, PHI_SHEAR = 0.75, PHI_PLAIN = 0.60;
 const r1 = (v) => Math.round(v * 10) / 10, r2 = (v) => Math.round(v * 100) / 100;
 
-/** The concrete's f'c in MPa from the footing's text: "4000 psi", "28 MPa", "C30/37" (f'ck of the cylinder). */
+/**
+ * The concrete's f'c in MPa from the footing's text: "4000 psi", "4,000 psi", "28 MPa", "28,5 MPa", "C30/37" (the cylinder's), "280 kg/cm2"
+ * (kgf: 0.0980665 MPa). In psi a comma parts thousands, in MPa and kg/cm2 it is a decimal. null when the text gives none: it is not made up.
+ */
 export function fcOf(text) {
-  const s = String(text || '');
-  let m = s.match(/(\d+(?:\.\d+)?)\s*psi/i); if (m) return Number(m[1]) * 0.00689476;
-  m = s.match(/C(\d+)\s*\/\s*\d+/i); if (m) return Number(m[1]);
-  m = s.match(/(\d+(?:\.\d+)?)\s*MPa/i); if (m) return Number(m[1]);
-  return 28;
+  const s = String(text || ''), num = (a, b) => Number(a + '.' + (b || 0)) || null;
+  let m = s.match(/(?<!\d|\d[.,])(?:(\d{1,3}(?:[., ]\d{3})+)|(\d+))(?:[.,](\d+))?\s*psi/i); if (m) return num((m[1] || m[2]).replace(/\D/g, ''), m[3]) * 0.00689476 || null;
+  m = s.match(/C\s*(\d+)\s*\/\s*\d+/i); if (m) return num(m[1]);
+  m = s.match(/(?<!\d|\d[.,])(\d+)(?:[.,](\d+))?\s*MPa/i); if (m) return num(m[1], m[2]);
+  m = s.match(/(?<!\d|\d[.,])(\d+)(?:[.,](\d+))?\s*kgf?\s*\/\s*cm\s*(?:\^?2|²)/i); return m ? num(m[1], m[2]) * 0.0980665 || null : null;
 }
 
 /** A support reaction of the Analysis (N, N·mm, global axes, the force the support puts on the structure) as the load on the footing under it. */
@@ -52,6 +60,17 @@ export function toFootingAxes(R, rotationDeg = 0) {
   const loc = (u, v) => [c * u + s * v, -s * u + c * v];
   const [Vx, Vy] = loc(F[0], F[1]), [Mx, My] = loc(M[0], M[1]);
   return { P: -F[2] / 1000, Vx: Vx / 1000, Vy: Vy / 1000, Mx: Mx / 1e6, My: My / 1e6 };
+}
+
+/** The column's size along the footing's L and B, mm: size = [width, depth] of its profile, way = where its depth points on plan. At an odd
+ *  angle, the largest square of the footing's directions inside it: never more column than there is. */
+export function columnOnFooting([w, d], way, rotationDeg = 0) {
+  const a = rotationDeg * Math.PI / 180, l = Math.hypot(way[0], way[1]) || 1;
+  const c = Math.abs(way[0] * Math.cos(a) + way[1] * Math.sin(a)) / l, s = Math.abs(way[1] * Math.cos(a) - way[0] * Math.sin(a)) / l;
+  if (s < 0.02) return [d, w];
+  if (c < 0.02) return [w, d];
+  const q = Math.floor(Math.min(w, d) / (c + s));
+  return [q, q];
 }
 
 // ---- the pressure under a rigid rectangle ----
@@ -120,7 +139,7 @@ function strip(field, axis, cut, n = 200) {
   const len = axis === 'x' ? Lm : Bm, wid = axis === 'x' ? Bm : Lm;
   const t0 = Math.max(cut, -len / 2), t1 = len / 2;
   if (t1 <= t0) return { V: 0, M: 0 };
-  const ds = (t1 - t0) / n, m = 80, dw = wid / m;
+  const ds = (t1 - t0) / n, m = field.partial ? 80 : 1, dw = wid / m;   // with all of the base in contact the middle of a row is its mean
   let V = 0, M = 0;
   for (let i = 0; i < n; i++) {
     const t = t0 + (i + 0.5) * ds;
@@ -140,14 +159,25 @@ const mk = (id, clause, demand, capacity, unit, vars = {}, extra = {}) => {
 };
 const note = (id, clause, vars = {}) => ({ id, clause, status: 'note', unit: '', demand: 0, capacity: 0, ratio: 0, vars });
 
-/** Straight development length of a bar in tension, ACI 318-19 Table 25.4.2.3 with ψt = ψe = 1 (bottom bars, uncoated), mm. `easy` = spacing and cover at least db. */
-export function developmentLength(bar, fy, fc, lambda = 1, easy = true) {
-  const small = bar.db <= 19.1;   // #6 and smaller
-  const k = easy ? (small ? 2.1 : 1.7) : (small ? 1.4 : 1.1);
-  return Math.max(300, fy / (k * lambda * Math.sqrt(fc)) * bar.db);
+/** Tension on the top face (moments in kN·m/m): the footing has no top bars, so the plain concrete's flexural strength is the capacity (ACI 318-19 14.5.2, Sm = h²/6 per metre). */
+function hogging(id, dir, hog, pos, { H, fc, lam }, vars = {}) {
+  if (!(hog > 0.02 * Math.max(1, pos))) return [];
+  const cap = PHI_PLAIN * 0.42 * lam * Math.sqrt(fc) * (H * H / 6) * 1000 / 1e6;
+  return [mk(id, 'ACI 318-19 14.5.2.1', hog, cap, 'kN·m/m', { dir, Mu: r1(hog), cap: r1(cap), ...vars })];
 }
-/** Hook development, ACI 318-19 25.4.3.1: 0.24·ψe·fy/(λ√f'c)·db, at least 8 db and 150 mm. */
-export function hookDevelopment(bar, fy, fc, lambda = 1) { return Math.max(8 * bar.db, 150, 0.24 * fy / (lambda * Math.sqrt(fc)) * bar.db); }
+/** Factored loads (kN, kN·mm on an L × B base) under the service ones. Less load is no fault when it tilts the footing more (0.9 dead with the wind): the corner pressure tells. */
+function lowLoad(Nu, mxu, myu, P, mx, my, L, B) {
+  const corner = (n, a, b) => n + 6 * Math.abs(a) / L + 6 * Math.abs(b) / B;
+  return Nu < P - 0.05 && corner(Nu, mxu, myu) < corner(P, mx, my) ? [note('strength-low', 'ACI 318-19 13.2.6.1', { Pu: r1(Nu), P: r1(P) })] : [];
+}
+/** With no f'c the checks that go by it are not made: one note says so, and the least steel, which does not go by it, is checked alone. */
+const noStrength = (f) => note('concrete', 'ACI 318-19 19.2.1.1', { conc: f.concrete || '' });
+const leastSteel = (dir, bar, s, H) => { const min = RHO_MIN * 1000 * H, prov = BARS.get(bar).area * 1000 / s; return mk('least-' + dir, 'ACI 318-19 7.6.1.1', min, prov, 'mm²/m', { dir, bar, s, min: Math.round(min), prov: Math.round(prov) }); };
+/** Straight development length of a bottom bar in tension (mm), the concrete elements' own (rc/anchorage.js, ACI 318-19 Table 25.4.2.3): clear spacing and cover in mm. */
+export function developmentLength(bar, fy, fc, lambda = 1, clear = Infinity, cover = Infinity) { return develop(bar, { fy, fc, lambda, clear, cover }).value; }
+/** Hook development (mm): the concrete elements' own (rc/anchorage.js, ACI 318-19 25.4.3.1), not in a column's core. s = the bars' spacing as they are
+ *  set out (it can be under the typed one), side = the side cover of the outermost bar: ψr and ψo by Table 25.4.3.2. Neither given: ψr 1.6, ψo 1.25. */
+export function hookDevelopment(bar, fy, fc, lambda = 1, s = 0, side = 0) { return hookDevelop(bar, { fy, fc, lambda, spacing: s, sideCover: side }).value; }
 
 export function checkFooting(f, loads, soilIn = {}) {
   const soil = { ...SOIL_DEFAULTS, ...soilIn };
@@ -196,10 +226,12 @@ export function checkFooting(f, loads, soilIn = {}) {
   // -- strength: pressure from the factored column loads alone
   const st = loads.map((l) => ({ ...l, s: l.strength || {} }));
   const Nu = st.reduce((s, l) => s + (l.s.P || 0), 0);
-  if (!st.some((l) => l.strength) || !(Nu > 0)) { checks.push(note('strength-loads', 'ACI 318-19 13.2.6.1')); return { checks, pressure: field.ok ? field : null, info, soil }; }
+  if (st.some((l) => l.strength) && Nu < 0) checks.push(note('strength-uplift', 'ACI 318-19 13.2.6.1', { P: r1(-Nu) }));
+  if (!st.some((l) => l.strength) || !(Nu > 0)) { if (!(Nu < 0)) checks.push(note('strength-loads', 'ACI 318-19 13.2.6.1')); return { checks, pressure: field.ok ? field : null, info, soil }; }
   const sumU = (k) => st.reduce((s, l) => s + (l.s[k] || 0), 0);
   const exu = (st.reduce((s, l) => s + (l.s.P || 0) * l.x / 1000, 0) + sumU('My') + h * sumU('Vx')) / Nu * 1000;
   const eyu = (st.reduce((s, l) => s + (l.s.P || 0) * l.y / 1000, 0) - sumU('Mx') + h * sumU('Vy')) / Nu * 1000;
+  checks.push(...lowLoad(Nu, Nu * exu, Nu * eyu, sumP, N * ex, N * ey, L, B));
   const fu = pressureField(Nu, exu, eyu, L, B);
   if (!fu.ok) { checks.push({ id: 'strength-pressure', clause: 'ACI 318-19 13.2.6.1', status: 'fail', unit: '', demand: Infinity, capacity: 0, ratio: Infinity, vars: { reason: fu.reason } }); return { checks, pressure: field.ok ? field : null, info, soil }; }
   // moment per metre and one-way shear from statics on cuts across the full width, in each direction
@@ -222,24 +254,27 @@ export function checkFooting(f, loads, soilIn = {}) {
     const len = (axis === 'x' ? L : B) / 1000, cut = axis === 'x' ? cutX : cutY, inside = axis === 'x' ? insideX : insideY;
     const faces = cols.flatMap((k) => (axis === 'x' ? [k.x - k.cx / 2, k.x + k.cx / 2] : [k.y - k.cy / 2, k.y + k.cy / 2]));
     const at = [...faces, ...Array.from({ length: 41 }, (_, i) => -len / 2 + (i + 0.5) * len / 41)].filter((v) => v > -len / 2 + 1e-6 && v < len / 2 - 1e-6 && !inside(v));
-    let best = { M: 0, at: 0 };
-    for (const v of at) { const r = cut(v); if (Math.abs(r.M) > Math.abs(best.M)) best = { M: r.M, at: v }; }
-    return best;
+    const bot = { M: 0, at: 0 }, top = { M: 0, at: 0 };
+    for (const v of at) { const { M } = cut(v), side = M < 0 ? top : bot; if (Math.abs(M) > side.M) { side.M = Math.abs(M); side.at = v; } }
+    return { bot, top };
   };
   const wide = (axis) => (axis === 'x' ? B : L);
   const layers = { x: { bar: bx, s: f.mat.sX, d: dX, name: f.mat.barX }, y: { bar: by, s: f.mat.sY, d: dY, name: f.mat.barY } };
   const fcr = Math.sqrt(fc);
+  if (!fc) checks.push(noStrength(f));
   for (const axis of ['x', 'y']) {
     const lay = layers[axis], b = wide(axis);
-    // flexure: the largest moment on a cut across this direction's bars; positive M = tension at the bottom
-    const sc = scan(axis);
-    const MuPerM = Math.abs(sc.M) / (b / 1000) * 1e6;   // N·mm per metre of width
+    if (!fc) { checks.push(leastSteel(axis, lay.name, lay.s, H)); continue; }
+    // flexure: the largest moment on a cut across this direction's bars that pulls at the bottom, and the largest that pulls at the top (between columns)
+    const { bot: sc, top } = scan(axis);
+    const MuPerM = sc.M / (b / 1000) * 1e6;   // N·mm per metre of width
     const AsProv = lay.bar.area * 1000 / lay.s;
     const AsReq = MuPerM > 0 ? requiredAs({ b: 1000, d: lay.d, fc, fy, Mu: MuPerM, phi: PHI_FLEX }) : 0;
-    const rhoMin = fy < 420 ? 0.0020 : Math.max(0.0014, 0.0018 * 420 / fy);
+    const rhoMin = RHO_MIN;
     const AsMin = rhoMin * 1000 * H;
-    if (AsReq === null) checks.push({ id: 'flexure-' + axis, clause: 'ACI 318-19 13.3.3, 22.3', status: 'fail', unit: 'mm²/m', demand: Infinity, capacity: AsProv, ratio: Infinity, vars: { dir: axis, Mu: r1(Math.abs(sc.M) / (b / 1000)), d: Math.round(lay.d), reason: 'depth' } });
-    else checks.push(mk('flexure-' + axis, 'ACI 318-19 13.3.3, 22.3', Math.max(AsReq, AsMin), AsProv, 'mm²/m', { dir: axis, bar: lay.name, s: lay.s, req: Math.round(AsReq), min: Math.round(AsMin), prov: Math.round(AsProv), Mu: r1(Math.abs(sc.M) / (b / 1000)), at: r2(sc.at) }));
+    if (AsReq === null) checks.push({ id: 'flexure-' + axis, clause: 'ACI 318-19 13.3.3, 22.3', status: 'fail', unit: 'mm²/m', demand: Infinity, capacity: AsProv, ratio: Infinity, vars: { dir: axis, Mu: r1(sc.M / (b / 1000)), d: Math.round(lay.d), reason: 'depth' } });
+    else checks.push(mk('flexure-' + axis, 'ACI 318-19 13.3.3, 22.3', Math.max(AsReq, AsMin), AsProv, 'mm²/m', { dir: axis, bar: lay.name, s: lay.s, req: Math.round(AsReq), min: Math.round(AsMin), prov: Math.round(AsProv), Mu: r1(sc.M / (b / 1000)), at: r2(sc.at) }));
+    checks.push(...hogging('hogging-' + axis, axis, top.M / (b / 1000), sc.M / (b / 1000), { H, fc, lam }, { at: r2(top.at) }));
     // one-way shear at d from every column face, in this direction
     const cutsV = cols.flatMap((k) => (axis === 'x' ? [k.x - k.cx / 2 - lay.d / 1000, k.x + k.cx / 2 + lay.d / 1000] : [k.y - k.cy / 2 - lay.d / 1000, k.y + k.cy / 2 + lay.d / 1000])).filter((v) => Math.abs(v) < (axis === 'x' ? L : B) / 2000 - 1e-6 && !(axis === 'x' ? insideX(v) : insideY(v)));
     let Vmax = 0;
@@ -251,20 +286,39 @@ export function checkFooting(f, loads, soilIn = {}) {
     // development of the bars past the critical section (the column face)
     const face = Math.max(...cols.map((k) => (axis === 'x' ? Math.abs(k.x) + k.cx / 2 : Math.abs(k.y) + k.cy / 2))) * 1000;
     const avail = (axis === 'x' ? L : B) / 2 - face - c;
-    const ld = developmentLength(lay.bar, fy, fc, lam, lay.s - lay.bar.db >= lay.bar.db && c >= lay.bar.db);
-    const ldh = f.mat.hooks ? hookDevelopment(lay.bar, fy, fc, lam) : Infinity;
+    const at = layout(b - 2 * c - lay.bar.db, lay.s).spacing;
+    const ld = developmentLength(lay.bar, fy, fc, lam, at - lay.bar.db, c);
+    const ldh = f.mat.hooks ? hookDevelopment(lay.bar, fy, fc, lam, at, c) : Infinity;
     const asRatio = AsReq && AsProv > 0 ? Math.min(1, Math.max(AsReq, AsMin) / AsProv) : 1;
     const need = ld;
     if (avail >= need) checks.push(mk('development-' + axis, 'ACI 318-19 25.4.2.3', need, avail, 'mm', { dir: axis, ld: Math.round(need), avail: Math.round(avail), by: 'straight' }));
     else if (f.mat.hooks && avail + 0 >= ldh) checks.push(mk('development-' + axis, 'ACI 318-19 25.4.3.1', ldh, avail, 'mm', { dir: axis, ld: Math.round(ldh), avail: Math.round(avail), by: 'hook' }));
-    else checks.push(mk('development-' + axis, 'ACI 318-19 25.4.2.3', need, avail, 'mm', { dir: axis, ld: Math.round(need), avail: Math.round(avail), by: f.mat.hooks ? 'hook-too' : 'straight', asRatio: r2(asRatio) }));
+    else checks.push(mk('development-' + axis, 'ACI 318-19 25.4.2.3', need, avail, 'mm', { dir: axis, ld: Math.round(need), avail: Math.round(avail), by: f.mat.hooks ? 'hook-too' : 'straight', asRatio: r2(asRatio), ...(f.mat.hooks ? { ldh: Math.round(ldh) } : {}) }));
   }
   // minimum depth above the bottom bars
   const above = H - c - bx.db - by.db;
   checks.push(mk('depth', 'ACI 318-19 13.3.1.2', 150, above, 'mm', { above: Math.round(above) }));
   // punching shear at d/2 of every column; at an edge or a corner the perimeter is cut off by the footing's edge (ACI 318-19 22.6.4.1)
-  for (const [i, k] of cols.entries()) checks.push(...punching(k, i + 1, { fu, L, B, dAvg, fcr, lam }));
+  if (fc) for (const [i, k] of cols.entries()) checks.push(...punching(k, i + 1, { fu, L, B, dAvg, fcr, lam }));
   return { checks, pressure: field.ok ? field : null, strength: fu, info, soil };
+}
+const SERVICE_IDS = ['bearing', 'settlement', 'sliding', 'overturning'];
+/**
+ * Of several sets for one footing (each its list of column loads with `kind` = 'service' | 'strength' filled in), the one the checks go worst with:
+ * { i, uplift }, uplift = the strength sets that pull the footing up, the hardest first: they have no strength checks. With no allowable pressure
+ * the highest pressure ranks. A concrete with no f'c is ranked as 28 MPa.
+ */
+export function worstSet(f, sets, soil = {}, kind = 'strength') {
+  const all = [...sets.keys()], P = (i) => sets[i].reduce((a, l) => a + (l[kind]?.P || 0), 0);
+  const uplift = kind === 'strength' ? all.filter((i) => P(i) < 0).sort((a, b) => P(a) - P(b)) : [], pick = all.filter((i) => !uplift.includes(i));
+  if (!pick.length) return { i: uplift[0] ?? -1, uplift };
+  const g = fcOf(f.concrete) ? f : { ...f, concrete: '28 MPa' };
+  const score = (i) => {
+    const { checks } = checkFooting(g, sets[i], soil), own = checks.filter((c) => c.status !== 'note' && SERVICE_IDS.includes(c.id) === (kind === 'service')).map((c) => c.ratio).sort((a, b) => b - a);
+    return kind === 'service' && !(soil.qa > 0) ? [own[0] > 1 ? own[0] : 0, checks.find((c) => c.id === 'bearing')?.vars.q ?? 0, ...own] : own;
+  };
+  const worse = (a, b) => { for (const [k, v] of a.entries()) if (Math.abs(v - (b[k] ?? 0)) > 1e-9) return v > (b[k] ?? 0); return false; };
+  return { i: pick.map((i) => ({ i, s: score(i) })).reduce((a, b) => (worse(b.s, a.s) ? b : a)).i, uplift };
 }
 /**
  * A strip footing under one wall load, per meter of wall (the load's service and strength sets are kN/m, kN·m/m; y = where the wall's middle stands
@@ -309,8 +363,14 @@ export function checkWallFooting(f, load, soilIn = {}) {
   const su = load.strength || {}, Nu = su.P || 0;
   if (!load.strength || !(Nu > 0)) { checks.push(note('strength-loads', 'ACI 318-19 13.2.6.1')); return { checks, pressure: field.ok ? field : null, info, soil }; }
   const eyu = (Nu * yw / 1000 - (su.Mx || 0) + h * (su.Vy || 0)) / Nu * 1000;
+  checks.push(...lowLoad(Nu, 0, Nu * eyu, sv.P || 0, 0, N * ey, 1000, B));
   const fu = pressureField(Nu, 0, eyu, 1000, B);
   if (!fu.ok) { checks.push({ id: 'strength-pressure', clause: 'ACI 318-19 13.2.6.1', status: 'fail', unit: '', demand: Infinity, capacity: 0, ratio: Infinity, vars: { reason: fu.reason } }); return { checks, pressure: field.ok ? field : null, info, soil }; }
+  const AsMin = RHO_MIN * 1000 * H, AsAlong = bx.area * 1000 / f.mat.sX, above = H - c - bx.db - by.db;
+  // the bars along the wall: least shrinkage and temperature steel
+  const along = mk('steel-along', 'ACI 318-19 24.4.3, 7.6.1', AsMin, AsAlong, 'mm²/m', { bar: f.mat.barX, s: f.mat.sX, min: Math.round(AsMin), prov: Math.round(AsAlong) });
+  const rest = [mk('depth', 'ACI 318-19 13.3.1.2', 150, above, 'mm', { above: Math.round(above) }), note('punching', 'ACI 318-19 22.6', { n: 1, why: 'wall' })];
+  if (!fc) return { checks: [...checks, noStrength(f), leastSteel('y', f.mat.barY, f.mat.sY, H), along, ...rest], pressure: field.ok ? field : null, strength: fu, info, soil };
   const s = (load.wall === 'masonry' ? t / 4 : t / 2);   // the moment section, mm from the wall's middle
   const n = 400;
   // load beyond a cut, per meter of wall: side +1 = the +y edge, −1 = the −y edge; v, m from the cut outward
@@ -326,8 +386,6 @@ export function checkWallFooting(f, load, soilIn = {}) {
   const Mu = gov.M, MuPerM = Mu * 1e6;
   const AsProv = by.area * 1000 / f.mat.sY;
   const AsReq = MuPerM > 0 ? requiredAs({ b: 1000, d: dY, fc, fy, Mu: MuPerM, phi: PHI_FLEX }) : 0;
-  const rhoMin = fy < 420 ? 0.0020 : Math.max(0.0014, 0.0018 * 420 / fy);
-  const AsMin = rhoMin * 1000 * H;
   const FX = 'ACI 318-19 13.3.3, 22.3, Table 13.2.7.1';
   if (AsReq === null) checks.push({ id: 'flexure-y', clause: FX, status: 'fail', unit: 'mm²/m', demand: Infinity, capacity: AsProv, ratio: Infinity, vars: { dir: 'y', Mu: r1(Mu).toFixed(1), d: Math.round(dY), reason: 'depth', wall: load.wall } });
   else checks.push(mk('flexure-y', FX, Math.max(AsReq, AsMin), AsProv, 'mm²/m', { dir: 'y', bar: f.mat.barY, s: f.mat.sY, req: Math.round(AsReq), min: Math.round(AsMin), prov: Math.round(AsProv), Mu: r1(Mu).toFixed(1), at: r2(gov.side * s / 1000 + yw / 1000), wall: load.wall }));
@@ -335,20 +393,17 @@ export function checkWallFooting(f, load, soilIn = {}) {
   const Vu = Math.max(0, ...sides.map((x) => x.V2));
   const bs = beamShear({ bw: 1000, d: dY, h: H, fc, fyt: 420, Av: 0, s: 0, Vu: Vu * 1000, As: AsProv, lambda: lam });
   checks.push(mk('shear-y', 'ACI 318-19 13.2.6.2, 13.2.7.2, 22.5.5.1', Vu, PHI_SHEAR * bs.Vc / 1000, 'kN/m', { dir: 'y', Vu: r1(Vu), phiVc: r1(PHI_SHEAR * bs.Vc / 1000), d: Math.round(dY), wall: load.wall }));
-  // the bars along the wall: least shrinkage and temperature steel
-  const AsAlong = bx.area * 1000 / f.mat.sX;
-  checks.push(mk('steel-along', 'ACI 318-19 24.4.3, 7.6.1', AsMin, AsAlong, 'mm²/m', { bar: f.mat.barX, s: f.mat.sX, min: Math.round(AsMin), prov: Math.round(AsAlong) }));
+  checks.push(along);
   // development of the cross bars past the moment section, on the shorter overhang
   const avail = Math.min(...sides.map((x) => x.over)) - c;
-  const ld = developmentLength(by, fy, fc, lam, f.mat.sY - by.db >= by.db && c >= by.db);
-  const ldh = f.mat.hooks ? hookDevelopment(by, fy, fc, lam) : Infinity;
+  const at = layout(L - 2 * c - by.db, f.mat.sY).spacing;
+  const ld = developmentLength(by, fy, fc, lam, at - by.db, c);
+  const ldh = f.mat.hooks ? hookDevelopment(by, fy, fc, lam, at, c) : Infinity;
   const asRatio = AsReq && AsProv > 0 ? Math.min(1, Math.max(AsReq, AsMin) / AsProv) : 1;
   if (avail >= ld) checks.push(mk('development-y', 'ACI 318-19 25.4.2.3', ld, avail, 'mm', { dir: 'y', ld: Math.round(ld), avail: Math.round(avail), by: 'straight' }));
   else if (f.mat.hooks && avail >= ldh) checks.push(mk('development-y', 'ACI 318-19 25.4.3.1', ldh, avail, 'mm', { dir: 'y', ld: Math.round(ldh), avail: Math.round(avail), by: 'hook' }));
-  else checks.push(mk('development-y', 'ACI 318-19 25.4.2.3', ld, avail, 'mm', { dir: 'y', ld: Math.round(ld), avail: Math.round(avail), by: f.mat.hooks ? 'hook-too' : 'straight', asRatio: r2(asRatio) }));
-  const above = H - c - bx.db - by.db;
-  checks.push(mk('depth', 'ACI 318-19 13.3.1.2', 150, above, 'mm', { above: Math.round(above) }));
-  checks.push(note('punching', 'ACI 318-19 22.6', { n: 1, why: 'wall' }));
+  else checks.push(mk('development-y', 'ACI 318-19 25.4.2.3', ld, avail, 'mm', { dir: 'y', ld: Math.round(ld), avail: Math.round(avail), by: f.mat.hooks ? 'hook-too' : 'straight', asRatio: r2(asRatio), ...(f.mat.hooks ? { ldh: Math.round(ldh) } : {}) }));
+  checks.push(...rest);
   return { checks, pressure: field.ok ? field : null, strength: fu, info, soil };
 }
 // ---- punching at the critical section, interior, edge or corner ----
@@ -432,8 +487,10 @@ export function settlement(L, B, q, Es, nu = 0.3) {
  * frame library's plate elements (lib/frame/plate-mesh.js, MITC4 Mindlin plates), the soil is a Winkler bed of subgrade modulus soil.ks (kN/m³) lumped
  * on the nodes by their tributary area, and every column load is spread over the nodes of its own footprint (the load, then a linear share for the
  * moments) so that no node carries a point singularity. Two sets run: the service loads (settlement, contact pressure) and the strength loads (the
- * bending moment and shear per metre, then the same punching as above on the springs' pressure). The mat's own weight and the soil above are left
- * out (they cancel in the net pressure), as in checkFooting.
+ * bending moment and shear per metre, then the same punching as above on the springs' pressure). The mat's own weight and the soil above
+ * bend nothing (they cancel in the net pressure), but the soil carries them: they are in the contact pressure held against qa, as in checkFooting.
+ * A horizontal force on the mat's top adds its moment over the depth. The soil pushes and never pulls: a node that would rise further than those
+ * weights press it down is let go (its weight then hangs on the mat) and the frame solved again until the contact settles; the share lifted is told.
  *
  *   flexibleMat(f, loads, soil, { size }) → { ok, checks, nodes, grid, settleMax, qMax, MxPos, MxNeg, MyPos, MyNeg, … } | { ok: false, reason }
  */
@@ -441,6 +498,7 @@ export function flexibleMat(f, loads, soilIn = {}, opts = {}) {
   const soil = { ...SOIL_DEFAULTS, ...soilIn };
   if (!(soil.ks > 0)) return { ok: false, reason: 'ks', checks: [note('mat-ks', 'plate on springs')] };
   const L = f.L, B = f.B, H = f.H, fc = fcOf(f.concrete);
+  if (!fc) return { ok: false, reason: 'fc', checks: [note('mat-fc', 'plate on springs', { conc: f.concrete || '' })] };   // how the mat bends goes by it
   const withLoads = loads.filter((l) => l.service || l.strength);
   if (!withLoads.length) return { ok: false, reason: 'loads', checks: [note('loads', 'fnd')] };
   // the mesh must resolve the column footprints (the peak moment under a column keeps rising until a column is three or more elements wide), within ~8000 nodes
@@ -462,15 +520,17 @@ export function flexibleMat(f, loads, soilIn = {}, opts = {}) {
   }
   const ks = soil.ks * 1e-6;   // kN/m³ → N/mm³
   json.supports = json.nodes.map((n) => ({ node: n.id, fix: [true, true, false, false, false, true], k: [0, 0, ks * trib.get(n.id), 0, 0, 0] }));
+  const w0 = soil.gammaConc * H / 1000 + soil.gammaSoil * soil.fill / 1000;   // kPa: the mat and the fill
   // a column's load on the nodes inside its footprint: P/n plus the moment shares, as a pile group would take them
   const spread = (l, set) => {
     const hw = (l.cx || 300) / 2 + 1, hh = (l.cy || 300) / 2 + 1;
     let at = json.nodes.filter((n) => Math.abs(n.x - l.x) <= hw && Math.abs(n.y - l.y) <= hh);
     if (!at.length) { let best = null; for (const n of json.nodes) { const d = Math.hypot(n.x - l.x, n.y - l.y); if (!best || d < best.d) best = { n, d }; } at = [best.n]; }
     const sx2 = at.reduce((a, n) => a + ((n.x - l.x) / 1000) ** 2, 0), sy2 = at.reduce((a, n) => a + ((n.y - l.y) / 1000) ** 2, 0);
+    const Mx = (set.Mx || 0) - H / 1000 * (set.Vy || 0), My = (set.My || 0) + H / 1000 * (set.Vx || 0);   // at the base, as checkFooting takes them
     return at.map((n) => {
       const dx = (n.x - l.x) / 1000, dy = (n.y - l.y) / 1000;
-      const R = (set.P || 0) / at.length + (sx2 > 1e-12 ? (set.My || 0) * dx / sx2 : 0) - (sy2 > 1e-12 ? (set.Mx || 0) * dy / sy2 : 0);   // kN, down; My loads the +x side more, Mx the −y side
+      const R = (set.P || 0) / at.length + (sx2 > 1e-12 ? My * dx / sx2 : 0) - (sy2 > 1e-12 ? Mx * dy / sy2 : 0);   // kN, down; My loads the +x side more, Mx the −y side
       return { type: 'node', node: n.id, F: [0, 0, -R * 1000, 0, 0, 0] };
     });
   };
@@ -483,19 +543,47 @@ export function flexibleMat(f, loads, soilIn = {}, opts = {}) {
   if (!sol.ok) return { ok: false, reason: 'solve', error: sol.error, checks: [{ id: 'mat-solve', clause: 'plate on springs', status: 'fail', unit: '', demand: Infinity, capacity: 0, ratio: Infinity, vars: { reason: String(sol.error?.code || sol.error || '') } }] };
   const idx = new Map(model.nodes.map((n, k) => [n.id, k]));
   const checks = [], out = { ok: true, checks, size, nodes: json.nodes.length, plates: json.plates.length, warnings };
-  const R = { service: sol.results['case:service'], strength: sol.results['case:strength'] };
+  const R = { service: sol.results['case:service'], strength: sol.results['case:strength'] }, prep = { service: sol.prep, strength: sol.prep };
+  const down = (Rs, id) => -Rs.u[6 * idx.get(id) + 2], w0mm = w0 / soil.ks * 1000;   // mm the weights press the springs by
+  // a big mat takes seconds a solve: where it lifts is found on a coarse mesh first, and the fine one then only settles its edge, to 1 % of the base
+  const big = json.nodes.length > 2500 && !opts.size, area = (ids) => ids.reduce((a, id) => a + trib.get(id), 0) / (L * B);
+  let lifted = 0, coarse = null;
+  out.lift = {};
+  for (const kind of ['service', 'strength']) {
+    let off = new Set();
+    for (let pass = 0; R[kind]; pass++) {
+      const next = new Set(json.nodes.filter((n) => down(R[kind], n.id) < -w0mm - 1e-9).map((n) => n.id));
+      const turned = [...next].filter((id) => !off.has(id)).concat([...off].filter((id) => !next.has(id)));
+      if (!turned.length || (big && pass && area(turned) < 0.01)) break;
+      off = next;
+      if (big && !pass) {
+        coarse ||= flexibleMat(f, loads, soilIn, { size: Math.sqrt(L * B / 900) });
+        if (!coarse.ok) return coarse;
+        off = new Set(json.nodes.filter((n) => coarse.lift[kind](n)).map((n) => n.id));
+      }
+      const again = pass < (big ? 5 : 40) && off.size < json.nodes.length && solveFrame(cleanFrame({ ...json,
+        supports: json.supports.map((s) => (off.has(s.node) ? { ...s, k: [0, 0, 0, 0, 0, 0] } : s)),
+        cases: json.cases.filter((c) => c.id === kind).map((c) => ({ ...c, loads: [...c.loads, ...[...off].map((id) => ({ type: 'node', node: id, F: [0, 0, -w0 * trib.get(id) / 1000, 0, 0, 0] }))] })) }).model);
+      if (!again || !again.ok) return { ok: false, reason: 'lift', checks: [{ id: 'mat-lift', clause: 'plate on springs', status: 'fail', unit: '', demand: Infinity, capacity: 0, ratio: Infinity, vars: {} }] };
+      R[kind] = again.results['case:' + kind]; prep[kind] = again.prep;
+    }
+    lifted = Math.max(lifted, area([...off]));
+    out.lift[kind] = (p) => off.size > 0 && off.has(json.nodes.reduce((a, n) => (Math.hypot(n.x - p.x, n.y - p.y) < Math.hypot(a.x - p.x, a.y - p.y) ? n : a)).id);
+  }
+  if (lifted > 0) checks.push(note('mat-liftoff', 'plate on springs', { pct: Math.max(1, Math.round(100 * lifted)) }));
+  out.lifted = lifted;
   if (R.service) {
-    let w = 0, q = 0, wMin = Infinity;
-    const a = new Map();
-    for (const n of json.nodes) { const k = idx.get(n.id), uz = -R.service.u[6 * k + 2]; w = Math.max(w, uz); wMin = Math.min(wMin, uz); q = Math.max(q, soil.ks * uz / 1000); a.set(n.id, uz); }
+    let w = 0, wMin = Infinity, sum = 0;
+    for (const n of json.nodes) { const uz = down(R.service, n.id); w = Math.max(w, uz); wMin = Math.min(wMin, uz); sum += Math.max(uz, -w0mm) * trib.get(n.id); }
+    const q = soil.ks * w / 1000 + w0;   // kPa on the soil, the weights with it
     out.settleMax = w; out.settleMin = wMin; out.qMax = q;
-    out.reaction = json.nodes.reduce((t, n) => t + ks * trib.get(n.id) * a.get(n.id), 0) / 1000;   // kN: the springs' total, equal to the service loads
+    out.reaction = ks * sum / 1000;   // kN: the soil's total less the weights, equal to the service loads
     if (soil.qa > 0) checks.push(mk('mat-bearing', 'plate on springs; ACI 318-19 13.2.6.1', q, soil.qa, 'kPa', { q: r1(q), qa: soil.qa, w: r2(w), diff: r2(w - wMin) }));
     else checks.push(note('mat-bearing', 'plate on springs; ACI 318-19 13.2.6.1', { q: r1(q), w: r2(w), diff: r2(w - wMin) }));
     checks.push(note('mat-settlement', 'plate on springs', { max: r2(w), min: r2(wMin), diff: r2(w - wMin) }));
   }
   if (R.strength) {
-    const nr = plateNodeResults(sol.prep, R.strength);
+    const nr = plateNodeResults(prep.strength, R.strength);
     let mxP = 0, mxN = 0, myP = 0, myN = 0, qv = 0;
     const dd = (H - f.mat.cover - BARS.get(f.mat.barX).db) ;
     const nearColumn = (n) => withLoads.some((l) => Math.abs(n.x - l.x) < (l.cx || 300) / 2 + dd && Math.abs(n.y - l.y) < (l.cy || 300) / 2 + dd);
@@ -509,7 +597,7 @@ export function flexibleMat(f, loads, soilIn = {}, opts = {}) {
     const M = { xP: mxP / 1000, xN: mxN / 1000, yP: myP / 1000, yN: myN / 1000, V: qv };
     Object.assign(out, { MxPos: M.xP, MxNeg: M.xN, MyPos: M.yP, MyNeg: M.yN, Vmax: M.V });
     const c = f.mat.cover, bx = BARS.get(f.mat.barX), by = BARS.get(f.mat.barY), fy = soil.fy;
-    const rhoMin = fy < 420 ? 0.0020 : Math.max(0.0014, 0.0018 * 420 / fy), AsMin = rhoMin * 1000 * H;
+    const rhoMin = RHO_MIN, AsMin = rhoMin * 1000 * H;
     const layers = { x: { bar: bx, s: f.mat.sX, d: H - c - bx.db / 2, pos: M.xP, neg: M.xN, name: f.mat.barX }, y: { bar: by, s: f.mat.sY, d: H - c - bx.db - by.db / 2, pos: M.yP, neg: M.yN, name: f.mat.barY } };
     // Mx is the moment that bends along x (its tension runs along x bars: the bottom bars barX); a positive value is tension on the plate's −z (bottom) face
     for (const axis of ['x', 'y']) {
@@ -518,18 +606,15 @@ export function flexibleMat(f, loads, soilIn = {}, opts = {}) {
       const req = Mu > 0 ? requiredAs({ b: 1000, d: lay.d, fc, fy, Mu, phi: PHI_FLEX }) : 0;
       if (req === null) checks.push({ id: 'mat-flexure-' + axis, clause: 'ACI 318-19 13.3.3, 22.3', status: 'fail', unit: 'mm²/m', demand: Infinity, capacity: AsProv, ratio: Infinity, vars: { dir: axis, Mu: r1(lay.pos) } });
       else checks.push(mk('mat-flexure-' + axis, 'ACI 318-19 13.3.3, 22.3', Math.max(req, AsMin), AsProv, 'mm²/m', { dir: axis, bar: lay.name, s: lay.s, req: Math.round(req), min: Math.round(AsMin), prov: Math.round(AsProv), Mu: r1(lay.pos) }));
-      // hogging (tension on the top face): the footing has no top bars, so the plain concrete's flexural strength is the capacity (ACI 318-19 14.5.2, Sm = h²/6 per metre)
-      const hog = -lay.neg;
-      if (hog > 0.02 * Math.max(1, lay.pos)) {
-        const cap = PHI_PLAIN * 0.42 * lam0(soil) * Math.sqrt(fc) * (H * H / 6) * 1000 / 1e6;   // kN·m/m
-        checks.push(mk('mat-hogging-' + axis, 'ACI 318-19 14.5.2.1', hog, cap, 'kN·m/m', { dir: axis, Mu: r1(hog), cap: r1(cap) }));
-      }
+      checks.push(...hogging('mat-hogging-' + axis, axis, -lay.neg, lay.pos, { H, fc, lam: lam0(soil) }));
     }
-    // one-way shear at the plate's largest transverse force against the concrete's strength at d
-    const dAvg = (layers.x.d + layers.y.d) / 2, vcap = PHI_SHEAR * 0.17 * lam0(soil) * Math.sqrt(fc) * dAvg;   // N/mm
-    checks.push(mk('mat-shear', 'ACI 318-19 22.5.5.1', M.V, vcap, 'kN/m', { Vu: r1(M.V), phiVc: r1(vcap), d: Math.round(dAvg) }));
+    // one-way shear at the plate's largest transverse force against the concrete's strength on a strip 1 m wide without stirrups, as checkFooting has it.
+    // That force can run either way, so it is held against the weaker of the two directions (each with its own bars and depth)
+    const dAvg = (layers.x.d + layers.y.d) / 2;
+    const [weak] = Object.values(layers).map((lay) => ({ d: lay.d, phiVc: PHI_SHEAR * beamShear({ bw: 1000, d: lay.d, h: H, fc, fyt: 420, Av: 0, s: 0, Vu: M.V * 1000, As: lay.bar.area * 1000 / lay.s, lambda: lam0(soil) }).Vc / 1000 })).sort((a, b) => a.phiVc - b.phiVc);
+    checks.push(mk('mat-shear', 'ACI 318-19 22.5.5.1', M.V, weak.phiVc, 'kN/m', { Vu: r1(M.V), phiVc: r1(weak.phiVc), d: Math.round(weak.d) }));
     // punching: the strength pressure is the springs' own, so the column load less the reaction inside its critical section
-    const q = (x, y) => interp(R.strength, model, idx, json, x * 1000, y * 1000, soil.ks);
+    const q = (x, y) => interp(R.strength, idx, json, x * 1000, y * 1000, soil.ks, w0mm);
     const fu = { q };
     const fcr = Math.sqrt(fc);
     for (const [i, l] of withLoads.filter((l) => l.strength).entries()) {
@@ -539,17 +624,16 @@ export function flexibleMat(f, loads, soilIn = {}, opts = {}) {
   }
   return out;
 }
-const PHI_PLAIN = 0.60;
 const lam0 = (soil) => soil.lambda;
 
 /** The springs' pressure (kPa) at a point (mm): the bilinear field of the node settlements times ks. */
-function interp(Rs, model, idx, json, x, y, ks) {
+function interp(Rs, idx, json, x, y, ks, w0mm) {
   // nodes lie on a grid-ish mesh: find the plate containing the point and interpolate by its bilinear shape in plate coordinates (a quad here is near rectangular)
   const byId = json._byId || (json._byId = new Map(json.nodes.map((n) => [n.id, n])));
   const hit = json._plates || (json._plates = json.plates.map((p) => { const q = p.nodes.map((i) => byId.get(i)); return { p, q, x0: Math.min(...q.map((n) => n.x)), x1: Math.max(...q.map((n) => n.x)), y0: Math.min(...q.map((n) => n.y)), y1: Math.max(...q.map((n) => n.y)) }; }));
   const e = hit.find((h) => x >= h.x0 - 1e-6 && x <= h.x1 + 1e-6 && y >= h.y0 - 1e-6 && y <= h.y1 + 1e-6);
   if (!e) return 0;
-  const u = (n) => -Rs.u[6 * idx.get(n.id) + 2];
+  const u = (n) => Math.max(-w0mm, -Rs.u[6 * idx.get(n.id) + 2]);   // where the mat has lifted, only its weight is left
   const tx = e.x1 > e.x0 ? (x - e.x0) / (e.x1 - e.x0) : 0, ty = e.y1 > e.y0 ? (y - e.y0) / (e.y1 - e.y0) : 0;
   const at = (cx, cy) => e.q.find((n) => Math.abs(n.x - cx) < 1e-6 && Math.abs(n.y - cy) < 1e-6);
   const g = (cx, cy) => { const n = at(cx, cy); return n ? u(n) : 0; };
@@ -559,8 +643,8 @@ function interp(Rs, model, idx, json, x, y, ks) {
 // ---- pile groups ----
 
 /**
- * The elastic method: every pile takes P/n plus the moment shares, R_i = P/n + Mx·y_i/Σy² + My·x_i/Σx² (a rigid cap, equal piles, with x and y from
- * the group's centroid). `cap` = { compression, tension } in kN a pile may carry (yours: from the pile's design, not from here).
+ * The elastic method: every pile takes P/n plus the moment shares, R_i = P/n − Mx·y_i/Σy² + My·x_i/Σx² (a rigid cap, equal piles, with x and y from
+ * the group's centroid): a positive My loads the +x side more and a positive Mx the −y side, as on a footing. `cap` = { compression, tension } in kN a pile may carry (yours: from the pile's design, not from here).
  */
 export function pileGroup(piles, load, cap = {}) {
   const n = piles.length;
@@ -568,7 +652,7 @@ export function pileGroup(piles, load, cap = {}) {
   const xs = piles.map((p) => (p.x - cx) / 1000), ys = piles.map((p) => (p.y - cy) / 1000);
   const sx2 = xs.reduce((s, v) => s + v * v, 0), sy2 = ys.reduce((s, v) => s + v * v, 0);
   const P = load.P || 0, Mx = load.Mx || 0, My = load.My || 0;
-  const reactions = piles.map((p, i) => P / n + (sy2 > 1e-12 ? Mx * ys[i] / sy2 : 0) + (sx2 > 1e-12 ? My * xs[i] / sx2 : 0));
+  const reactions = piles.map((p, i) => P / n - (sy2 > 1e-12 ? Mx * ys[i] / sy2 : 0) + (sx2 > 1e-12 ? My * xs[i] / sx2 : 0));
   const checks = [];
   const top = Math.max(...reactions), bot = Math.min(...reactions);
   if (cap.compression > 0) checks.push(mk('pile-compression', 'pile group, elastic method', top, cap.compression, 'kN', { n, R: r1(top), cap: cap.compression, pile: reactions.indexOf(top) + 1 }));
@@ -586,7 +670,8 @@ export function pileGroup(piles, load, cap = {}) {
 /**
  * A cantilever wall with a level backfill. wall = { H (retained height of soil above the base's top, mm), hb (base thickness), t (stem thickness,
  * constant), toe, heel (mm), embed (soil over the toe, mm, ignored for passive) }. soil = { gamma (kN/m³), phi (degrees), surcharge (kPa), qa,
- * mu (base friction), fsSlide, fsOt, gammaConc }. Active pressure is Rankine, Ka = tan²(45° − φ/2), on the vertical plane through the heel,
+ * mu (base friction), fsSlide, fsOt, gammaConc }. The surcharge may not be there: it pushes, but its weight over the heel does not count as holding
+ * the wall; the base pressure is the worse of with that weight and without. Active pressure is Rankine, Ka = tan²(45° − φ/2), on the vertical plane through the heel,
  * with the soil on the heel and the stem as weight; passive pressure is left out.
  */
 export function retainingWall(wall, soil = {}) {
@@ -603,10 +688,12 @@ export function retainingWall(wall, soil = {}) {
     { name: 'soil', W: s.gamma * heel * H, x: toe + t + heel / 2 },
     { name: 'surcharge', W: s.surcharge * heel, x: toe + t + heel / 2 },
   ];
-  const W = parts.reduce((a, p) => a + p.W, 0), Mr = parts.reduce((a, p) => a + p.W * p.x, 0);
+  const sum = (list) => [list.reduce((a, p) => a + p.W, 0), list.reduce((a, p) => a + p.W * p.x, 0)];
+  const [W, Mr] = sum(parts.filter((p) => p.name !== 'surcharge'));
   const Ho = Pa + Ps, Mo = MoPa + MoPs;
-  const e = Bw / 2 - (Mr - Mo) / W;   // eccentricity of the resultant from the middle of the base
-  const field = pressureField(W, e * 1000, 0, Bw * 1000, 1000);
+  const base = ([w, m]) => { const e = Bw / 2 - (m - Mo) / w; return { e, field: pressureField(w, e * 1000, 0, Bw * 1000, 1000) }; };   // e: the resultant from the middle of the base
+  const bare = base([W, Mr]), full = base(sum(parts));
+  const { e, field } = !full.field.ok || (bare.field.ok && full.field.qmax >= bare.field.qmax) ? full : bare;
   const checks = [];
   checks.push(mk('wall-overturning', 'Rankine; overturning about the toe', s.fsOt * Mo, Mr, 'kN·m/m', { fs: r2(Mr / Mo), need: s.fsOt, Mo: r1(Mo), Mr: r1(Mr) }));
   if (s.mu > 0) checks.push(mk('wall-sliding', 'Rankine; sliding on the base', s.fsSlide * Ho, s.mu * W, 'kN/m', { fs: r2(s.mu * W / Ho), need: s.fsSlide, H: r1(Ho), W: r1(W) }));

@@ -9,7 +9,8 @@
 import { el } from './ui-util.js';
 import { t, has } from './i18n.js';
 import { readNum } from './numtext.js';
-import { SOIL_DEFAULTS, checkFooting, toFootingAxes, flexibleMat, pileGroup, retainingWall } from './foundation.js';
+import { frame } from './geom.js';
+import { SOIL_DEFAULTS, checkFooting, toFootingAxes, columnOnFooting, worstSet, flexibleMat, pileGroup, retainingWall } from './foundation.js';
 
 const SET_KEYS = ['P', 'Vx', 'Vy', 'Mx', 'My'];
 const base = (id) => id.replace(/-[xy]$/, '');
@@ -43,7 +44,7 @@ export function mountFoundation(app) {
   }
   const wallsOf = () => (fnd().walls || []).map((w) => ({ w, r: retainingWall(w, w.soil) }));
   const pilesOf = () => (fnd().piles || []).map((g) => ({ g, r: pileGroup(g.piles, g.load, g.cap) }));
-  const keyOf = (c) => { const k = 'fnd.chk.' + base(c.id); return (c.vars?.wall || c.vars?.why === 'wall') && has(k + '.wall') ? k + '.wall' : c.status === 'note' && has(k + '.note') ? k + '.note' : k; };
+  const keyOf = (c) => { const k = 'fnd.chk.' + base(c.id); return (c.vars?.wall || c.vars?.why === 'wall') && has(k + '.wall') ? k + '.wall' : c.status === 'note' && has(k + '.note') ? k + '.note' : c.vars?.by === 'hook-too' && has(k + '.hook') ? k + '.hook' : k; };
   const textOf = (c) => t(keyOf(c), { ...c.vars, dir: c.vars?.dir ? c.vars.dir.toUpperCase() : '', n: c.vars?.where && c.vars.where !== 'interior' ? c.vars.n + ' (' + t('fnd.where.' + c.vars.where) + ')' : c.vars?.n, status: t('fnd.status.' + c.status) });
   function problems() {
     const out = [];
@@ -52,7 +53,7 @@ export function mountFoundation(app) {
       if (!r) continue;
       const label = app.label(f.id);
       for (const c of r.checks) {
-        if (c.status !== 'fail' && !(c.id === 'liftoff')) continue;
+        if (c.status !== 'fail' && !['liftoff', 'strength-low', 'strength-uplift', 'concrete'].includes(c.id)) continue;
         out.push({ id: 'fnd:' + c.id + ':' + f.id + (c.vars?.n ? ':' + c.vars.n : ''), code: 'fnd.' + base(c.id), severity: c.status === 'fail' ? 'error' : 'warning', msg: { key: keyOf(c), vars: c.vars },
           text: label + ': ' + textOf(c) + ' (' + c.clause + ')', about: [{ kind: 'footing', id: f.id, label }], source: { kind: 'engine', name: 'detailcraft.foundation' }, clause: c.clause,
           ...(Number.isFinite(c.ratio) && c.capacity ? { req: { op: '<=', value: Math.round(c.capacity * 100) / 100, unit: c.unit }, found: { value: Math.round(c.demand * 100) / 100, unit: c.unit } } : {}) });
@@ -78,29 +79,43 @@ export function mountFoundation(app) {
     if (!res?.sol?.results) { app.print(t('fnd.err.noanalysis')); return; }
     const nodes = new Map(res.frame.model.nodes.map((n) => [n.id, n])), idx = new Map(res.frame.model.nodes.map((n, k) => [n.id, k]));
     let got = 0;
-    const next = {};
+    const next = {}, unsized = [], used = [], lifts = [], all = sets(), keys = { service: keysOf('service', serviceKey, all), strength: keysOf('strength', strengthKey, all) };
+    const some = (list) => list.slice(0, 6).join('; ') + (list.length > 6 ? '; …' : '');
     for (const f of model().state.footings) {
       const a = (f.rotation || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
       const list = [];
+      let sized = true;
       for (const sp of res.frame.model.supports) {
         const n = nodes.get(sp.node);
         if (!n) continue;
         const dx = n.x - f.x, dy = n.y - f.y, lx = c * dx + s * dy, ly = -s * dx + c * dy;
         if (Math.abs(lx) > f.L / 2 + 1 || Math.abs(ly) > f.B / 2 + 1 || n.z < f.top - f.H - 1 || n.z > f.top + f.H) continue;
         const k = idx.get(sp.node), at = (key) => { const R = res.sol.results[key]; return R ? toFootingAxes(Array.from(R.reactions.subarray(6 * k, 6 * k + 6)), f.rotation || 0) : null; };
-        const col = model().state.members.find((m) => m.type === 'column' && Math.hypot(m.start[0] - n.x, m.start[1] - n.y) < 2);
-        const w = col ? colSize(col) : [300, 300];
-        list.push({ x: Math.round(lx), y: Math.round(ly), cx: w[0], cy: w[1], ...(at(serviceKey) ? { service: at(serviceKey) } : {}), ...(at(strengthKey) ? { strength: at(strengthKey) } : {}) });
+        const at2 = (q) => Math.hypot(q[0] - n.x, q[1] - n.y) < 2, cols = model().state.members.filter((m) => m.type === 'column' && at2(m.start));
+        const col = cols.find((m) => [m.start, m.end].some((q) => at2(q) && Math.abs(q[2] - n.z) < 2)) || cols[0];   // of the columns one above another, the one that stands here
+        const w = col && app.profileSize?.(col.profile);
+        if (!w) { sized = false; break; }   // punching goes by the column's size: it is not made up
+        const on = columnOnFooting(w, frame(col.start, col.end, col.rotation || 0).v, f.rotation || 0);
+        list.push({ x: Math.round(lx), y: Math.round(ly), cx: on[0], cy: on[1], at });
       }
-      if (list.length) { next[f.id] = list; got += list.length; }
+      if (!sized) unsized.push(app.label(f.id));
+      else if (list.length) {
+        const load = list.map(({ at, ...l }) => l), names = [];
+        for (const kind of ['service', 'strength']) {
+          const from = keys[kind].map((k) => list.map(({ at, ...l }) => ({ ...l, [kind]: at(k.key) })));
+          if (!from.length) continue;
+          const { i, uplift } = from.length > 1 ? worstSet(f, from, soil(), kind) : { i: 0, uplift: [] };
+          from[i].forEach((l, q) => { load[q][kind] = l[kind]; });
+          names.push(keys[kind][i].name);
+          if (uplift.length) lifts.push(app.label(f.id) + ' (' + keys[kind][uplift[0]].name + ')');
+        }
+        next[f.id] = load; got += list.length; used.push(app.label(f.id) + ': ' + names.join(' / '));
+      }
     }
-    if (!got) { app.print(t('fnd.err.nosupports')); return; }
+    const skipped = unsized.length ? t('fnd.err.nosize', { list: unsized.join(', ') }) : '';
+    if (!got) { app.print(skipped || t('fnd.err.nosupports')); return; }
     again(t('fnd.undo.take'), (x) => { x.loads = { ...x.loads, ...next }; });
-    app.print(t('fnd.took', { n: got }));
-  }
-  function colSize(col) {
-    const p = app.profileSize?.(col.profile);
-    return p || [300, 300];
+    app.print(t('fnd.took', { n: got }) + ' ' + t('fnd.took.sets', { list: some(used) }) + (lifts.length ? ' ' + t('fnd.took.uplift', { list: some(lifts) }) : '') + (skipped ? ' ' + skipped : ''));
   }
   // ---- the panel ----
   let fid = 0;
@@ -117,6 +132,8 @@ export function mountFoundation(app) {
     const model_ = res.frame.model;
     return Object.entries(res.sol.results).map(([k, R]) => ({ key: k, name: R.name || k, limit: k.startsWith('combo:') ? model_.combos.find((c) => 'combo:' + c.id === k)?.limit : null }));
   }
+  /** The sets a choice stands for: 'worst' = every combination of its kind, and each footing keeps the one its checks go worst with. */
+  const keysOf = (kind, key, ss) => ss.filter((x) => (key === 'worst' ? x.limit === kind : x.key === key));
   function panel() {
     const out = [el('div', { className: 'dc-rep-head' }, el('h3', {}, t('fnd.title')))];
     out.push(el('p', { className: 'dc-note' }, t('fnd.intro')));
@@ -129,11 +146,12 @@ export function mountFoundation(app) {
     // the Analysis
     const ss = sets();
     if (ss.length) {
-      const pick = (kind, wanted) => { const d = ss.find((x) => x.limit === wanted) || ss[0]; sel[kind] = ss.some((x) => x.key === sel[kind]) ? sel[kind] : d.key; return sel[kind]; };
-      const sv = pick('service', 'service'), stg = pick('strength', 'strength');
-      const mkSel = (kind, v) => { const e = el('select', { className: 'select-cc', dataset: { fndSet: kind } }, ...ss.map((x) => el('option', { value: x.key, selected: x.key === v }, x.name))); e.addEventListener('change', () => { sel[kind] = e.value; }); return e; };
-      out.push(el('div', { className: 'dc-props' }, ...field(t('fnd.set-service'), mkSel('service', sv)), ...field(t('fnd.set-strength'), mkSel('strength', stg)),
-        el('button', { type: 'button', className: 'btn-line btn-sm-dc', dataset: { fndTake: '' }, onclick: () => takeFromAnalysis(sel.service, sel.strength) }, t('fnd.take'))));
+      // the worst of the combinations of a kind; with no strength combination, unfactored loads must not pass for factored ones
+      const listOf = (kind) => [...(ss.some((x) => x.limit === kind) ? [{ key: 'worst', name: t('fnd.set-worst') }] : kind === 'strength' ? [{ key: '', name: t('fnd.set-none') }] : []), ...ss];
+      const pick = (kind) => (listOf(kind).find((x) => x.key === sel[kind]) || listOf(kind)[0]).key;
+      const mkSel = (kind) => { const e = el('select', { className: 'select-cc', dataset: { fndSet: kind } }, ...listOf(kind).map((x) => el('option', { value: x.key, selected: x.key === pick(kind) }, x.name))); e.addEventListener('change', () => { sel[kind] = e.value; }); return e; };
+      out.push(el('div', { className: 'dc-props' }, ...field(t('fnd.set-service'), mkSel('service')), ...field(t('fnd.set-strength'), mkSel('strength')),
+        el('button', { type: 'button', className: 'btn-line btn-sm-dc', dataset: { fndTake: '' }, onclick: () => takeFromAnalysis(pick('service'), pick('strength')) }, t('fnd.take'))));
     } else out.push(el('p', { className: 'dc-note' }, t('fnd.take.none')));
     app.setProblems?.(problems());
     const footings = model().state.footings;
@@ -236,7 +254,7 @@ export function mountFoundation(app) {
     return out;
   }
   function wallSection() {
-    const out = [el('h4', { className: 'dc-fnd-h' }, t('fnd.wall.title')), el('p', { className: 'dc-note' }, t('fnd.wall.intro'))];
+    const out = [el('h4', { className: 'dc-fnd-h' }, t('fnd.wall.title')), el('p', { className: 'dc-note' }, t('fnd.wall.intro')), el('p', { className: 'dc-note' }, t('fnd.wall.surcharge-note'))];
     wallsOf().forEach(({ w, r }, wi) => {
       const upd = (fn) => again(t('fnd.undo.wall'), (x) => { fn(x.walls[wi]); });
       const g = (key, lo, hi) => num(w[key], (v) => upd((q) => { q[key] = v; }), lo, hi), sg = (key, lo, hi) => num(w.soil[key], (v) => upd((q) => { q.soil[key] = v; }), lo, hi);

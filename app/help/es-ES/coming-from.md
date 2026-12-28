@@ -56,7 +56,7 @@ Con giro 0 las alas de un pilar miran en la dirección de la rejilla numerada. L
 
 ### Selección, copia y movimiento
 
-Seleccione varias piezas con {{key:Shift}}+clic o {{key:Mod+A}}, y después cópielas, córtelas, péguelas (en un nudo de rejilla, con un desplazamiento escrito o en el mismo sitio) o duplíquelas, uniones incluidas ([Copiar, pegar y duplicar](topic:copy-paste)). No hay selección por ventana, ni filtro de selección, ni mover, simetría ni matriz, y las propiedades se cambian de una pieza cada vez en el panel {{ui:Propiedades}}.
+Seleccione varias piezas con {{key:Shift}}+clic o {{key:Mod+A}}, y después cópielas, córtelas, péguelas (en un nudo de rejilla, con un desplazamiento escrito o en el mismo sitio) o duplíquelas, uniones incluidas ([Copiar, pegar y duplicar](topic:copy-paste)). {{ui:Seleccionar similares}} toma todas las piezas del mismo tipo y perfil. No hay selección por ventana, ni mover, simetría ni matriz, y las propiedades se cambian de una pieza cada vez en el panel {{ui:Propiedades}}.
 
 ### Las rejillas no arrastran los miembros
 
@@ -74,9 +74,9 @@ Los agujeros aparecen como tapones oscuros. Son agujeros reales en los archivos 
 
 El peso del acero no descuenta agujeros ni entallas, y no incluye el peso de los tornillos.
 
-### Solo milímetros
+### Se muestra en milímetros
 
-Todo se escribe y se muestra en milímetros, incluso para perfiles AISC. Los nombres de perfil conservan su forma publicada (W12x50, HSS6x6x1/4).
+Todo se muestra en milímetros, incluso para perfiles AISC. Puede escribir una longitud en pies y pulgadas, y se convierte a milímetros ([Longitudes en pies y pulgadas](topic:select-and-change#lengths-in-feet-and-inches)). Los nombres de perfil conservan su forma publicada (W12x50, HSS6x6x1/4).
 
 ### No hay planos que gestionar
 

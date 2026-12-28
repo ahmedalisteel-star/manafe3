@@ -56,7 +56,7 @@ Con rotación 0, los patines de una columna miran a lo largo de la dirección de
 
 ### Selección, copia y desplazamiento
 
-Seleccione varias piezas con {{key:Shift}}+clic o {{key:Mod+A}}, luego copie, corte, pegue (sobre una intersección de ejes, con un desfase escrito, o en el mismo lugar) y duplique, incluidas las conexiones ([Copiar, pegar y duplicar](topic:copy-paste)). No hay selección por ventana, ni filtro de selección, ni desplazar, simetría ni matriz, y las propiedades se cambian un miembro a la vez en el panel {{ui:Propiedades}}.
+Seleccione varias piezas con {{key:Shift}}+clic o {{key:Mod+A}}, luego copie, corte, pegue (sobre una intersección de ejes, con un desfase escrito, o en el mismo lugar) y duplique, incluidas las conexiones ([Copiar, pegar y duplicar](topic:copy-paste)). {{ui:Seleccionar similares}} toma todos los miembros del mismo tipo y perfil. No hay selección por ventana, ni desplazar, simetría ni matriz, y las propiedades se cambian un miembro a la vez en el panel {{ui:Propiedades}}.
 
 ### Los ejes no arrastran las piezas
 
@@ -74,9 +74,9 @@ Los agujeros se ven como tapones oscuros. Son agujeros reales en los archivos NC
 
 El peso del acero no descuenta agujeros ni recortes, y no se incluye el peso de los pernos.
 
-### Solo milímetros
+### Se muestra en milímetros
 
-Todo se escribe y se muestra en milímetros, incluso para perfiles AISC. Los nombres de perfil conservan su forma publicada (W12x50, HSS6x6x1/4).
+Todo se muestra en milímetros, incluso para perfiles AISC. Puede escribir una longitud en pies y pulgadas, y se convierte a milímetros ([Longitudes en pies y pulgadas](topic:select-and-change#lengths-in-feet-and-inches)). Los nombres de perfil conservan su forma publicada (W12x50, HSS6x6x1/4).
 
 ### No hay planos que administrar
 

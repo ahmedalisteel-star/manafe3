@@ -26,8 +26,10 @@
  * between two rows gets the capacity of the FARTHER row (never interpolated upwards); inside the first row the first row's capacity
  * holds; beyond the last row the crane cannot lift at all. The radius that counts is the larger of the pick-up and the set radius.
  */
-import { mainOf, membersOf } from './connections.js';
+import { isBeamEnd, mainOf, membersOf } from './connections.js';
 import { dist2 } from './geom-vec.js';   // shared helpers (0.11 PERF.74; tools/perf/util-copies.mjs)
+import { sub, norm } from './geom.js';
+import { rolledPoint, stations } from './curve.js';   // a member rolled to an arc
 
 const TYPE_RANK = { column: 0, stringer: 3, beam: 1, brace: 2, plate: 4 };
 const r1 = (v) => Math.round(v * 10) / 10;
@@ -69,11 +71,19 @@ export function cleanCrane(c, i = 0) {
   };
 }
 
+/** An id no crane in the list has. */
+export function freeCraneId(cranes) { let n = cranes.length + 1; while (cranes.some((c) => c.id === 'c' + n)) n++; return 'c' + n; }
+/** The cranes with ids of their own: a lift names its crane by id, so two with the same one would be taken for one. */
+function ownIds(cranes) {
+  const out = [];
+  for (const c of cranes) out.push(out.some((x) => x.id === c.id) ? { ...c, id: freeCraneId([...cranes, ...out]) } : c);
+  return out;
+}
 export function cleanSetup(s) {
   const num = (v, d, lo, hi) => { const n = Number(v); return Number.isFinite(n) && n >= lo && n <= hi ? n : d; };
   const ld = Array.isArray(s?.laydown) && s.laydown.length >= 2 && s.laydown.slice(0, 2).every(Number.isFinite) ? [Number(s.laydown[0]), Number(s.laydown[1])] : null;
   return {
-    cranes: (Array.isArray(s?.cranes) ? s.cranes : []).slice(0, 8).map(cleanCrane), laydown: ld,
+    cranes: ownIds((Array.isArray(s?.cranes) ? s.cranes : []).slice(0, 8).map(cleanCrane)), laydown: ld,
     laydownGap: num(s?.laydownGap, SETUP_DEFAULTS.laydownGap, 0, 200000), riggingPct: num(s?.riggingPct, SETUP_DEFAULTS.riggingPct, 0, 100),
     headroom: num(s?.headroom, SETUP_DEFAULTS.headroom, 0, 50000), limit: num(s?.limit, SETUP_DEFAULTS.limit, 0.1, 1),
     clearance: num(s?.clearance, SETUP_DEFAULTS.clearance, 0, 50000),
@@ -88,6 +98,23 @@ function boxOf(p) {
   return { a, b, u: f.u, v: f.v, w, d, voff: p.voff || 0, type: p.type };
 }
 
+/** A part's boxes: one, or for a rolled part (curve.js) a row of them along its arc; ends cut at an angle are taken square, as in boxOf. */
+function boxesOf(p) {
+  const box = boxOf(p);
+  if (!p.curve) return [box];
+  const at = (x, u, v) => rolledPoint({ ...p, voff: 0, endCuts: null }, x, u, v), xs = stations(p.curve, 0, p.length);
+  return xs.slice(1).map((x, i) => {
+    const m = (xs[i] + x) / 2, c = at(m, 0, 0);
+    return { ...box, a: at(xs[i], 0, 0), b: at(x, 0, 0), u: norm(sub(at(m, 1, 0), c)), v: norm(sub(at(m, 0, 1), c)) };
+  });
+}
+
+/** The middle of a part's boxes: a rolled part's is off the line between its ends, toward its arc (its boxes are of one length). */
+const middleOf = (boxes) => [0, 1, 2].map((i) => boxes.reduce((t, b) => t + (b.a[i] + b.b[i]) / 2, 0) / boxes.length);
+
+/** The highest point of a part's box: its line can be along the section's middle or bottom, not only its top. */
+const topOf = (b) => Math.max(b.a[2], b.b[2]) + b.v[2] * b.voff + Math.abs(b.u[2]) * b.w / 2 + Math.abs(b.v[2]) * b.d / 2;
+
 /** What the crane lifts: one pick per assembly. */
 export function picks(state, built, marks) {
   const groups = new Map();
@@ -99,15 +126,15 @@ export function picks(state, built, marks) {
   for (const [mainId, parts] of groups) {
     const main = built.byId.get(mainId) || parts[0];
     if (main.noLift) continue;   // FX.1099: temporary works, or a crane modeled as steel: in the drawing and the lists, not a lift
-    const bx = parts.map(boxOf);
+    const each = parts.map(boxesOf), bx = each.flat(), mid = each.map(middleOf);
     const pts = bx.flatMap((b) => [b.a, b.b]);
     const lo = [0, 1, 2].map((i) => Math.min(...pts.map((q) => q[i]))), hi = [0, 1, 2].map((i) => Math.max(...pts.map((q) => q[i])));
     const weight = parts.reduce((t, q) => t + q.weight, 0);
     // the centre of gravity of the assembly: weight-weighted centres of its parts (bolts and welds add to the rigging percentage, not here)
-    const cg = [0, 1, 2].map((i) => parts.reduce((t, q, k) => t + q.weight * (bx[k].a[i] + bx[k].b[i]) / 2, 0) / (weight || 1));
+    const cg = [0, 1, 2].map((i) => parts.reduce((t, q, k) => t + q.weight * mid[k][i], 0) / (weight || 1));
     out.push({
       id: mainId, mark: marks.asmMark?.get(mainId) || marks.partMark?.get(mainId) || mainId, type: main.type, member: main.member || null, stair: main.stair || null,
-      profile: main.profileName, phase: main.phase || 1, parts: parts.map((q) => q.id), weight, cg, lo, hi, boxes: bx,
+      profile: main.profileName, phase: main.phase || 1, parts: parts.map((q) => q.id), weight, cg, lo, hi, top: Math.max(...bx.map(topOf)), boxes: bx,
     });
   }
   return out;
@@ -123,8 +150,9 @@ function supports(state, ps) {
   for (const c of state.connections) {
     const main = memberPick(mainOf(c));
     if (!main) continue;
-    if (c.type === 'endplate' || c.type === 'sheartab') add(main, c.column);
+    if (isBeamEnd(c)) add(main, c.column);
     else if (c.type === 'gusset') add(memberPick(c.brace), c.support);
+    else if (c.type === 'purlin') add(memberPick(c.purlin), c.support);
     else if (c.type === 'splice' || c.type === 'mitre') {
       // the upper one waits for the lower one; level pieces: the second named waits for the first
       const A = state.members.find((m) => m.id === c.a), B = state.members.find((m) => m.id === c.b);
@@ -180,13 +208,13 @@ export function plan(state, built, marks, setupIn) {
       const radius = Math.max(rPick, rSet);
       const cap = capacityAt(c.chart, radius);
       const load = load0 + c.deductKg;
-      const hookNeed = k.hi[2] + setup.headroom + setup.clearance;
+      const hookNeed = k.top + setup.headroom + setup.clearance;
       return { crane: c, rPick, rSet, radius, cap, load, util: cap > 0 ? load / cap : Infinity, hookNeed, hookOk: !c.hookHeight || hookNeed <= c.hookHeight, reach: radius <= c.chart[c.chart.length - 1].radius + 1e-9, ld };
     });
     const ok = checks.filter((x) => x.cap > 0 && x.util <= setup.limit && x.hookOk);
     const pick = ok[0] || [...checks].sort((a, b) => (a.reach === b.reach ? a.util - b.util : a.reach ? -1 : 1))[0];
     const c = pick.crane;
-    const travel = (Math.hypot(pick.ld[0] - setAt[0], pick.ld[1] - setAt[1], 0) + Math.max(0, k.hi[2] - 0)) / 1000;   // a straight lift and carry, metres
+    const travel = (Math.hypot(pick.ld[0] - setAt[0], pick.ld[1] - setAt[1], 0) + Math.max(0, k.top)) / 1000;   // a straight lift and carry, metres
     const minutes = c.hookMin + travel / c.speed + c.setMin + c.releaseMin;
     const ready = Math.max(0, ...[...deps.get(k.id)].map((d) => finish.get(d) ?? 0));
     const start = Math.max(free.get(c.id), ready);
@@ -197,7 +225,7 @@ export function plan(state, built, marks, setupIn) {
     const loose = (k.type === 'beam' || k.type === 'brace') && !state.connections.some((cn) => membersOf(cn).includes(k.member));
     result.picks.push({
       n: result.picks.length + 1, id: k.id, mark: k.mark, type: k.type, profile: k.profile, phase: k.phase, weight: k.weight, load: pick.load, crane: c.id,
-      pickAt: pick.ld, setAt, cg: k.cg, top: k.hi[2], rPick: pick.rPick, rSet: pick.rSet, radius: pick.radius, capacity: pick.cap, util: pick.util,
+      pickAt: pick.ld, setAt, cg: k.cg, top: k.top, rPick: pick.rPick, rSet: pick.rSet, radius: pick.radius, capacity: pick.cap, util: pick.util,
       hookNeed: pick.hookNeed, boxes: k.boxes, hookMin: c.hookMin, travelMin: travel / c.speed, status, start, end, minutes, wait: deps.size ? [...deps.get(k.id)] : [], early,
     });
     if (loose) issues.push({ code: 'erect.loose', pick: k.id });

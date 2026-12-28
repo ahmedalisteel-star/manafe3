@@ -20,6 +20,9 @@ Everything NOT FOR ISSUE: analysis only, no member design.
 
 ## Next task
 
+**DetailCraft 0.17.0 merged on `claude/project-thread-iqr0po` (2026-12-28); waits for the user's word before `fast-track`.** Every changed value, what was corrected and what is open:
+`docs/reports/detailcraft-0.17.md`. App 107 of 107 test files, engine 429 passed, UI smoke clean.
+
 **Imported IFC buildings can be completed for the shop (2026-12-26; first part merged into `fast-track` as 70baa5d2 on the user's word; the anchor rod part is on `claude/project-thread-v8etpk` and waits for it).** PEB › "Complete for fabrication…":
 detailing gaps closed with referenced assumptions, structural ones as proposals a named design engineer approves, the rest as questions. 22 x 48 sample: 50 bolt clashes,
 10 short ends and 108 missing welds → 0. Bracing plates standing on anchor rods (6 bases in the sample, seen by the user) → proposal P2. Record and limits: `docs/reports/ifc-complete.md`. Tests: `test-manafe3-complete.mjs`, `engine/tests/test_complete.py`.

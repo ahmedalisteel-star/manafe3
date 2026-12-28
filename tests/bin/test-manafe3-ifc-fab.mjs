@@ -23,6 +23,7 @@ const { build } = await mod('build.js');
 const { markParts } = await mod('marks.js');
 const { importIfc } = await mod('ifc-import.js');
 const { drawingSet } = await mod('drawings.js');
+const i18n = await mod('i18n.js'), EN = JSON.parse(fs.readFileSync(path.join(APP, 'lang/en.json'), 'utf8'));
 const { slotOf, weldRows, weldStatus, inSlots, ASSUMED, FROM_FILE } = await mod('manafe3/ifc-fab.js');
 const { W, api } = await (await import(pathToFileURL(path.join(REPO, 'tools/detailcraft-test/webifc-node.mjs')).href)).loadCcIfc(APP);
 let pass = 0, fail = 0;
@@ -154,14 +155,14 @@ const R = await read(right);
   ok(box(g).join() !== box(R).join() && !g.report.warnings.some((w) => /turned over/.test(w)), '2: no holes: taken as written (negative control)');
 }
 
-// ---- 3. slots ----
+// ---- 3. slots ---- (0.17: kept as upstream's slot { run, a }, run = overall length - d)
 const slotPts = (sl, d, c, n = 8) => { const r = d / 2, a = sl / 2 - r; return [1, -1].flatMap((s) => Array.from({ length: n + 1 }, (_, i) => { const w = s * -Math.PI / 2 + i * Math.PI / n; return [c[0] + s * a + r * Math.cos(w), c[1] + r * Math.sin(w)]; })); };
 {
   const s = slotOf(slotPts(100, 22, [20, -30]));
   ok(s && near(s.c[0], 20, 0.01) && near(s.c[1], -30, 0.01) && near(s.d, 22, 0.01) && near(s.sl, 100, 0.01), '3: a slot 22 x 100', s);
   ok(slotOf([[0, 0], [100, 0], [100, 22], [0, 22]]) === null, '3: a rectangle is not a slot (negative control)');
   ok(slotOf(Array.from({ length: 32 }, (_, i) => [11 * Math.cos(i * Math.PI / 16), 11 * Math.sin(i * Math.PI / 16)])) === null, '3: nor is a round hole (negative control)');
-  const S = { id: 's', face: 'plate', x: 100, y: 0, d: 22, sl: 100, sa: 0 }, at = (x, y, d = 22, face = 'plate') => inSlots([S, { id: 'h', face, x, y, d }]).length;
+  const S = { id: 's', face: 'plate', x: 100, y: 0, d: 22, slot: { run: 78, a: 0 } }, at = (x, y, d = 22, face = 'plate') => inSlots([S, { id: 'h', face, x, y, d }]).length;
   ok(at(100, 0) === 1 && at(139, 0) === 1 && at(140, 0) === 0 && at(100, 1) === 0 && at(100, 0, 24) === 0 && at(100, 0, 22, 'web') === 0, '3: only a hole wholly inside the slot is left out');
   const F = file();
   F.el('IFCPLATE', 'clip', [F.ext(F.rect(220, 200), [0, 0, 0], [0, 0, 1], [1, 0, 0], 6)]);
@@ -170,12 +171,23 @@ const slotPts = (sl, d, c, n = 8) => { const r = d / 2, a = sl / 2 - r; return [
   hole(F, p, [10, -30, -5], 'z', 22, 16);    // the bolt's hole, inside the slot
   hole(F, p, [-80, 60, -5], 'z', 18, 16);
   const r = await read(F), h = r.by('clip').holes;
-  ok(h.length === 2 && h.filter((q) => q.sl).length === 1 && h.some((q) => q.d === 18 && !q.sl) && r.report.warnings.some((w) => /^1 round holes inside a slot/.test(w)), '3: the slot and the other hole stay', [h, r.report.warnings]);
+  ok(h.length === 2 && h.filter((q) => q.slot).length === 1 && h.some((q) => q.d === 18 && !q.slot) && r.report.warnings.some((w) => /^1 round holes inside a slot/.test(w)), '3: the slot and the other hole stay', [h, r.report.warnings]);
   // on the steel: the slot's middle at (20, -30), its length along x
-  const part = r.b.parts.find((q) => q.member === r.by('clip').id || q.id === r.by('clip').id), q = h.find((k) => k.sl), f = part.frame, c = [0, 1].map((i) => f.o[i] + f.x[i] * q.x + f.u[i] * q.y), a = q.sa * Math.PI / 180, way = [0, 1].map((i) => f.x[i] * Math.cos(a) + f.u[i] * Math.sin(a));
-  ok(near(c[0], 20, 0.1) && near(c[1], -30, 0.1) && near(Math.abs(way[0]), 1, 1e-3) && near(q.sl, 100, 0.1) && near(q.d, 22, 0.1), '3: at its place, along its line', [c, way, q]);
-  const D = draw(r), all = D.ids.flatMap(D.txt);
-  ok(has(all, /slot.*22 x 100/) || has(all, /22 x 100 long/), '3: and said on the sheet', all);
+  const part = r.b.parts.find((q) => q.member === r.by('clip').id || q.id === r.by('clip').id), q = h.find((k) => k.slot), f = part.frame, c = [0, 1].map((i) => f.o[i] + f.x[i] * q.x + f.u[i] * q.y), a = q.slot.a * Math.PI / 180, way = [0, 1].map((i) => f.x[i] * Math.cos(a) + f.u[i] * Math.sin(a));
+  ok(near(c[0], 20, 0.1) && near(c[1], -30, 0.1) && near(Math.abs(way[0]), 1, 1e-3) && near(q.slot.run + q.d, 100, 0.1) && near(q.d, 22, 0.1), '3: at its place, along its line', [c, way, q]);
+  i18n.init({ strings: EN }); const D = draw(r), all = D.ids.flatMap(D.txt); i18n.init({ strings: {} });
+  ok(has(all, /22x100 slotted/), '3: and said on the sheet (0.17 words: width x overall length)', all);
+}
+
+// ---- 3b. an end cut at an angle (0.17) ---- a bracket W 500 deep, cut at atan(0.04) = 2.2906 deg through x = 100 at mid depth
+{
+  const F = file();
+  F.el('IFCBEAM', 'BK', [F.cut(F.ext(F.I(520, 200, 8, 10), [0, 0, 0], [1, 0, 0], [0, 1, 0], 500), [100, 0, 0], [1, 0, 0.04].map((v) => v / Math.hypot(1, 0.04)))]);
+  hole(F, F.last, [400, 50, 240], 'z', 22, 40);
+  const r = await read(F), m = r.by('BK'), p = r.b.parts.find((q) => q.member === m.id), h = p.holes[0];
+  // by hand: 260 x 0.04 = 10.4, so the steel runs from x = 89.6 (one flange) and x = 110.4 (the other) to 500
+  ok(near(m.start[0], 89.6) && near(p.length, 410.4) && m.cuts.length === 1 && near(Math.abs(m.cuts[0].web), 2.2906, 0.001), '3b: the line starts at the longest point of the cut', [m.start, p.length, m.cuts]);
+  ok(p.holes.length === 1 && near(p.frame.o[0] + p.frame.x[0] * h.x, 400), '3b: the hole stays at x = 400', [p.frame.o, h]);
 }
 
 // ---- 4. welds ----

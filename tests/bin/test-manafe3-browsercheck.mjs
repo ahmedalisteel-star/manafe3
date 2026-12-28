@@ -102,10 +102,11 @@ function harness(mountClashFn) {
   const h0 = { withCount: true };
   renderReport = () => { try { rp.renderReport(); } catch (e) { errors.push(e); } };
   const rows = () => ui.report.all((n) => n.tagName === 'TR' && 'clash' in n.dataset);
-  const groups = () => ui.report.all((n) => n.tagName === 'TR' && 'clashGroup' in n.dataset);
+  const groups = () => ui.report.all((n) => 'clashCause' in n.dataset);
+  const said = () => ST.clashRes.review.groups.filter((g) => groups().some((q) => q.dataset.clashCause === g.cause)).reduce((s, g) => s + g.count, 0);
   const hideBox = () => ui.report.all((n) => n.id === 'dc-clash-hidegen')[0];
   const run = () => ui.report.all((n) => n.tagName === 'BUTTON' && 'clashRun' in n.dataset)[0];
-  return { ST, ui, errors, renderReport, rows, groups, hideBox, run, h0 };
+  return { ST, ui, errors, renderReport, rows, groups, said, hideBox, run, h0 };
 }
 
 // ---- 1. Check now → the list and the hide-generated box ------------------------------------------------------------------------
@@ -116,12 +117,14 @@ function harness(mountClashFn) {
   h.run().dispatchEvent(new Event('click'));
   ok(h.errors.length === 0, 'Check now: no exception while rendering', h.errors.map(String));
   ok(h.ST.clashRes?.clashes.length === 72 && h.ui.countClashes.textContent === '(72)', 'building 1: 72 clashes, tab count (72)', [h.ST.clashRes?.clashes.length, h.ui.countClashes.textContent]);
-  ok(h.rows().length === 72 && h.groups().length === 5, 'the list: 72 rows in 5 type groups', [h.rows().length, h.groups().length]);
+  // 0.17: the list is by cause and assembly, like places in one line; the counts said in the headings are still all 72
+  const LINES = h.rows().length;
+  ok(LINES === 17 && h.groups().length > 0 && h.said() === 72, 'the list: 17 lines, under their causes they stand for all 72 clashes', [LINES, h.groups().length, h.said()]);
   const box = h.hideBox();
   ok(box && box.tagName === 'INPUT' && 'clashHideGen' in box.dataset && box.checked === false, 'the hide-generated box is there, unticked');
   box.checked = true; box.dispatchEvent(new Event('change'));
   ok(h.errors.length === 0 && h.rows().length === 0 && /72 hidden, 0 shown/.test(h.ui.report.textContent), 'ticked: 72 hidden, 0 shown', [h.rows().length, h.errors.map(String)]);
-  ok(h.groups().length === 0, 'no group shown (the cap plate × flange brace group is gone: item 18)', h.groups().map((g) => g.dataset.clashGroup));
+  ok(h.groups().length === 0, 'no group shown (the cap plate × flange brace group is gone: item 18)', h.groups().map((g) => g.dataset.clashCause));
   ok(h.hideBox()?.checked === true, 'the box stays ticked after the redraw');
   ok(h.ui.countClashes.textContent === '(0 of 72)', 'ticked: the Clashes tab reads "(0 of 72)"', h.ui.countClashes.textContent);
   h.ST.reportTab = 'problems'; h.renderReport();
@@ -130,7 +133,7 @@ function harness(mountClashFn) {
   ok(h.ui.countClashes.textContent === '(72)', 'negative control: without the count from clash-ui (the upstream line) the tab says "(72)" with the box ticked', h.ui.countClashes.textContent);
   h.h0.withCount = true; h.ST.reportTab = 'clashes'; h.renderReport();
   const box2 = h.hideBox(); box2.checked = false; box2.dispatchEvent(new Event('change'));
-  ok(h.ui.countClashes.textContent === '(72)' && h.rows().length === 72, 'unticked: "(72)" and the whole list again', h.ui.countClashes.textContent);
+  ok(h.ui.countClashes.textContent === '(72)' && h.rows().length === LINES && h.said() === 72, 'unticked: "(72)" and the whole list again', h.ui.countClashes.textContent);
   h.hideBox().checked = true; h.hideBox().dispatchEvent(new Event('change'));
 
   // 2. File › New: setModel drops the clash result (source line), and with it dropped the panel and the count are reset

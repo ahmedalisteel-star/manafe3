@@ -54,7 +54,8 @@ const look = () => { const b = build(m.state), st = F.stacks(m.state, b); return
 
 // ---- 1. finders ----
 const L0 = look();
-ok(L0.b.problems.length === 0 && L0.clashes === 0, '1: the model is sound to start with', [L0.b.problems, L0.clashes]);
+// 0.17 also checks the edge distances of loose bolts (bolt-limits.js): the M24 hole is 995 - 970 = 25 from the plate's edge, AISC 360-22 Table J3.4M asks 30
+ok(L0.b.problems.length === 1 && /25 mm from an edge, under the minimum 30 mm.*J3\.4M/.test(L0.b.problems[0].text) && L0.clashes === 0, '1: the model is sound to start with, but for the short edge of its M24 bolt', [L0.b.problems, L0.clashes]);
 ok(L0.st.length === 1 && L0.st[0].plies.length === 2, '1: the bolt goes through its two plates', L0.st.map((q) => q.plies.length));
 ok(L0.hw.map((q) => q.side).sort().join() === 'head,nut' && L0.hw.every((q) => q.weld && q.part.member === id.cap), '1: the head and the nut stand on the weld of the cap (23.67 + 8 > 30)', L0.hw.map((q) => [q.side, q.weld, q.part.name]));
 ok(L0.short.length === 1 && L0.short[0].member.id === id.girtA && L0.short[0].end === 'end' && near(L0.short[0].e, 2), '1: one hole too near its end; the sound pair is not named', L0.short.map((q) => [q.member.name, q.end, q.e]));
