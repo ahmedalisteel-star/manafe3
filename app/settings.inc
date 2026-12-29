@@ -11,6 +11,7 @@
  *   bolts    show bolts and anchor rods in the 3D view (default on)
  *   corner   corner indicator in the 3D view: view cube (default) / axis icon / none (viewcube.js)
  *   kiss     KISS file sizes: auto (imperial when every shape is AISC) / imperial / metric
+ *   ncMarks  part marks (SI) and the outlines of welded plates (KO) in the NC files (default off)
  *   [data-assistants-settings]   Settings › Assistants (0.4 X.12): host.js mounts it (AGENTS-SPEC §7)
  *   barNames ASTM bars as #5 (imperial) or #16 (soft metric) · shapeCodes bending schedule codes dc / aci / bs8666 (D9)
  *   paper    sheet size for drawings and shop drawings (paper.js keys; default A3; the select is filled by detailcraft.js)
@@ -72,7 +73,84 @@
     <label for="dc-set-paper"><?= Lang::e('set.paper.label') ?></label>
     <select id="dc-set-paper" class="select-cc" name="dcPaper"></select>
   </div>
+  <div class="shell-row">
+    <span id="dc-set-paper-c"><?= Lang::e('set.paper.custom') ?></span>
+    <span class="dc-set-xyz" role="group" aria-labelledby="dc-set-paper-c">
+      <input type="number" class="field-cc" name="dcPaperW" min="297" max="2000" step="1" inputmode="numeric" aria-label="<?= Lang::e('set.paper.custom-w') ?>">
+      <label>× <input type="number" class="field-cc" name="dcPaperH" min="210" max="2000" step="1" inputmode="numeric" aria-label="<?= Lang::e('set.paper.custom-h') ?>"></label>
+    </span>
+  </div>
+  <div class="shell-row">
+    <label for="dc-set-block"><?= Lang::e('set.block.label') ?></label>
+    <select id="dc-set-block" class="select-cc" name="dcBlock">
+      <option value="corner"><?= Lang::e('set.block.corner') ?></option>
+      <option value="side"><?= Lang::e('set.block.side') ?></option>
+    </select>
+  </div>
+  <div class="shell-row">
+    <label for="dc-set-asm-dims"><?= Lang::e('set.asm-dims.label') ?></label>
+    <select id="dc-set-asm-dims" class="select-cc" name="dcAsmDims">
+      <option value="all"><?= Lang::e('set.asm-dims.all') ?></option>
+      <option value="plates"><?= Lang::e('set.asm-dims.plates') ?></option>
+    </select>
+  </div>
+  <p class="shell-hint-text"><?= Lang::e('set.asm-dims.hint') ?></p>
   <p class="shell-hint-text"><?= Lang::e('set.paper.hint') ?></p>
+  <div class="shell-row">
+    <label for="dc-set-units"><?= Lang::e('set.sheet-units.label') ?></label>
+    <select id="dc-set-units" class="select-cc" name="dcSheetUnits">
+      <option value="mm"><?= Lang::e('set.sheet-units.mm') ?></option>
+      <option value="ftin"><?= Lang::e('set.sheet-units.ftin') ?></option>
+    </select>
+  </div>
+</fieldset>
+<fieldset data-sec-group="output" class="shell-set" data-dim-options>
+  <legend><?= Lang::e('set.dims.legend') ?></legend>
+  <div class="shell-row">
+    <label for="dc-set-dim-style"><?= Lang::e('set.dims.style') ?></label>
+    <select id="dc-set-dim-style" class="select-cc" name="dcDimStyle">
+      <option value="auto"><?= Lang::e('set.dims.style.auto') ?></option>
+      <option value="chain"><?= Lang::e('set.dims.style.chain') ?></option>
+      <option value="running"><?= Lang::e('set.dims.style.running') ?></option>
+      <option value="both"><?= Lang::e('set.dims.style.both') ?></option>
+    </select>
+  </div>
+  <div class="shell-row">
+    <label for="dc-set-dim-h"><?= Lang::e('set.dims.h') ?></label>
+    <select id="dc-set-dim-h" class="select-cc" name="dcDimH">
+      <option value="2.2">2.2 mm</option>
+      <option value="2.5">2.5 mm</option>
+      <option value="3">3 mm</option>
+      <option value="3.5">3.5 mm</option>
+    </select>
+  </div>
+  <label class="shell-check"><input type="checkbox" name="dcDimGroup"> <?= Lang::e('set.dims.group') ?></label>
+  <p class="shell-hint-text"><?= Lang::e('set.dims.show') ?></p>
+  <label class="shell-check"><input type="checkbox" name="dcDimHoles"> <?= Lang::e('set.dims.holes') ?></label>
+  <label class="shell-check"><input type="checkbox" name="dcDimEdges"> <?= Lang::e('set.dims.edges') ?></label>
+  <label class="shell-check"><input type="checkbox" name="dcDimHeights"> <?= Lang::e('set.dims.heights') ?></label>
+  <label class="shell-check"><input type="checkbox" name="dcDimOverall"> <?= Lang::e('set.dims.overall') ?></label>
+  <p class="shell-hint-text"><?= Lang::e('set.dims.hint') ?></p>
+</fieldset>
+<fieldset data-sec-group="output" class="shell-set">
+  <legend><?= Lang::e('set.office.legend') ?></legend>
+  <div class="shell-row">
+    <label for="dc-set-office"><?= Lang::e('set.office.name') ?></label>
+    <input type="text" id="dc-set-office" class="field-cc dc-set-text" name="dcOfficeFirm" maxlength="80" autocomplete="off">
+  </div>
+  <div class="shell-row">
+    <span id="dc-set-office-a"><?= Lang::e('set.office.address') ?></span>
+    <span class="dc-set-lines" role="group" aria-labelledby="dc-set-office-a">
+      <input type="text" class="field-cc dc-set-text" name="dcOfficeAddress1" maxlength="80" autocomplete="off" aria-label="<?= Lang::e('set.office.address-line', ['n' => 1]) ?>">
+      <input type="text" class="field-cc dc-set-text" name="dcOfficeAddress2" maxlength="80" autocomplete="off" aria-label="<?= Lang::e('set.office.address-line', ['n' => 2]) ?>">
+      <input type="text" class="field-cc dc-set-text" name="dcOfficeAddress3" maxlength="80" autocomplete="off" aria-label="<?= Lang::e('set.office.address-line', ['n' => 3]) ?>">
+    </span>
+  </div>
+  <div class="shell-row">
+    <label for="dc-set-drawn"><?= Lang::e('set.office.drawn') ?></label>
+    <input type="text" id="dc-set-drawn" class="field-cc dc-set-text" name="dcOfficeDrawn" maxlength="40" autocomplete="off">
+  </div>
+  <p class="shell-hint-text"><?= Lang::e('set.office.hint') ?></p>
 </fieldset>
 <fieldset data-sec-group="output" class="shell-set">
   <legend><?= Lang::e('set.rebar.legend') ?></legend>
@@ -95,5 +173,10 @@
     <label><input type="radio" name="dcKiss" value="metric"> <?= Lang::e('set.kiss.metric') ?></label>
   </div>
   <p class="shell-hint-text"><?= Lang::e('set.kiss.hint') ?></p>
+</fieldset>
+<fieldset data-sec-group="output" class="shell-set">
+  <legend><?= Lang::e('set.ncmarks.legend') ?></legend>
+  <label class="shell-check"><input type="checkbox" name="dcNcMarks"> <?= Lang::e('set.ncmarks.label') ?></label>
+  <p class="shell-hint-text"><?= Lang::e('set.ncmarks.hint') ?></p>
 </fieldset>
 <div data-assistants-settings data-sec-group="help" data-sec-group-label="<?= Lang::e('set.group.help') ?>"></div>

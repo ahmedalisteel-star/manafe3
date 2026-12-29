@@ -81,10 +81,10 @@ export function holeOnPlates(parts, F, mid, ext, depth) {
 
 /** The round holes that lie wholly inside a slot of the same face: some programs cut the bolt's hole as well as the slot. */
 export function inSlots(holes) {
-  return holes.filter((h) => !h.sl && holes.some((s) => {
-    if (!s.sl || s.face !== h.face) return false;
-    const a = (s.sa || 0) * Math.PI / 180, dx = h.x - s.x, dy = h.y - s.y;
+  return holes.filter((h) => !h.slot && holes.some((s) => {
+    if (!s.slot || s.face !== h.face) return false;
+    const a = s.slot.a * Math.PI / 180, dx = h.x - s.x, dy = h.y - s.y;
     const u = dx * Math.cos(a) + dy * Math.sin(a), v = -dx * Math.sin(a) + dy * Math.cos(a);
-    return Math.hypot(Math.max(0, Math.abs(u) - (s.sl - s.d) / 2), v) + h.d / 2 <= s.d / 2 + 0.05;
+    return Math.hypot(Math.max(0, Math.abs(u) - s.slot.run / 2), v) + h.d / 2 <= s.d / 2 + 0.05;
   }));
 }

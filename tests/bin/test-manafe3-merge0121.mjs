@@ -67,8 +67,10 @@ const m = load();
   // 5ad2d9ea011cfb58], y:B 5d9550485b5d1d31, x:1 [461, d5756490e2616ef2], x:2 [368, 23c2ef52634e04c4], x:3 5220f653d4f3f24d, x:5 [436, ab469a044abb305c] (checked)
   // item 14 (2026-12-23): the second purlin bolt at the wind columns in the fixture (item counts unchanged); today's code on the fixture before it still gives
   // c158c36b5a8f6b69, 837632a4b13bba3a, 833d86a436d62c99, fa9f2822acc719e9, f0218e72a23db71d, 3ca88dbaf2d939d2, 8c5c8f5178b96a0e (checked)
-  const OLD = { 'y:A': [440, '3731e52235a4c1de'], 'y:B': [391, 'db2e9f2dac598e08'], 'x:1': [459, 'b5eb44ac5aa674a9'], 'x:2': [376, 'b1dbdeabb2ea5eb9'],
-    'x:3': [361, '229eb08d5b734371'], 'x:4': [357, 'd6227906800671b5'], 'x:5': [440, '901d4661d349ab98'] };
+  // DetailCraft 0.17.0 merge (2026-12-28): each dimension item now carries what it measures (dim, dimRec); what is drawn is the same item for item
+  // (checked against a25a4f13). Before: 3731e52235a4c1de, db2e9f2dac598e08, b5eb44ac5aa674a9, b1dbdeabb2ea5eb9, 229eb08d5b734371, d6227906800671b5, 901d4661d349ab98
+  const OLD = { 'y:A': [440, 'f96aad456dabafe2'], 'y:B': [391, 'b19f0d53981a8473'], 'x:1': [459, '4ddfe07b1f1f7e62'], 'x:2': [376, 'eeae96d8775d1c51'],
+    'x:3': [361, 'd5bdba25c16c0dae'], 'x:4': [357, '37cee9000de6e94a'], 'x:5': [440, 'bb21b3e646690aec'] };
   const now = Object.fromEntries(Object.keys(OLD).map((k) => { const [a, l] = k.split(':'); const r = sheet(m.state, a, l); return [k, [r.items, r.hash]]; }));
   ok(JSON.stringify(now) === JSON.stringify(OLD), 'no depth set: the 7 elevation sheets are byte for byte those before the merge', now);
 

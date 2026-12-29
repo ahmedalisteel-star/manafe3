@@ -21,15 +21,16 @@
  *   by theirs (IPE300) under metric; plates thickness × width (mm, or inches to 1/16 under imperial); bolts
  *   diameter × length. The standard has no quoting: commas in text are replaced by spaces and each field is cut to
  *   its length. Labor (L): Holes (count per piece, diameter, thickness through), Copes (count, web cut, flange cut),
- *   Weld (welds per piece, length, size, Fillet) — sizes in mm with two decimals, as the standard says.
+ *   Weld (welds per piece, length, size, Fillet, CJP or PJP) — sizes in mm with two decimals, as the standard says.
  *
  *   kissFile(state, built, marks, { metric, date, revs, job }) → { text, lines, counts, metric }
  *   kissMetric(built) → true when any part is not an AISC shape or a plate (the default for the Metric flag)
  * Imperial files convert DetailCraft's millimeter plates and bolts to the nearest 1/16 in (sizes only; lengths stay mm).
  */
 import { outlineArea } from './plate.js';
-import { assemblyGeometry } from './drawings.js';
+import { assemblyGeometry, holeSpot } from './drawings.js';
 import { boltList } from './marks.js';
+import { straight, cutLength } from './curve.js';   // a rolled part is billed as cut
 
 const KG_LB = 2.20462262185;
 const IN = 25.4;
@@ -72,8 +73,9 @@ export function kissShape(profile, metric) {
 }
 const f2c = (v) => String(Math.round(v * 100) / 100);
 const grade = (g) => clean(String(g).replace(/\s+Gr\s+/i, '-').replace(/\s+/g, ''), 8);
-const ROLE = { beam: 'Beam', column: 'Column', brace: 'Brace', plate: 'Plate' };
-const ASM_TYPE = { beam: 'B', column: 'C', brace: 'BR', plate: 'P' };
+const WELD = { cjp: 'CJP', pjp: 'PJP' };
+const ROLE = { beam: 'Beam', column: 'Column', brace: 'Brace', plate: 'Plate', stringer: 'Stringer' };
+const ASM_TYPE = { beam: 'B', column: 'C', brace: 'BR', plate: 'P', stringer: 'ST' };
 
 export function kissFile(state, built, marks, { metric = kissMetric(built), date = new Date(), job = '', revs = null } = {}) {
   const lines = [];
@@ -82,7 +84,7 @@ export function kissFile(state, built, marks, { metric = kissMetric(built), date
   const d = date instanceof Date ? date : new Date(date);
   const mmddyy = pad2(d.getMonth() + 1) + '/' + pad2(d.getDate()) + '/' + pad2(d.getFullYear() % 100);
   const hhmmss = pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
-  const jobNo = (clean(job || state.job || state.name, 50).replace(/[^A-Za-z0-9_-]/g, '').toUpperCase().slice(0, 8)) || 'JOB';
+  const jobNo = (clean(job || state.job || state.name, 50).normalize('NFD').replace(/[^A-Za-z0-9_-]/g, '').toUpperCase().slice(0, 8)) || 'JOB';
   const W = (kg) => f2(metric ? kg : kg * KG_LB);
   const area = (m2) => f2(metric ? m2 : m2 * 10.7639104167);
   put('KISS', '1.1', 'DetailCraft');
@@ -92,17 +94,16 @@ export function kissFile(state, built, marks, { metric = kissMetric(built), date
   const labor = (part) => {
     const holes = new Map();
     for (const h of part.holes) {
-      const t = part.profile.kind === 'PL' ? part.profile.t : h.face === 'web' ? (part.profile.kind === 'RHS' ? part.profile.t * 2 : part.profile.tw) : (part.profile.kind === 'RHS' ? part.profile.t : part.profile.tf);
-      const k = f2(h.d) + '|' + f2(t);
+      const k = f2(h.d) + '|' + f2(holeSpot(part.profile, h).steel) + (h.slot ? '|Slotted ' + f2(h.slot.run + h.d) : '|Round');
       holes.set(k, (holes.get(k) || 0) + 1);
     }
-    for (const [k, n] of holes) { const [dd, t] = k.split('|'); put('L', 'Holes', n, dd, t, 'Round'); }
-    for (const c of part.cuts.filter((x) => x.kind === 'cope')) put('L', 'Copes', 1, f2(c.depth), f2(c.length), clean('Cope ' + c.side + ' at ' + c.end, 40));
+    for (const [k, n] of holes) { const [dd, t, form] = k.split('|'); put('L', 'Holes', n, dd, t, form); }
+    for (const c of straight(part).cuts.filter((x) => x.kind === 'cope')) put('L', 'Copes', 1, f2(Math.max(c.depth, c.depthIn || 0)), f2(c.length), clean('Cope ' + c.side + ' at ' + c.end, 40));
   };
-  const weldsOf = (main) => built.welds.filter((w) => w.between.includes(main.id) || w.between.some((id) => marks.asmOf.get(id) === main.id));
+  const weldsOf = (main) => built.welds.filter((w) => !w.site && (w.between.includes(main.id) || w.between.some((id) => marks.asmOf.get(id) === main.id)));   // a site weld is no shop work of either assembly
   const dline = (dwg, rev, asm, mark, qty, part) => {
     const [type, size] = kissShape(part.profile, metric);
-    put('D', clean(dwg, 30), clean(rev, 5), clean(asm, 16), clean(mark, 16), Math.round(qty), type, clean(size, 24), grade(part.material), f2(part.length), '', clean(part.role || ROLE[part.type], 40),
+    put('D', clean(dwg, 30), clean(rev, 5), clean(asm, 16), clean(mark, 16), Math.round(qty), type, clean(size, 24), grade(part.material), f2(cutLength(part)), '', clean(part.role || ROLE[part.type], 40),
       clean(part.name || part.role || ROLE[part.type], 30), '', W(part.weight), '', part.profile.kind === 'PL' ? area((part.outline ? outlineArea(part.outline) : part.profile.b * part.length) / 1e6) : '');
   };
 
@@ -120,8 +121,8 @@ export function kissFile(state, built, marks, { metric = kissMetric(built), date
     for (const [ph, n] of [...seq].sort((x, y) => x[0] - y[0])) put('S', clean(String(ph), 10), n, clean('Phase ' + ph, 16));
     labor(main);
     const welds = new Map();
-    for (const w of weldsOf(main)) { const k = f2(w.length || 0) + '|' + (w.size == null && w.m3 ? '' : f2(w.size || 0)) + '|' + (w.kind === 'cjp' ? 'CJP' : 'Fillet'); welds.set(k, (welds.get(k) || 0) + 1); }
-    for (const [k, n] of welds) { const [len, size, kind] = k.split('|'); put('L', 'Weld', n, len, size, kind); }   // Manafe3 (F2 weld rows): a blank size stays blank, a groove weld is not a fillet
+    for (const w of weldsOf(main)) { const k = f2(w.length || 0) + '|' + (w.size == null && w.m3 ? '' : f2(w.size || 0)) + '|' + (WELD[w.kind] || 'Fillet'); welds.set(k, (welds.get(k) || 0) + 1); }
+    for (const [k, n] of welds) { const [len, size, kind] = k.split('|'); put('L', 'Weld', n, len, size, kind); }   // Manafe3 (F2 weld rows): a blank size stays blank
     // attached parts by mark: total quantity
     const subs = new Map();
     for (const s of G.subs) { const m = marks.partMark.get(s.id); if (!subs.has(m)) subs.set(m, { part: s, n: 0 }); subs.get(m).n++; }

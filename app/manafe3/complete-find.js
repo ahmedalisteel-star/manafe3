@@ -33,7 +33,7 @@ export function stacks(state, built) {
   return (state.bolts || []).map((bolt) => {
     const mid = add(bolt.head, mul(bolt.axis, bolt.length / 2)), c = mid.map((v) => Math.floor(v / cell)), plies = [];
     for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) for (const q of grid.get([c[0] + x, c[1] + y, c[2] + z].join()) || []) {
-      const d = sub(q.g.c, bolt.head), t = dot(d, bolt.axis), room = Math.max(3, ((q.hole.sl || 0) - q.hole.d) / 2 + 3);
+      const d = sub(q.g.c, bolt.head), t = dot(d, bolt.axis), room = Math.max(3, (q.hole.slot ? q.hole.slot.run / 2 : 0) + 3);
       if (t < -q.g.t || t > bolt.length || Math.abs(dot(q.g.axis, bolt.axis)) < 0.95 || len(sub(d, mul(bolt.axis, t))) > room) continue;
       plies.push({ part: q.part, hole: q.hole, a: t - q.g.t / 2, b: t + q.g.t / 2, c: q.g.c });
     }

@@ -1,8 +1,8 @@
 ---
 title: Generar planos de taller
-summary: Un plano por marca de pieza, generados todos a la vez: vea cualquiera de ellos y descargue una hoja o el juego completo como PDF en A4 a A1 o ANSI B a D, con agujeros, recortes, cotas y cajetín.
+summary: Un plano por marca de pieza, generados todos a la vez: vea cualquiera de ellos y descargue una hoja o el juego completo como PDF en A4 a A0, ANSI B a E o un tamaño personalizado, con agujeros, recortes, cotas y cajetín.
 keywords: plano de taller, planos de taller, todas las piezas, lote, juego completo, plano de pieza individual, plano de fabricación, pdf, plano de detalle, plano de pieza, imprimir
-from: d25fe035
+from: 10bb450b
 ---
 
 Manafe3 genera una hoja por marca de pieza, para cada viga, columna, contraviento y placa del modelo, todo de una vez: no necesita seleccionarlas una por una. Las piezas idénticas comparten marca y, por lo tanto, comparten hoja. Las hojas se generan al momento a partir del modelo; no se guardan ni se editan.
@@ -25,12 +25,13 @@ Para un perfil I:
 - **Sección** a través del perfil.
 - **Cotas:** posiciones de agujeros en cadena a lo largo de la pieza más la longitud total, alturas de los agujeros del alma, el gramil y las dimensiones de los recortes.
 - **Lista de agujeros:** cada grupo de agujeros, por ejemplo «8 x Ø22 en el patín superior».
+- **Rolado**, en un miembro curvo: se dibuja recto, a su longitud desarrollada, con el radio, el eje, el lado de afuera de la curva, y la cuerda y la flecha para revisarlo.
 - **Soldadura**, cuando la pieza tiene placas soldadas.
 - **Cajetín:** marca de pieza, marca de ensamble, perfil, material, longitud, cantidad, peso unitario y total, nombre del modelo y fecha.
 
 Para un canal, un ángulo o una sección hueca, la hoja es igual, vista desde el alma o desde el lado: las paredes de un tubo se muestran como líneas ocultas (discontinuas), y la sección indica el espesor de pared.
 
-Para una placa: la cara de la placa con sus agujeros, y su borde como sección.
+Para una placa: la cara de la placa con sus agujeros, y su borde como sección. Una [placa doblada](topic:plates-and-profiles#bend-a-plate) se dibuja plana, con sus líneas de doblez, y de lado ya doblada.
 
 ## Escalas
 

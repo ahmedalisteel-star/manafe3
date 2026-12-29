@@ -46,7 +46,7 @@ export function mountDrawingsUi({ dialog, model, edit, print, sheets, current, e
   const all = h('button', { type: 'button', class: 'dc-linkbtn', text: 'all' }), none = h('button', { type: 'button', class: 'dc-linkbtn', text: 'none' });
   const exp = h('details', { 'data-m3-dwg-export': true, style: 'margin:.3rem 1rem' }, h('summary', { text: 'Export sheets (tick several)' }), h('div', {}, all, ' · ', none, ' ', pdf, ' ', dxf), list);
   const foot = dialog.querySelector('.dc-dlg-foot');
-  if (foot) foot.before(settings, exp); else body.append(settings, exp);
+  if (foot?.before) foot.before(settings, exp); else body.append(settings, exp);
 
   const ticked = () => [...list.querySelectorAll('input:checked')].map((i) => i.value);
   all.addEventListener('click', () => list.querySelectorAll('input').forEach((i) => { i.checked = true; }));

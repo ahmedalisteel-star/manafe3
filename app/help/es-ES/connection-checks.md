@@ -2,7 +2,7 @@
 title: Comprobar una unión según EN 1993-1-8
 summary: Escriba los esfuerzos en una cartela de cortante, chapa de testa, placa base o cartela atornillada y vea comprobados sus tornillos, placas y soldaduras, o compruebe todas las uniones a la vez con los esfuerzos del análisis.
 keywords: comprobación de unión, EN 1993-1-8, Eurocódigo 3, cortante en tornillos, aplastamiento, desgarro en bloque, cartela de cortante, chapa de testa, placa base, barras de anclaje, soldadura, JRC, resistencia, aprovechamiento, ingeniero
-from: 3fea4798
+from: 2a6d7535
 ---
 
 :::warning
@@ -24,16 +24,17 @@ En una cartela de cortante, la tabla empieza por la resistencia del grupo de tor
 |---|---|
 | Cartela de cortante | tornillos a cortante, aplastamiento en la placa y en el alma de la viga, desgarro en bloque de ambos, cortante y flexión de la placa (el momento es V por la distancia desde la cara del pilar a la línea de tornillos) y las soldaduras |
 | Chapa de testa, solo cortante | cortante del alma de la viga, tornillos a cortante, aplastamiento en la placa y en el pilar, soldaduras del alma |
-| Placa base | hormigón bajo la placa, y con momento el perfil en T y el hormigón juntos; barras de anclaje a tracción; cortante en la base por rozamiento y por las barras |
+| Placa base | hormigón bajo la placa, y con momento el perfil en T y el hormigón juntos; al levantarse, las barras de anclaje a tracción y la flexión de la placa; cortante en la base por rozamiento y por las barras |
 | Cartela con angular o pletina atornillados | tornillos, aplastamiento en la diagonal y en la cartela, sección bruta y neta de la diagonal, la soldadura al apoyo como una fuerza repartida en su longitud |
 
 ### Qué no se comprueba
 
 - Una chapa de testa que transmite momento (necesita el método de componentes). Dice "no comprobado".
-- Empalmes e ingletes. Dicen "no comprobado".
+- [Chapas de ala](topic:flange-plates), empalmes e ingletes. Dicen "no comprobado".
 - Tornillos pretensados, uniones largas, chapas de relleno, agujeros sobredimensionados y alargados, efecto palanca, y el pilar o la viga a los que se hace la unión.
+- Al levantarse, la soldadura del pilar a la placa base, el agarre de las barras de anclaje en el hormigón, y las barras a tracción y cortante a la vez.
 - Un solo angular atornillado por un ala pierde resistencia por su excentricidad; esa reducción no está incorporada.
-- Un tubo ranurado sobre una cartela.
+- Un tubo ranurado sobre una cartela, o atornillado a ella con una chapa en su extremo.
 
 ## Valores EN
 
@@ -51,7 +52,7 @@ Los coeficientes parciales son los valores editables del Anexo Nacional de Anál
 2. Pulse {{ui:Comprobar uniones}} en la pestaña Análisis.
 3. Cada unión recibe una fila: la combinación de resistencia más desfavorable, su aprovechamiento y la comprobación que gobierna. Una unión por encima de 1 se lista en {{ui:Problemas}}.
 
-Los esfuerzos vienen del extremo del elemento en el que está la unión. Una cartela de cortante se comprueba solo a cortante; su momento propio es V por e. Una unión que no está en el análisis, o que no tiene valores EN, lo dice.
+Los esfuerzos vienen del extremo del elemento en el que está la unión. Una cartela de cortante se comprueba solo a cortante; su momento propio es V por e. Si esa viga, o una con chapa de testa, lleva además un esfuerzo axil que cuente, la unión dice "sin comprobar", igual que una placa base con un momento que el método no cubre. Una unión que no está en el análisis, o que no tiene valores EN, lo dice.
 
 ## El piloto automático
 

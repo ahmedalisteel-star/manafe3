@@ -7,19 +7,14 @@
  *   boltSheet(S, bolts, o)    that list, with the joints each bolt goes to; the counts are the file's, no spares added
  *   baseGroups(bolts) → [{ rods, c: [x, y], pts: [[dx, dy], …], key, z }]: the rods of one base plate (within GROUP of each other)
  *   anchorPlan(S, bolts, o)   where the rods stand from the grid lines, and each pattern with its spacing
- *   slotLine(sl, d)   a slot's outline about its middle, along x;  slotWay(part, hole): its direction in the world
+ *   slotLine(sl, d)   a slot's outline about its middle, along x (sl: its overall length)
  */
-import { add, mul } from '../geom.js';
 
 const GROUP = 700;   // mm
 const n0 = (v) => String(Math.round(v)), n1 = (v) => String(Math.round(v * 10) / 10);
 export function slotLine(sl, d) {
   const r = d / 2, a = sl / 2 - r, arc = (x, t0) => Array.from({ length: 9 }, (_, i) => [x + r * Math.cos(t0 + i * Math.PI / 8), r * Math.sin(t0 + i * Math.PI / 8)]);
   return [...arc(a, -Math.PI / 2), ...arc(-a, Math.PI / 2)];
-}
-export function slotWay(part, h) {
-  const a = (h.sa || 0) * Math.PI / 180, w = h.face === 'web' ? part.frame.v : part.frame.u;
-  return add(mul(part.frame.x, Math.cos(a)), mul(w, Math.sin(a)));
 }
 const byText = (a, b) => a.localeCompare(b, 'en', { numeric: true });
 export function boltRows(bolts) {
